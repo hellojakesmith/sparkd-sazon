@@ -3,8 +3,11 @@
  * registration (POST /auth/register), PUT /auth/contact and
  * PUT /auth/social-links so every write path stores the same shape.
  *
- * Both fields are optional everywhere: undefined / null / blank -> null.
- * Anything present but not confidently valid throws a 400 with a message
+ * Instagram is optional (undefined / null / blank -> null). Phone is
+ * required at registration and cannot be blanked later (see
+ * requirePhoneNumber); the bare normalizer still returns null for blank so
+ * callers can distinguish "absent" from "invalid". Anything present but
+ * not confidently valid throws a 400 with a message
  * the client can show as-is — nothing ambiguous is ever stored.
  */
 
@@ -84,6 +87,13 @@ function normalizePhoneNumber(value) {
   throw badRequest(PHONE_ERROR);
 }
 
+/** A phone that must be there: blank/missing is a clear 400, invalid too. */
+function requirePhoneNumber(value) {
+  const phone = normalizePhoneNumber(value);
+  if (!phone) throw badRequest('Phone number is required.');
+  return phone;
+}
+
 /**
  * TikTok/Facebook stay free-form handles or links (existing Settings UI);
  * only shape is enforced. Blank clears.
@@ -107,6 +117,7 @@ module.exports = {
   badRequest,
   normalizeInstagramHandle,
   normalizePhoneNumber,
+  requirePhoneNumber,
   normalizeSocialText,
   socialLinksView,
 };

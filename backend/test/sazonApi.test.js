@@ -56,11 +56,11 @@ before(async () => {
   ]);
 
   // Paywall off: plain registration, coach via COACH_EMAILS, role in response.
-  const coach = await call('POST', '/auth/register', { body: { email: 'coach@test.local', password: 'test-pass-1', firstName: 'Diana' } });
+  const coach = await call('POST', '/auth/register', { body: { email: 'coach@test.local', password: 'test-pass-1', firstName: 'Diana' , phoneNumber: '512-555-0147' } });
   assert.equal(coach.status, 201, coach.text);
   assert.equal(coach.json.data.user.role, 'coach');
   coachToken = coach.json.data.accessToken;
-  const client = await call('POST', '/auth/register', { body: { email: 'client@test.local', password: 'test-pass-1', firstName: 'Cli' } });
+  const client = await call('POST', '/auth/register', { body: { email: 'client@test.local', password: 'test-pass-1', firstName: 'Cli' , phoneNumber: '512-555-0147' } });
   assert.equal(client.json.data.user.role, 'client');
   clientToken = client.json.data.accessToken;
 });
@@ -211,7 +211,7 @@ maybe('login carries role; removed routes are gone from the app surface', async 
 });
 
 maybe('reflow: dinner chosen first, carb-heavy logged lunch shrinks dinner portion', async () => {
-  const reg = await call('POST', '/auth/register', { body: { email: 'reflow@test.local', password: 'test-pass-1', firstName: 'Re' } });
+  const reg = await call('POST', '/auth/register', { body: { email: 'reflow@test.local', password: 'test-pass-1', firstName: 'Re' , phoneNumber: '512-555-0147' } });
   const token = reg.json.data.accessToken;
   await call('PUT', '/sazon/setup', { token, body: { targets: { calories: 1800, protein: 150, carbs: 170, fat: 58 }, mealCounts: { breakfast: 1, lunch: 1, dinner: 1, snack: 2 } } });
   const chosen = await call('POST', '/sazon/today/slots/dinner-1/recipe', { token, body: { date: DATE, recipeId } });
@@ -257,7 +257,7 @@ maybe('planner: multi-select, search, recents, counts, groceries, checks', async
   const dinner = await make('Dinner Pollo', 'dinner');
   const snacks = [await make('Snack Uno', 'snack'), await make('Snack Dos', 'snack')];
 
-  const reg = await call('POST', '/auth/register', { body: { email: 'planner@test.local', password: 'test-pass-1', firstName: 'Plan' } });
+  const reg = await call('POST', '/auth/register', { body: { email: 'planner@test.local', password: 'test-pass-1', firstName: 'Plan' , phoneNumber: '512-555-0147' } });
   const token = reg.json.data.accessToken;
   await call('PUT', '/sazon/setup', { token, body: { targets: { calories: 1800, protein: 150, carbs: 170, fat: 58 }, mealCounts: { breakfast: 1, lunch: 1, dinner: 1, snack: 2 } } });
   let plan = (await call('GET', '/sazon/planner', { token })).json.data;
@@ -356,7 +356,7 @@ maybe('invariant: same recipe, two clients, every portion uses their macros', as
   const id = made.json.data.id || made.json.data._id;
   await call('POST', `/sazon/coach/recipes/${id}/publish`, { token: coachToken, body: { published: true } });
   const client = async (email, targets, mealCounts) => {
-    const reg = await call('POST', '/auth/register', { body: { email, password: 'test-pass-1', firstName: 'C' } });
+    const reg = await call('POST', '/auth/register', { body: { email, password: 'test-pass-1', firstName: 'C' , phoneNumber: '512-555-0147' } });
     const token = reg.json.data.accessToken;
     assert.equal((await call('GET', '/sazon/planner', { token })).status, 400); // missing setup first
     await call('PUT', '/sazon/setup', { token, body: { targets, mealCounts } });
@@ -401,7 +401,7 @@ maybe('invariant: same recipe, two clients, every portion uses their macros', as
 });
 
 maybe('stripe: signed idempotent webhook is entitlement; coach bypasses', async () => {
-  const reg = await call('POST', '/auth/register', { body: { email: 'pay@test.local', password: 'test-pass-1', firstName: 'Pay' } });
+  const reg = await call('POST', '/auth/register', { body: { email: 'pay@test.local', password: 'test-pass-1', firstName: 'Pay' , phoneNumber: '512-555-0147' } });
   const token = reg.json.data.accessToken;
   const userId = reg.json.data.user._id || reg.json.data.user.id;
   process.env.PAYWALL_ENABLED = 'true';

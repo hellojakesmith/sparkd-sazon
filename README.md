@@ -153,18 +153,29 @@ register/login), or `node scripts/promoteCoach.js someone@example.com`.
 Registration (`POST /api/v1/auth/register`) has **no diet preference** — it is
 gone from the models, validation, AI logger prompts, fiber formula (one rule:
 14g/1,000 kcal, floor 20g), profile and coach insights, and a legacy DB value
-is never returned. Optional signup fields instead: `referralCode` (the code
-they were given; case/spaces/hyphens forgiven, unknown code = 400 and no
-account), `instagramHandle` (`@name`, `name` or an instagram.com URL, stored
-as the bare lowercase handle) and `phoneNumber` (10-digit US or
-`+`international, stored E.164). Every user gets their own stable 8-character
+is never returned. `phoneNumber` is **required** (next to email in the form; 10-digit US or
+`+`international, stored E.164 — missing/blank/invalid = 400 and no account,
+and it cannot be blanked later; legacy accounts without one are not locked
+out, Settings prompts them to add it). Optional instead: `referralCode` (the
+code they were given; case/spaces/hyphens forgiven, unknown code = 400 and no
+account) and `instagramHandle` (`@name`, `name` or an instagram.com URL,
+stored as the bare lowercase handle). Every user gets their own stable 8-character
 referral code (unique index, legacy/demo accounts backfilled on
 login/refresh/authenticated request). Referrals are **attribution only** — no
 rewards, coupons or Stripe rules — and `referredBy` never appears in a client
 response; Diana sees code/attribution/Instagram/phone in the coach MCP client
 tools. Clients edit their own detail with `PUT /api/v1/auth/contact`
-(`instagramHandle` and/or `phoneNumber`, blank clears) or
+(`instagramHandle` blank clears; `phoneNumber` editable, never blank) or
 `PUT /api/v1/auth/social-links`; no route reads another client.
+Marketing texts are ONE optional unchecked checkbox (carrier A2P review
+rejects bundled SMS consent), never a condition of registration/purchase,
+stored as a real record
+(number, exact text/version, timestamp, source, IP/UA); a phone change
+resets text consent. **Capture only**: before sending any marketing text,
+an SMS provider with A2P 10DLC registration and STOP/HELP handling is
+required. Email/Instagram marketing is Privacy-Policy disclosed
+with a Settings email opt-out; CAN-SPAM requirements (unsubscribe, postal
+address, honest headers) apply when marketing email actually sends.
 
 ## Tests
 

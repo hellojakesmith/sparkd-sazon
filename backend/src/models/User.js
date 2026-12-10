@@ -74,15 +74,37 @@ const userSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
-    // Optional contact detail the client chooses to share (registration or
-    // Settings). Instagram is the bare lowercase handle, no "@"; phone is
-    // E.164. Both canonicalized in utils/contactFields.js on every write.
+    // Contact detail: phone is required at registration (E.164, cannot be
+    // blanked; null only on legacy docs predating the rule), Instagram is
+    // optional (bare lowercase handle, no "@"). Both canonicalized in
+    // utils/contactFields.js on every write. No schema `required` on phone
+    // so legacy/demo docs without one still load and save.
     socialLinks: {
       instagram: { type: String, default: null },
       tiktok: { type: String, default: null },
       facebook: { type: String, default: null },
     },
     phoneNumber: { type: String, default: null },
+    // Marketing consent (utils/marketingConsent.js). Separate, optional,
+    // unchecked by default — never a condition of registration/purchase.
+    // Texts consent is tied to the exact number consented for; a phone
+    // change resets it. Capture only: no SMS provider/sending yet.
+    marketingConsent: {
+      texts: {
+        optedIn: { type: Boolean, default: false },
+        phoneNumber: { type: String, default: null },
+        consentText: { type: String, default: null },
+        consentVersion: { type: String, default: null },
+        source: { type: String, default: null },
+        optedInAt: { type: Date, default: null },
+        optedOutAt: { type: Date, default: null },
+        ip: { type: String, default: null },
+        userAgent: { type: String, default: null },
+      },
+      // Marketing email is Privacy-Policy disclosed (CAN-SPAM unsubscribe
+      // at send time); this is the Settings opt-out. Default: not opted out.
+      emailOptedOut: { type: Boolean, default: false },
+    },
     // Spark'd Sazon: Diana (coach) publishes recipes; everyone else is a client.
     role: {
       type: String,

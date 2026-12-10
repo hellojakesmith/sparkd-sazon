@@ -347,7 +347,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('list_clients', 'read', {
     title: 'List clients',
-    description: 'Searchable, paginated clients (default last 28 days of recent stats): name, email, own referral code, who referred them, Instagram handle and phone if they shared them, setup, subscription status/plan, recent adherence.',
+    description: 'Searchable, paginated clients (default last 28 days of recent stats): name, email, own referral code, who referred them, required phone and Instagram handle if shared, setup, subscription status/plan, recent adherence.',
     inputSchema: {
       ...range,
       query: z.string().max(200).optional().describe('Name, email, referral code, Instagram handle or phone contains'),
@@ -360,7 +360,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('get_client_summary', 'read', {
     title: 'One client, summarized',
-    description: 'One client (default last 28 days): referral code/attribution, Instagram and phone if shared, targets/setup, subscription, planner, active/planned/completed days, menu vs off-menu, adherence vs current targets.',
+    description: 'One client (default last 28 days): referral code/attribution, required phone, Instagram if shared, targets/setup, subscription, planner, active/planned/completed days, menu vs off-menu, adherence vs current targets.',
     inputSchema: { clientId: id('Client id from list_clients'), ...range },
   }, (a) => insights.getClientSummary(a));
 

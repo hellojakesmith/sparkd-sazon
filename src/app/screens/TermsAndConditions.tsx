@@ -150,6 +150,20 @@ export function TermsAndConditions() {
           <P>
             We reserve the right to refuse registration or cancel accounts at our discretion.
           </P>
+          <P>
+            A phone number is required to register so Diana can reach you about your account,
+            subscription, and coaching. <strong>Marketing texts are optional:</strong> only if you
+            check the separate, unchecked marketing-text box may Spark'd Sazon / Diana text offers
+            and updates to the number you consented for, including by automated text. Consent is
+            not a condition of registration or purchase. Message frequency varies; message and
+            data rates may apply. Reply STOP to opt out, HELP for help, or turn marketing texts
+            off in Settings. Changing your phone number resets text consent for the new number.
+            We may also send offers, new menus, and coaching promos by email (marketing emails
+            include an unsubscribe; you can opt out in Settings), and Diana may message you on
+            Instagram if you provided your handle. No mobile information or SMS
+            opt-in data and consent is shared with third parties or affiliates for marketing.
+            See the Privacy Policy for details.
+          </P>
         </Section>
 
         {/* ── 4 ── */}

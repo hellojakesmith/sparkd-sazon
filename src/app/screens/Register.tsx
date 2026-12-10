@@ -11,7 +11,10 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
 import { PAYWALL_ENABLED } from '../lib/paywall';
-import { normalizeInstagramHandle, normalizeReferralCode } from '../lib/contact';
+import {
+  normalizeInstagramHandle, normalizeReferralCode, phoneNumberError,
+  MARKETING_TEXTS_CONSENT,
+} from '../lib/contact';
 
 const staggerContainer = staggerContainerFactory(0.08);
 
@@ -33,6 +36,7 @@ interface FormData {
   referralCode: string;
   instagramHandle: string;
   phoneNumber: string;
+  marketingTextsConsent: boolean;
 }
 
 interface AccountStepProps {
@@ -47,14 +51,16 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
   const [showPassword, setShowPassword] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [errors, setErrors] = useState<{ email?: string; password?: string; confirmPassword?: string }>({});
+  const [errors, setErrors] = useState<{ email?: string; phoneNumber?: string; password?: string; confirmPassword?: string }>({});
 
   const handleNext = (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
 
-    const newErrors: { email?: string; password?: string; confirmPassword?: string } = {};
+    const newErrors: { email?: string; phoneNumber?: string; password?: string; confirmPassword?: string } = {};
     if (!formData.email) newErrors.email = 'Email is required';
+    const phoneError = phoneNumberError(formData.phoneNumber);
+    if (phoneError) newErrors.phoneNumber = phoneError;
     if (!formData.password) newErrors.password = 'Password is required';
     else if (formData.password.length < 6) newErrors.password = 'Must be at least 6 characters';
     if (formData.password && formData.password !== formData.confirmPassword) {
@@ -64,6 +70,7 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       if (newErrors.email) toast.error(t('register.fillFields'));
+      else if (newErrors.phoneNumber) toast.error(newErrors.phoneNumber);
       else if (newErrors.password) toast.error(t('register.passwordLength'));
       else if (newErrors.confirmPassword) toast.error(t('register.passwordMatch'));
       return;
@@ -134,6 +141,50 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
           required
         />
         {errors.email && <p className="text-[12px] text-red-500 mt-1 px-1">{errors.email}</p>}
+      </motion.div>
+
+      <motion.div variants={fadeUp}>
+        <Label htmlFor="phoneNumber" className="text-gray-700 mb-2 block text-sm">
+          Phone number *
+        </Label>
+        <Input
+          id="phoneNumber"
+          type="tel"
+          value={formData.phoneNumber}
+          onChange={(e) => {
+            onChange({ phoneNumber: e.target.value });
+            setErrors((prev) => ({ ...prev, phoneNumber: undefined }));
+          }}
+          autoComplete="tel"
+          inputMode="tel"
+          aria-invalid={!!errors.phoneNumber}
+          className={`bg-white border-[var(--sazon-border)] text-gray-900 h-12 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all${errors.phoneNumber ? ' border-red-400 ring-red-400/20' : ''}`}
+          placeholder="(555) 555-5555"
+          required
+        />
+        {errors.phoneNumber && <p className="text-[12px] text-red-500 mt-1 px-1">{errors.phoneNumber}</p>}
+      </motion.div>
+
+      <motion.div variants={fadeUp} className="space-y-3 px-1">
+        <p className="text-xs text-gray-500 leading-relaxed">
+          Diana may contact you by email, phone, or Instagram about your account,
+          subscription, and coaching. See our{' '}
+          <a href="/privacy" target="_blank" className="text-[var(--sazon-burgundy)] underline font-medium">Privacy Policy</a>.
+          Marketing is optional:
+        </p>
+        <label className="flex items-start gap-3 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={formData.marketingTextsConsent}
+            onChange={(e) => onChange({ marketingTextsConsent: e.target.checked })}
+            className="mt-0.5 h-4 w-4 flex-shrink-0 accent-[var(--sazon-burgundy)]"
+          />
+          <span className="text-xs text-gray-600 leading-relaxed">
+            {MARKETING_TEXTS_CONSENT}{' '}
+            <a href="/privacy" target="_blank" className="text-[var(--sazon-burgundy)] underline">Privacy</a>{' · '}
+            <a href="/terms" target="_blank" className="text-[var(--sazon-burgundy)] underline">Terms</a>
+          </span>
+        </label>
       </motion.div>
 
       <motion.div variants={fadeUp}>
@@ -211,7 +262,7 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
             Stay in touch <span className="text-gray-400 font-normal">(optional)</span>
           </h2>
           <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-            So Diana can reach you. Only you and Diana can see this — never other clients.
+            Add your Instagram if you'd like Diana to find you there. Only you and Diana can see this — never other clients.
           </p>
         </div>
         <div>
@@ -233,21 +284,6 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
               placeholder="yourhandle"
             />
           </div>
-        </div>
-        <div>
-          <Label htmlFor="phoneNumber" className="text-gray-700 mb-2 block text-sm">
-            Phone number
-          </Label>
-          <Input
-            id="phoneNumber"
-            type="tel"
-            value={formData.phoneNumber}
-            onChange={(e) => onChange({ phoneNumber: e.target.value })}
-            autoComplete="tel"
-            inputMode="tel"
-            className="bg-white border-[var(--sazon-border)] text-gray-900 h-12 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
-            placeholder="(555) 555-5555"
-          />
         </div>
       </motion.div>
 
@@ -344,6 +380,7 @@ function WebRegister() {
     referralCode: '',
     instagramHandle: '',
     phoneNumber: '',
+    marketingTextsConsent: false,
   });
 
 
@@ -363,7 +400,8 @@ function WebRegister() {
         // Blank optional fields are omitted, never sent as empty junk.
         referralCode: normalizeReferralCode(formData.referralCode) || undefined,
         instagramHandle: normalizeInstagramHandle(formData.instagramHandle) || undefined,
-        phoneNumber: formData.phoneNumber.trim() || undefined,
+        phoneNumber: formData.phoneNumber.trim(),
+        marketingTextsConsent: formData.marketingTextsConsent,
       });
       toast.success(t('register.success'));
       navigate(PAYWALL_ENABLED ? '/resubscribe' : '/onboarding');
