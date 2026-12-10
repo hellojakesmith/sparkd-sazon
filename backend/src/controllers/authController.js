@@ -14,19 +14,6 @@ const buildResetUrl = (token) => {
   return `${base}/reset-password?token=${encodeURIComponent(token)}`;
 };
 
-// @desc    Validate a coupon code without registering
-// @route   POST /api/v1/auth/validate-coupon
-// @access  Public
-const validateCoupon = (req, res) => {
-  const { code } = req.body;
-  const validCode = process.env.COUPON_CODE || '';
-  const isValid =
-    Boolean(validCode) &&
-    typeof code === 'string' &&
-    code.trim().toLowerCase() === validCode.toLowerCase();
-  res.status(200).json({ success: true, data: { valid: isValid } });
-};
-
 // @desc    Register new user
 // @route   POST /api/v1/auth/register
 // @access  Public
@@ -148,42 +135,6 @@ const changePassword = async (req, res, next) => {
   }
 };
 
-// @desc    Register user with Apple In-App Purchase
-// @route   POST /api/v1/auth/register-iap
-// @access  Public
-const registerWithIAP = async (req, res, next) => {
-  try {
-    console.log('[authController] register-iap called', {
-      email: req.body?.email,
-      hasReceipt: !!req.body?.receipt,
-      receiptLength: req.body?.receipt?.length,
-      hasJwsRepresentation: !!req.body?.jwsRepresentation,
-      hasTransactionId: !!req.body?.transactionId,
-      productIdentifier: req.body?.productIdentifier,
-    });
-    const { user, accessToken, refreshToken } = await authService.registerWithIAP(req.body);
-    console.log('[authController] register-iap success', { userId: user._id });
-
-    mixpanel.trackRegistered(user, 'iap');
-    mixpanel.track(user, 'subscription_purchased', {
-      provider: 'apple',
-      productId: req.body?.productIdentifier,
-    });
-
-    res.status(201).json({
-      success: true,
-      data: {
-        user,
-        accessToken,
-        refreshToken,
-      },
-    });
-  } catch (error) {
-    console.error('[authController] register-iap failed:', error.message);
-    next(error);
-  }
-};
-
 // @desc    Delete user account and all associated data
 // @route   POST /api/v1/auth/delete-account
 // @access  Private
@@ -238,7 +189,7 @@ const forgotPassword = async (req, res, next) => {
 
     // Gmail dot-equivalence: try both forms so users who registered via
     // /register (web, normalizeEmail stripped dots) and users who registered
-    // via /register-iap (no normalize) both get reset links.
+    // both get reset links.
     const domain = (email.split('@')[1] || '').toLowerCase();
     const candidates = [email];
     if (domain === 'gmail.com' || domain === 'googlemail.com') {
@@ -325,13 +276,11 @@ const resetPassword = async (req, res, next) => {
 
 module.exports = {
   register,
-  registerWithIAP,
   login,
   getMe,
   refresh,
   logout,
   changePassword,
-  validateCoupon,
   deleteAccount,
   forgotPassword,
   resetPassword,

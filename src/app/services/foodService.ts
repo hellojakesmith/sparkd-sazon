@@ -1,5 +1,5 @@
 import { apiClient } from './api';
-import { FoodItem } from '../data/mockData';
+import { FoodItem } from '../types';
 
 export interface FoodPagination {
   totalHits: number;

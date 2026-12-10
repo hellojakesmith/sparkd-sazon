@@ -25,9 +25,9 @@ export function MealTypeSelectorCard({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={spring.snappy}
-      className="bg-white rounded-[22px] border border-[#EDE6DF] shadow-[0_10px_24px_rgba(26,26,26,0.06)] p-3"
+      className="bg-white rounded-[22px] border border-[var(--sazon-border)] shadow-[0_10px_24px_rgba(26,26,26,0.06)] p-3"
     >
-      <p className="text-[10px] font-black uppercase tracking-widest text-[#6B7280] mb-3">
+      <p className="text-[10px] font-black uppercase tracking-widest text-[var(--sazon-muted)] mb-3">
         Log to
       </p>
 
@@ -44,8 +44,8 @@ export function MealTypeSelectorCard({
               transition={spring.snappy}
               className={`relative overflow-hidden flex flex-col items-center gap-1.5 py-2.5 px-1 rounded-[16px] border transition-all ${
                 isActive
-                  ? 'bg-[#2F5D50] border-[#2F5D50] text-white shadow-[0_10px_22px_rgba(47,93,80,0.26)]'
-                  : 'bg-white border-[#EDE6DF] text-[#6B7280] shadow-[0_2px_8px_rgba(26,26,26,0.04)]'
+                  ? 'bg-[var(--sazon-burgundy)] border-[var(--sazon-burgundy)] text-white shadow-[0_10px_22px_rgb(var(--sazon-burgundy-rgb)/0.26)]'
+                  : 'bg-white border-[var(--sazon-border)] text-[var(--sazon-muted)] shadow-[0_2px_8px_rgba(26,26,26,0.04)]'
               }`}
             >
               {isActive && (
@@ -61,7 +61,7 @@ export function MealTypeSelectorCard({
               </span>
               <span
                 className={`relative z-10 text-[10px] font-bold leading-none ${
-                  isActive ? 'text-white' : 'text-[#6B7280]'
+                  isActive ? 'text-white' : 'text-[var(--sazon-muted)]'
                 }`}
               >
                 {option.label}

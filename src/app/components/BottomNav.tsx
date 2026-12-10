@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Plus, User, Users, Dumbbell, CalendarDays } from 'lucide-react';
+import { Plus, ListChecks, ChefHat, CalendarDays, ShoppingBasket } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'motion/react';
@@ -11,16 +11,17 @@ export function BottomNav() {
   const prevActive = useRef<string | null>(null);
 
   const leftLinks = [
-    { to: '/profile', icon: User, label: 'Profile' },
-    { to: '/community', icon: Users, label: 'Community' },
+    { to: '/today', icon: CalendarDays, label: 'Today' },
+    { to: '/menu', icon: ChefHat, label: 'Menu' },
   ];
 
   const rightLinks = [
-    { to: '/ai', icon: Dumbbell, label: 'AI Coach' },
-    { to: '/meal-planner', icon: CalendarDays, label: 'Meal Planner' },
+    { to: '/my-day', icon: ListChecks, label: 'My Day' },
+    { to: '/planner', icon: ShoppingBasket, label: 'Planner' },
   ];
 
-  const isCoachActive = pathname.startsWith('/ai');
+  // Exactly five: Today, Menu, Log, My Day, Planner. Profile/settings is the header avatar.
+  const extraActive: Record<string, string[]> = {};
 
   const handleNavClick = (to: string) => {
     if (prevActive.current !== to) {
@@ -31,7 +32,7 @@ export function BottomNav() {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 bg-[#FFFFFF]/95 backdrop-blur-md border-t border-[#EDE6DF] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[430px]"
+      className="fixed bottom-0 left-0 right-0 z-50 bg-[var(--sazon-cream)]/95 backdrop-blur-md border-t border-[var(--sazon-border)] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[430px]"
       style={{
         boxShadow: '0 -10px 28px rgba(0,0,0,0.07)',
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -42,23 +43,22 @@ export function BottomNav() {
           <NavLink
             key={link.to}
             to={link.to}
-            end={link.to === '/profile'}
             className="flex-1 flex items-center justify-center"
             onClick={() => handleNavClick(link.to)}
           >
-            {({ isActive }) => (
+            {({ isActive: navActive }) => { const isActive = navActive || (link.to === '/today' && pathname === '/'); return (
               <motion.div
                 whileTap={tap.icon}
                 transition={spring.snappy}
                 className={`relative flex flex-col items-center justify-center gap-1 w-full h-full ${
-                  isActive ? 'text-[#2F5D50]' : 'text-gray-400'
+                  isActive ? 'text-[var(--sazon-espresso)]' : 'text-gray-400'
                 }`}
               >
                 {isActive && (
                   <motion.div
                     layoutId="bottom-nav-active-pill"
                     layout
-                    className="absolute top-2 bottom-2 left-2 right-2 rounded-[18px] bg-[#EDF4F2]"
+                    className="absolute top-2 bottom-2 left-2 right-2 rounded-[18px] bg-[var(--sazon-taupe-soft)]"
                     transition={spring.snappy}
                   />
                 )}
@@ -79,13 +79,13 @@ export function BottomNav() {
                 </motion.div>
                 <span
                   className={`relative z-10 text-[9px] tracking-wide leading-none ${
-                    isActive ? 'font-bold text-[#2F5D50]' : 'font-medium text-gray-400'
+                    isActive ? 'font-bold text-[var(--sazon-espresso)]' : 'font-medium text-gray-400'
                   }`}
                 >
                   {link.label}
                 </span>
               </motion.div>
-            )}
+            ); }}
           </NavLink>
         ))}
 
@@ -99,7 +99,7 @@ export function BottomNav() {
               whileTap={tap.icon}
               transition={spring.snappy}
               className={`flex flex-col items-center justify-center gap-1 w-full h-full ${
-                isActive ? 'text-[#2F5D50]' : 'text-gray-400'
+                isActive ? 'text-[var(--sazon-espresso)]' : 'text-gray-400'
               }`}
             >
               <motion.div
@@ -109,7 +109,7 @@ export function BottomNav() {
                     : { scale: 1 }
                 }
                 transition={{ duration: 0.32 }}
-                className="bg-[#2F5D50] text-white rounded-full w-[38px] h-[38px] flex items-center justify-center shadow-[0_10px_22px_rgba(47,93,80,0.28)]"
+                className="bg-[var(--sazon-espresso)] text-white rounded-full w-[38px] h-[38px] flex items-center justify-center shadow-[0_10px_22px_rgb(var(--sazon-burgundy-rgb)/0.28)]"
               >
                 <motion.div
                   animate={isActive ? { rotate: 90 } : { rotate: 0 }}
@@ -120,10 +120,10 @@ export function BottomNav() {
               </motion.div>
               <span
                 className={`text-[9px] tracking-wide leading-none ${
-                  isActive ? 'font-bold text-[#2F5D50]' : 'font-medium text-gray-400'
+                  isActive ? 'font-bold text-[var(--sazon-espresso)]' : 'font-medium text-gray-400'
                 }`}
               >
-                Food Logger
+                Log
               </span>
             </motion.div>
           )}
@@ -137,21 +137,21 @@ export function BottomNav() {
             onClick={() => handleNavClick(link.to)}
           >
             {({ isActive }) => {
-              const active = link.to === '/ai' ? isCoachActive : isActive;
+              const active = isActive || (extraActive[link.to] ?? []).some((x) => pathname.startsWith(x));
 
               return (
                 <motion.div
                   whileTap={tap.icon}
                   transition={spring.snappy}
                   className={`relative flex flex-col items-center justify-center gap-1 w-full h-full ${
-                    active ? 'text-[#2F5D50]' : 'text-gray-400'
+                    active ? 'text-[var(--sazon-espresso)]' : 'text-gray-400'
                   }`}
                 >
                   {active && (
                     <motion.div
                       layoutId="bottom-nav-active-pill"
                       layout
-                      className="absolute top-2 bottom-2 left-2 right-2 rounded-[18px] bg-[#EDF4F2]"
+                      className="absolute top-2 bottom-2 left-2 right-2 rounded-[18px] bg-[var(--sazon-taupe-soft)]"
                       transition={spring.snappy}
                     />
                   )}
@@ -172,7 +172,7 @@ export function BottomNav() {
                   </motion.div>
                   <span
                     className={`relative z-10 text-[9px] tracking-wide leading-none ${
-                      active ? 'font-bold text-[#2F5D50]' : 'font-medium text-gray-400'
+                      active ? 'font-bold text-[var(--sazon-espresso)]' : 'font-medium text-gray-400'
                     }`}
                   >
                     {link.label}

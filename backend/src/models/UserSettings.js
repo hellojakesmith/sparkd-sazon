@@ -34,13 +34,6 @@ const userSettingsSchema = new mongoose.Schema(
     privacy: {
       shareData: { type: Boolean, default: false },
     },
-    // Activity tracking — for web users (and iOS users not syncing HealthKit)
-    // who want to log steps + active calories by hand. Hidden by default so
-    // empty cards don't follow people who don't care about activity tracking.
-    manualActivityTracking: {
-      type: Boolean,
-      default: false,
-    },
   },
   {
     timestamps: true,

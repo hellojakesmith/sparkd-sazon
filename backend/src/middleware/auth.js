@@ -21,23 +21,9 @@ async function trackDailyActiveOnce(user) {
   } catch (_) { /* analytics must never block a request */ }
 }
 
-const hasValidInternalApiKey = (req) => {
-  const expectedKey = process.env.INTERNAL_API_KEY;
-  const providedKey = req.header('x-internal-api-key');
-
-  return Boolean(expectedKey && providedKey && providedKey === expectedKey);
-};
-
 // Protect routes - verify JWT token
 const protect = async (req, res, next) => {
   try {
-    if (hasValidInternalApiKey(req)) {
-      req.isInternalRequest = true;
-      req.tenantId = 'internal';
-      req.user = { id: null, role: 'internal' };
-      return next();
-    }
-
     let token;
 
     // Check for token in Authorization header
@@ -105,10 +91,6 @@ const protect = async (req, res, next) => {
 
 // Tenant isolation middleware
 const tenantIsolation = (req, res, next) => {
-  if (req.isInternalRequest) {
-    return next();
-  }
-
   if (!req.tenantId) {
     return res.status(403).json({
       success: false,
@@ -118,4 +100,15 @@ const tenantIsolation = (req, res, next) => {
   next();
 };
 
-module.exports = { protect, tenantIsolation };
+// Coach-only routes (Diana's recipe panel). Enforced server-side on every
+// /sazon/coach/* route — the frontend hiding a tab is not authorization.
+// (The old internal-API-key bypass in protect was removed with the partner API;
+// admin/subscriptions keeps its own key check.)
+const requireCoach = (req, res, next) => {
+  if (req.user?.role !== 'coach') {
+    return res.status(403).json({ success: false, message: 'Coach access required' });
+  }
+  next();
+};
+
+module.exports = { protect, tenantIsolation, requireCoach };

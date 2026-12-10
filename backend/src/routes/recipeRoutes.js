@@ -45,29 +45,9 @@ function base64ToBuffer(data) {
   return { buffer: Buffer.from(payload, 'base64'), contentType };
 }
 
-async function downloadGridFsToBuffer(fileId) {
-  const db = mongoose.connection.db;
-  const bucket = new GridFSBucket(db);
-  const normalizedFileId = fileId instanceof mongoose.Types.ObjectId
-    ? fileId
-    : new mongoose.Types.ObjectId(fileId);
-
-  return new Promise((resolve, reject) => {
-    const stream = bucket.openDownloadStream(normalizedFileId);
-    const chunks = [];
-
-    stream.on('data', (chunk) => chunks.push(chunk));
-    stream.on('end', () => resolve(Buffer.concat(chunks)));
-    stream.on('error', reject);
-  });
-}
-
 // All routes are protected and tenant-isolated
 router.use(protect);
 router.use(tenantIsolation);
-
-// Preset cookbook recipes (must be before /:id to avoid param capture)
-router.get('/preset', recipeController.getPresetRecipes);
 
 router
   .route('/')
@@ -79,104 +59,6 @@ router
   .get(recipeController.getRecipe)
   .put(recipeController.updateRecipe)
   .delete(recipeController.deleteRecipe);
-
-// POST /api/v1/recipes/:id/save
-// Save another user's recipe into the current user's recipe list while creating
-// brand-new photo files owned by the newly created recipe.
-router.post('/:id/save', async (req, res) => {
-  try {
-    const sourceRecipe = await Recipe.findById(req.params.id).lean();
-    if (!sourceRecipe) {
-      return res.status(404).json({ success: false, message: 'Recipe not found.' });
-    }
-
-    const ingredients = Array.isArray(sourceRecipe.ingredients) ? sourceRecipe.ingredients : [];
-    const totalNutrition = sourceRecipe.totalNutrition ?? { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
-    const servings = Math.max(Number(sourceRecipe.servings) || 1, 1);
-    const perServingNutrition = sourceRecipe.perServingNutrition ?? {
-      calories: totalNutrition.calories / servings,
-      protein: totalNutrition.protein / servings,
-      carbs: totalNutrition.carbs / servings,
-      fat: totalNutrition.fat / servings,
-      fiber: totalNutrition.fiber / servings,
-    };
-
-    const recipe = await Recipe.create({
-      tenantId: req.tenantId,
-      userId: req.user._id,
-      name: req.body?.name || sourceRecipe.name || 'Saved Recipe',
-      servings,
-      ingredients,
-      totalNutrition,
-      perServingNutrition,
-      description: sourceRecipe.description,
-      tags: Array.isArray(sourceRecipe.tags) ? sourceRecipe.tags : [],
-      photoFileIds: [],
-      photoContentTypes: [],
-    });
-
-    const sourcePhotoFileIds = Array.isArray(sourceRecipe.photoFileIds) ? sourceRecipe.photoFileIds : [];
-    const sourcePhotoContentTypes = Array.isArray(sourceRecipe.photoContentTypes) ? sourceRecipe.photoContentTypes : [];
-
-    const copiedUploads = [];
-    for (let idx = 0; idx < sourcePhotoFileIds.length; idx += 1) {
-      const sourceFileId = sourcePhotoFileIds[idx];
-      const sourceContentType = sourcePhotoContentTypes[idx] || 'image/jpeg';
-      try {
-        const buffer = await downloadGridFsToBuffer(sourceFileId);
-        const ext = sourceContentType.split('/')[1] || 'jpg';
-        const filename = `recipe-${recipe._id}-${Date.now()}-${idx}.${ext}`;
-        const fileId = await uploadToGridFS({
-          buffer,
-          filename,
-          contentType: sourceContentType,
-          metadata: { kind: 'recipe_photo', recipeId: recipe._id, userId: req.user._id, sourceRecipeId: sourceRecipe._id },
-        });
-        copiedUploads.push({ fileId, contentType: sourceContentType });
-      } catch (_) {
-        // Skip missing/stale source media and allow fallback URL copying below.
-      }
-    }
-
-    const fallbackPhotoUrls = Array.isArray(req.body?.fallbackPhotoUrls)
-      ? req.body.fallbackPhotoUrls.filter((url) => typeof url === 'string' && /^https?:\/\//i.test(url))
-      : [];
-
-    if (copiedUploads.length === 0 && fallbackPhotoUrls.length > 0) {
-      for (let idx = 0; idx < fallbackPhotoUrls.length; idx += 1) {
-        const url = fallbackPhotoUrls[idx];
-        try {
-          const response = await fetch(url);
-          if (!response.ok) continue;
-          const arrayBuffer = await response.arrayBuffer();
-          const buffer = Buffer.from(arrayBuffer);
-          const contentType = response.headers.get('content-type') || 'image/jpeg';
-          const ext = contentType.split('/')[1] || 'jpg';
-          const filename = `recipe-${recipe._id}-${Date.now()}-fallback-${idx}.${ext}`;
-          const fileId = await uploadToGridFS({
-            buffer,
-            filename,
-            contentType,
-            metadata: { kind: 'recipe_photo', recipeId: recipe._id, userId: req.user._id, sourceRecipeId: sourceRecipe._id, source: 'fallback_url' },
-          });
-          copiedUploads.push({ fileId, contentType });
-        } catch (_) {
-          // Ignore fallback copy failure per-photo; recipe save itself should still work.
-        }
-      }
-    }
-
-    if (copiedUploads.length > 0) {
-      recipe.photoFileIds = copiedUploads.map((u) => u.fileId);
-      recipe.photoContentTypes = copiedUploads.map((u) => u.contentType);
-      await recipe.save();
-    }
-
-    return res.status(201).json({ success: true, data: recipe });
-  } catch (err) {
-    return res.status(500).json({ success: false, message: err.message });
-  }
-});
 
 // POST /api/v1/recipes/:id/photos — upload one or more photos to a recipe
 // Accepts multipart (field: photos) OR JSON with photoBase64List array
@@ -250,11 +132,10 @@ router.delete('/:id/photos/:index', async (req, res) => {
 });
 
 // GET /api/v1/recipes/:id/photos/:index — serve a recipe photo from GridFS
-// Ownership is intentionally not enforced here: recipes appear on public profiles,
-// so any authenticated user must be able to load the photo.
+// Client custom recipes are private: owner only.
 router.get('/:id/photos/:index', async (req, res) => {
   try {
-    const recipe = await Recipe.findById(req.params.id).lean();
+    const recipe = await Recipe.findOne({ _id: req.params.id, userId: req.user._id, tenantId: req.tenantId }).lean();
     const idx = Number(req.params.index);
     if (!recipe || !Array.isArray(recipe.photoFileIds) || Number.isNaN(idx) || idx < 0 || idx >= recipe.photoFileIds.length) {
       return res.status(404).json({ success: false, message: 'Photo not found.' });

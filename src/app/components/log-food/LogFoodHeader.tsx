@@ -37,7 +37,7 @@ export function LogFoodHeader({
         onClick={onBack}
         whileTap={{ scale: 0.92 }}
         transition={SPRING}
-        className="w-10 h-10 rounded-full bg-white border border-[#EDE6DF] shadow-[0_8px_18px_rgba(26,26,26,0.06)] text-[#1A1A1A] flex items-center justify-center flex-shrink-0"
+        className="w-10 h-10 rounded-full bg-white border border-[var(--sazon-border)] shadow-[0_8px_18px_rgba(26,26,26,0.06)] text-[var(--sazon-espresso)] flex items-center justify-center flex-shrink-0"
       >
         <ArrowLeft className="w-5 h-5" />
       </motion.button>
@@ -47,7 +47,7 @@ export function LogFoodHeader({
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...SPRING, delay: 0.03 }}
-          className="text-[26px] font-black text-[#1A1A1A] leading-tight tracking-tight"
+          className="text-[26px] font-black text-[var(--sazon-espresso)] leading-tight tracking-tight"
         >
           {title}
         </motion.h1>
@@ -55,7 +55,7 @@ export function LogFoodHeader({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...SPRING, delay: 0.06 }}
-          className="text-[#6B7280] text-[12px] font-medium"
+          className="text-[var(--sazon-muted)] text-[12px] font-medium"
         >
           {subtitle}
         </motion.p>
@@ -65,9 +65,9 @@ export function LogFoodHeader({
         <motion.div
           whileTap={{ scale: 0.92 }}
           transition={SPRING}
-          className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center shadow-[0_10px_22px_rgba(47,93,80,0.30)] relative overflow-hidden"
+          className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center shadow-[0_10px_22px_rgb(var(--sazon-burgundy-rgb)/0.30)] relative overflow-hidden"
           style={{
-            background: 'linear-gradient(135deg, #2F5D50 0%, #456E61 55%, #7A8F6A 100%)',
+            background: 'linear-gradient(135deg, var(--sazon-burgundy) 0%, #456E61 55%, var(--sazon-taupe) 100%)',
           }}
         >
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.18),transparent_48%)]" />

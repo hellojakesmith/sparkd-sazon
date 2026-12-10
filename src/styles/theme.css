@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Nutra Vida — Earth Performance Design System
+   Spark'd Sazon — white, sleek, lux with gold; burgundy leopard as the splash
    Light Mode Only  |  iPhone Optimised  |  Inter / SF Pro
    ──────────────────────────────────────────────────────────────────────────── */
 
@@ -15,76 +15,76 @@
 
   /* ── Base Backgrounds ────────────────────────────────────────────────────── */
   --background:      #FFFFFF; /* White — page background */
-  --soft-background: #EDE6DF; /* Soft Sand — section dividers, chips */
-  --foreground:      #1A1A1A; /* Charcoal */
+  --soft-background: #F5F1EA; /* Soft Sand — section dividers, chips */
+  --foreground:      #1C1917; /* Charcoal */
 
   /* ── Card System ─────────────────────────────────────────────────────────── */
   --card:            #FFFFFF; /* White — primary surface */
-  --card-foreground: #1A1A1A;
+  --card-foreground: #1C1917;
   --popover:         #FFFFFF;
-  --popover-foreground: #1A1A1A;
+  --popover-foreground: #1C1917;
 
   /* ── Earth Performance Core Palette ─────────────────────────────────────── */
-  --forest-green: #2F5D50; /* Primary action color             */
-  --deep-forest:  #1F3D35; /* Pressed / hover state            */
-  --clay:         #B06A4E; /* Accent / energetic highlights    */
-  --earth-brown:  #6B4F3A; /* Deep accent                      */
-  --moss:         #7A8F6A; /* Success / secondary accent       */
-  --olive:        #8A9A5B; /* Fat macro / tertiary accent      */
-  --sand:         #F5F5F5; /* Background                       */
-  --soft-sand:    #EDE6DF; /* Borders, chips, dividers         */
+  --forest-green: #6E1423; /* Primary action color             */
+  --deep-forest:  #4A0E18; /* Pressed / hover state            */
+  --clay:         #A07C2C; /* Accent / energetic highlights    */
+  --earth-brown:  #57534E; /* Deep accent                      */
+  --moss:         #A39A8B; /* Success / secondary accent       */
+  --olive:        #B89B5E; /* Fat macro / tertiary accent      */
+  --sand:         #FFFFFF; /* Background                       */
+  --soft-sand:    #EAE3D5; /* Borders, chips, dividers         */
   --off-white:    #FFFFFF; /* Card surfaces                    */
 
   /* ── Macro Colors ────────────────────────────────────────────────────────── */
-  --macro-protein: #2F5D50; /* Forest Green */
-  --macro-carbs:   #B06A4E; /* Clay         */
-  --macro-fat:     #8A9A5B; /* Olive        */
+  --macro-protein: #6E1423; /* Forest Green */
+  --macro-carbs:   #A07C2C; /* Clay         */
+  --macro-fat:     #A39A8B; /* Olive        */
 
   /* ── Semantic Colors ─────────────────────────────────────────────────────── */
-  --success:     #7A8F6A; /* Moss    */
-  --warning:     #D4A373;
-  --error:       #A94442;
-  --info:        #4A6FA5;
-  --destructive: #A94442;
+  --success:     #A39A8B; /* Moss    */
+  --warning:     #C5A253;
+  --error:       #8C2B2E;
+  --info:        #78716C;
+  --destructive: #8C2B2E;
   --destructive-foreground: #FFFFFF;
 
   /* ── Primary / Secondary ─────────────────────────────────────────────────── */
-  --primary:            #2F5D50;
-  --primary-foreground: #FFFFFF;
-  --secondary:          #EDE6DF;
-  --secondary-foreground: #1A1A1A;
+  --primary:            #6E1423;
+  --primary-foreground: #FBF3E4;
+  --secondary:          #F5F1EA;
+  --secondary-foreground: #1C1917;
 
   /* ── Neutral Palette ─────────────────────────────────────────────────────── */
-  --charcoal:  #1A1A1A;
-  --gray-900:  #1A1A1A;
-  --gray-700:  #3A3A3A;
-  --gray-500:  #6B7280;
-  --gray-300:  #D1D5DB;
-  --gray-100:  #EDE6DF;
+  --charcoal:  #1C1917;
+  --gray-900:  #1C1917;
+  --gray-700:  #44403C;
+  --gray-500:  #78716C;
+  --gray-300:  #E0D8C8;
+  --gray-100:  #F5F1EA;
 
   /* ── Muted ───────────────────────────────────────────────────────────────── */
-  --muted:            #EDE6DF;
-  --muted-foreground: #6B7280;
+  --muted:            #F5F1EA;
+  --muted-foreground: #78716C;
 
   /* ── Accent ──────────────────────────────────────────────────────────────── */
-  --accent:            #B06A4E;
-  --accent-foreground: #FFFFFF;
+  --accent:            #A07C2C;
+  --accent-foreground: #FBF3E4;
 
   /* ── Border & Input ──────────────────────────────────────────────────────── */
-  --border:           #EDE6DF;
+  --border:           #EAE3D5;
   --input:            transparent;
-  --input-background: #F5F5F5;
-  --switch-background: #D1D5DB;
+  --input-background: #FAF8F4;
+  --switch-background: #E0D8C8;
 
   /* ── Ring ────────────────────────────────────────────────────────────────── */
-  --ring: #2F5D50;
+  --ring: #6E1423;
 
   /* ── Charts ──────────────────────────────────────────────────────────────── */
-  --chart-1: #2F5D50;
-  --chart-2: #B06A4E;
-  --chart-3: #8A9A5B;
-  --chart-4: #7A8F6A;
-  --chart-5: #6B4F3A;
+  --chart-1: #6E1423;
+  --chart-2: #A07C2C;
+  --chart-3: #B89B5E;
+  --chart-4: #A39A8B;
+  --chart-5: #57534E;
 
   /* ── Border Radius ───────────────────────────────────────────────────────── */
   /* Cards use 24px; buttons use 28px (set inline); inputs use 20px (set inline) */
@@ -97,13 +97,38 @@
 
   /* ── Sidebar ─────────────────────────────────────────────────────────────── */
   --sidebar:                  #FFFFFF;
-  --sidebar-foreground:       #1A1A1A;
-  --sidebar-primary:          #2F5D50;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent:           #EDE6DF;
-  --sidebar-accent-foreground: #1A1A1A;
-  --sidebar-border:           #EDE6DF;
-  --sidebar-ring:             #2F5D50;
+  --sidebar-foreground:       #1C1917;
+  --sidebar-primary:          #6E1423;
+  --sidebar-primary-foreground: #FBF3E4;
+  --sidebar-accent:           #F5F1EA;
+  --sidebar-accent-foreground: #1C1917;
+  --sidebar-border:           #EAE3D5;
+  --sidebar-ring:             #6E1423;
+
+  /* ── Spark'd Sazon palette ───────────────────────────────────────────────
+     White, sleek, lux. BLACK is primary (logo, text, numbers, icons, nav);
+     gold is accent only — hairline card borders, thin dividers, the SAZON
+     in the lockup. Burgundy leopard only on primary CTAs/badges. */
+  --sazon-cream:        #FFFFFF; /* page */
+  --sazon-bone:         #FFFFFF; /* cards */
+  --sazon-surface:      #FAF8F4; /* soft neutral fill / inputs */
+  --sazon-taupe-soft:   #FAF9F6; /* chips, muted panels */
+  --sazon-border:       #E2D3AC; /* hairline gold */
+  --sazon-border-soft:  #F1EBE0;
+  --sazon-espresso:     #111110; /* black text/numbers/icons */
+  --sazon-cocoa:        #44403C;
+  --sazon-muted:        #78716C; /* warm gray body */
+  --sazon-faint:        #A8A29E;
+  --sazon-burgundy:     #6E1423; /* main accent */
+  --sazon-burgundy-deep:#4A0E18;
+  --sazon-burgundy-rgb: 110 20 35;
+  --sazon-gold:         #A07C2C; /* gold-tan */
+  --sazon-gold-deep:    #85651F;
+  --sazon-gold-rgb:     160 124 44;
+  --sazon-taupe:        #A39A8B;
+  --sazon-tan:          #B89B5E;
+  --sazon-cream-text:   #FFF8EC; /* text on burgundy / leopard */
+  --sazon-blush:        #FAF9F6; /* warm tint panel */
 }
 
 /* ─── Tailwind v4 @theme mapping ─────────────────────────────────────────── */
@@ -171,14 +196,14 @@
     /* Prevent mobile keyboard from overlapping focused inputs */
     scroll-padding-bottom: 120px;
     /* Prevent overscroll bounce on iPhone from creating jarring white flash */
-    background-color: #FFFFFF;
+    background-color: var(--background);
     /* Safe area support for iPhone notch & home indicator */
     padding-top: env(safe-area-inset-top);
   }
 
   body {
     @apply bg-background text-foreground;
-    font-family: 'Inter', -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif;
+    font-family: 'DM Sans', -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif;
     line-height: 1.5;
     width: 100%;
     -webkit-font-smoothing: antialiased;
@@ -261,7 +286,30 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #D1D5DB;
+    background: var(--gray-300);
     border-radius: 2px;
   }
+}
+
+/* ─── Burgundy leopard (rosette SVG adapted from Jake's Figma reference, recoloured burgundy) ─────────────────────────────────────
+   No image, no external URL: dark rosettes and gold-tan centres over deep
+   burgundy. Restrained by design — primary CTAs, the active menu tab and
+   small badges only. Never a screen background, never behind body text or
+   macro numbers. Base is dark enough for cream button text. */
+@layer components {
+  .sazon-leopard-cta {
+    color: var(--sazon-cream-text);
+    background-color: #5C1120;
+    background-image: url('../assets/leopard.svg');
+    background-size: 124px 90px;
+    box-shadow: 0 12px 26px rgb(var(--sazon-burgundy-rgb) / 0.30);
+  }
+  .sazon-leopard-cta:hover { filter: brightness(1.10); }
+  .sazon-leopard-cta:disabled { filter: saturate(0.45) brightness(1.15); box-shadow: none; }
+}
+
+@layer components {
+  /* Figma-blend elegance: Fraunces display, letterspaced eyebrows. */
+  .sazon-display { font-family: 'Fraunces', Georgia, 'Times New Roman', serif; font-weight: 600; letter-spacing: -0.02em; }
+  .sazon-eyebrow { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.16em; }
 }

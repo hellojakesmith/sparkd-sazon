@@ -11,7 +11,7 @@ const MEAL_MACRO_TILES = [
     key: 'calories',
     label: 'Cal',
     unit: 'kcal',
-    bg: 'bg-[#1A1A1A]',
+    bg: 'bg-[var(--sazon-espresso)]',
     valueColor: 'text-white',
     labelColor: 'text-white/60',
   },
@@ -19,33 +19,33 @@ const MEAL_MACRO_TILES = [
     key: 'protein',
     label: 'Protein',
     unit: 'g',
-    bg: 'bg-[#EDF4F2]',
-    valueColor: 'text-[#2F5D50]',
-    labelColor: 'text-[#2F5D50]/70',
+    bg: 'bg-[var(--sazon-taupe-soft)]',
+    valueColor: 'text-[var(--sazon-burgundy)]',
+    labelColor: 'text-[var(--sazon-burgundy)]/70',
   },
   {
     key: 'carbs',
     label: 'Carbs',
     unit: 'g',
-    bg: 'bg-[#FDF1EC]',
-    valueColor: 'text-[#B06A4E]',
-    labelColor: 'text-[#B06A4E]/70',
+    bg: 'bg-[var(--sazon-blush)]',
+    valueColor: 'text-[var(--sazon-gold)]',
+    labelColor: 'text-[var(--sazon-gold)]/70',
   },
   {
     key: 'fat',
     label: 'Fat',
     unit: 'g',
-    bg: 'bg-[#EEF4E8]',
-    valueColor: 'text-[#8A9A5B]',
-    labelColor: 'text-[#8A9A5B]/80',
+    bg: 'bg-[var(--sazon-taupe-soft)]',
+    valueColor: 'text-[var(--sazon-tan)]',
+    labelColor: 'text-[var(--sazon-tan)]/80',
   },
   {
     key: 'fiber',
     label: 'Fiber',
     unit: 'g',
-    bg: 'bg-[#F3EDE1]',
-    valueColor: 'text-[#8A6B3F]',
-    labelColor: 'text-[#8A6B3F]/80',
+    bg: 'bg-[var(--sazon-blush)]',
+    valueColor: 'text-[var(--sazon-gold-deep)]',
+    labelColor: 'text-[var(--sazon-gold-deep)]/80',
   },
 ] as const;
 
@@ -58,7 +58,7 @@ function getMacroEnergyState(value: number, target?: number): EnergyState {
 }
 
 const ENERGY_ACCENTS: Record<EnergyState, string> = {
-  under: 'ring-[#2F5D50]/20',
+  under: 'ring-[var(--sazon-burgundy)]/20',
   onTrack: 'ring-[#4E8F68]/35',
   over: 'ring-[#C4845A]/30',
 };
@@ -114,7 +114,7 @@ export function MacroTileGrid({
                     scale: [1, 1.04, 1],
                     boxShadow: [
                       '0 0 0 rgba(0,0,0,0)',
-                      '0 10px 24px rgba(47,93,80,0.14)',
+                      '0 10px 24px rgb(var(--sazon-burgundy-rgb)/0.14)',
                       '0 0 0 rgba(0,0,0,0)',
                     ],
                   }

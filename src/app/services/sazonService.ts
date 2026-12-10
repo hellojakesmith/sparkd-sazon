@@ -1,0 +1,340 @@
+import { apiClient } from './api';
+
+/**
+ * Spark'd Sazon API — typed to the v1 contract.
+ * Base is apiClient's /api/v1; every response is { success, data }.
+ * All scaling / redistribution math is the server's: the client renders
+ * budgets and scaled portions exactly as returned.
+ */
+
+export interface Macros {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export type SlotType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type RecipeCategory = SlotType;
+export type MenuTab = 'breakfasts' | 'lunch_dinners' | 'snacks';
+export type IngredientTag = 'protein' | 'carb' | 'fat' | 'fixed';
+
+export type SlotWeights = Record<SlotType, number>;
+export type MealCounts = Record<SlotType, number>;
+
+export interface SazonConfig {
+  weights: SlotWeights;
+  paywallEnabled: boolean;
+}
+
+export interface SazonSetup {
+  configured: boolean;
+  targets: Macros | null;
+  mealCounts: MealCounts;
+  weights: SlotWeights;
+}
+
+export interface ScaledIngredient {
+  foodId: string;
+  name: string;
+  amount: number;
+  unit: string;
+  baseAmount: number;
+  tag: IngredientTag;
+  macros: Macros;
+  servingNote?: string | null;
+}
+
+export interface ScaledRecipe {
+  id: string;
+  name: string;
+  description: string;
+  category: RecipeCategory;
+  photoUrl: string | null;
+  prepTimeMinutes: number;
+  cookTimeMinutes: number;
+  instructions: string[];
+  budget: Macros | null;
+  macros: Macros;
+  fit: { score: number; label: string; deltas: Macros } | null;
+  isBestFit: boolean;
+  ingredients: ScaledIngredient[];
+}
+
+export interface SlotSelection {
+  kind: 'recipe' | 'logged' | string;
+  recipeId?: string;
+  name: string;
+  photoUrl: string | null;
+  macros: Macros;
+  ingredients?: ScaledIngredient[];
+  instructions?: string[];
+  mealIds?: string[];
+}
+
+export interface DaySlot {
+  id: string;
+  type: SlotType;
+  index: number;
+  label: string;
+  weight: number;
+  status: 'empty' | 'recipe' | 'logged';
+  budget: Macros | null;
+  selection: SlotSelection | null;
+}
+
+export interface SazonToday {
+  date: string;
+  targets: Macros;
+  consumed: Macros;
+  remaining: Macros;
+  /** Macros logged outside any slot (plain Macros; mealIds if the server sends them). */
+  unassigned: (Macros & { mealIds?: string[] }) | { macros: Macros; mealIds?: string[] } | null;
+  slots: DaySlot[];
+}
+
+export interface SazonMenu {
+  tab: MenuTab;
+  slotId: string | null;
+  budget: Macros | null;
+  recipes: ScaledRecipe[];
+}
+
+export interface PlannerRecipe {
+  id: string; name: string; description: string; category: SlotType;
+  photoUrl: string | null; budget: Macros; macros: Macros;
+  fit: { score: number; label: string; deltas: Macros };
+  ingredients: ScaledIngredient[]; ingredientNames: string[];
+}
+export interface SazonPlanner {
+  days: 1 | 7 | 30; targets: Macros; mealCounts: MealCounts;
+  catalog: PlannerRecipe[];
+  selections: Array<{ recipeId: string; times: number; recipe: PlannerRecipe }>;
+  unavailable: Array<{ recipeId: string; times: number; message: string }>;
+  recentIds: string[];
+  groceries: Array<{ key: string; foodId: string; name: string; unit: string; amount: number;
+    display: string; exact: string; count: { n: number; label: string } | null; group: string; servingNote: string; household: string | null; checked: boolean;
+    contributors: Array<{ recipeId: string; name: string; photoUrl: string | null; category: SlotType;
+      times: number; unit: string; amountPerPortion: number; amount: number; display: string }> }>;
+  coverage: Array<{ kind: SlotType; occasions: number; planned: number; unplanned: number; over: number }>;
+  averageDailyMacros: Macros;
+  summary: { days: number; portions: number; ingredients: number; checked: number; occasions: number };
+}
+export interface CoachFood {
+  foodId: string;
+  name: string;
+  brand?: string | null;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  servingSize: number;
+  servingUnit: string;
+  servingNote?: string | null;
+}
+
+export interface CoachRecipeIngredient {
+  foodId: string;
+  name: string;
+  amount: number;
+  unit: string;
+  tag: IngredientTag;
+  macros: Macros;
+}
+
+export interface CoachRecipe {
+  id: string;
+  name: string;
+  description: string;
+  category: RecipeCategory;
+  status: 'draft' | 'published';
+  photoUrl: string | null;
+  prepTimeMinutes: number;
+  cookTimeMinutes: number;
+  instructions: string[];
+  ingredients: CoachRecipeIngredient[];
+  macros: Macros;
+}
+
+export interface CoachRecipeBody {
+  name: string;
+  description: string;
+  category: RecipeCategory;
+  prepTimeMinutes: number;
+  cookTimeMinutes: number;
+  instructions: string[];
+  ingredients: Array<{ foodId: string; amount: number; tag: IngredientTag }>;
+  status?: 'draft' | 'published';
+}
+
+export interface CoachPreview {
+  budget: Macros;
+  scaled: ScaledRecipe;
+}
+
+/** Local YYYY-MM-DD (never toISOString — that shifts the day near midnight). */
+export function localDateString(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return localDateString(new Date(y, m - 1, d + days));
+}
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1').replace(/\/$/, '');
+
+/**
+ * photoUrl arrives null or '/sazon/recipes/<id>/photo' relative to the API base.
+ * <img> can't send the Authorization header, so the token rides as a query param.
+ */
+export function sazonPhotoUrl(photoUrl: string | null | undefined): string | null {
+  if (!photoUrl) return null;
+  if (/^https?:\/\//i.test(photoUrl) || photoUrl.startsWith('data:') || photoUrl.startsWith('blob:')) return photoUrl;
+  const token = localStorage.getItem('accessToken');
+  const sep = photoUrl.includes('?') ? '&' : '?';
+  return `${API_BASE_URL}${photoUrl.startsWith('/') ? '' : '/'}${photoUrl}${token ? `${sep}token=${encodeURIComponent(token)}` : ''}`;
+}
+
+function unwrap<T>(res: { success: boolean; data?: T; message?: string }, fallback: string): T {
+  if (!res.success || res.data === undefined || res.data === null) {
+    throw new Error(res.message || fallback);
+  }
+  return res.data;
+}
+
+function qs(params: Record<string, string | undefined | null>): string {
+  const p = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v) p.set(k, v); });
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+export const sazonService = {
+  async getConfig(): Promise<SazonConfig> {
+    return unwrap(await apiClient.get<SazonConfig>('/sazon/config'), 'Could not load app settings');
+  },
+
+  async getSetup(): Promise<SazonSetup> {
+    return unwrap(await apiClient.get<SazonSetup>('/sazon/setup'), 'Could not load your setup');
+  },
+
+  async saveSetup(targets: Macros, mealCounts: MealCounts, date: string = localDateString()): Promise<SazonSetup> {
+    return unwrap(
+      await apiClient.put<SazonSetup>('/sazon/setup', { targets, mealCounts, date }),
+      'Could not save your setup',
+    );
+  },
+
+  async getToday(date: string = localDateString()): Promise<SazonToday> {
+    return unwrap(await apiClient.get<SazonToday>(`/sazon/today${qs({ date })}`), 'Could not load your day');
+  },
+
+  async getMenu(tab: MenuTab, date: string, slotId?: string | null): Promise<SazonMenu> {
+    return unwrap(
+      await apiClient.get<SazonMenu>(`/sazon/menu${qs({ tab, date, slotId })}`),
+      'Could not load the menu',
+    );
+  },
+
+  async getRecipe(id: string, date: string, slotId?: string | null): Promise<ScaledRecipe> {
+    return unwrap(
+      await apiClient.get<ScaledRecipe>(`/sazon/recipes/${encodeURIComponent(id)}${qs({ date, slotId })}`),
+      'Could not load that recipe',
+    );
+  },
+
+  async chooseRecipe(slotId: string, date: string, recipeId: string): Promise<SazonToday> {
+    return unwrap(
+      await apiClient.post<SazonToday>(`/sazon/today/slots/${encodeURIComponent(slotId)}/recipe`, { date, recipeId }),
+      'Could not add that meal',
+    );
+  },
+
+  async clearSlot(slotId: string, date: string): Promise<SazonToday> {
+    return unwrap(
+      await apiClient.delete<SazonToday>(`/sazon/today/slots/${encodeURIComponent(slotId)}${qs({ date })}`),
+      'Could not clear that meal',
+    );
+  },
+
+  async getPlanner(): Promise<SazonPlanner> {
+    return unwrap(await apiClient.get<SazonPlanner>('/sazon/planner'), 'Could not load your planner');
+  },
+  async savePlanner(days: number, selections: Array<{ recipeId: string; times?: number | null }>): Promise<SazonPlanner> {
+    return unwrap(await apiClient.put<SazonPlanner>('/sazon/planner', { days, selections }), 'Could not save your planner');
+  },
+  async savePlannerChecks(checked: string[]): Promise<SazonPlanner> {
+    return unwrap(await apiClient.put<SazonPlanner>('/sazon/planner/checks', { checked }), 'Could not save your list');
+  },
+
+  // ── Coach ──────────────────────────────────────────────────────────────────
+
+  async coachSearchFoods(q: string): Promise<CoachFood[]> {
+    const data = unwrap(
+      await apiClient.get<CoachFood[] | { foods: CoachFood[] }>(`/sazon/coach/foods${qs({ q })}`),
+      'Food search failed',
+    );
+    return Array.isArray(data) ? data : data.foods ?? [];
+  },
+
+  async coachListRecipes(): Promise<CoachRecipe[]> {
+    const data = unwrap(
+      await apiClient.get<CoachRecipe[] | { recipes: CoachRecipe[] }>('/sazon/coach/recipes'),
+      'Could not load your recipes',
+    );
+    return Array.isArray(data) ? data : data.recipes ?? [];
+  },
+
+  async coachGetRecipe(id: string): Promise<CoachRecipe> {
+    return unwrap(
+      await apiClient.get<CoachRecipe>(`/sazon/coach/recipes/${encodeURIComponent(id)}`),
+      'Could not load that recipe',
+    );
+  },
+
+  async coachCreateRecipe(body: CoachRecipeBody): Promise<CoachRecipe> {
+    return unwrap(await apiClient.post<CoachRecipe>('/sazon/coach/recipes', body), 'Could not save the recipe');
+  },
+
+  async coachUpdateRecipe(id: string, body: CoachRecipeBody): Promise<CoachRecipe> {
+    return unwrap(
+      await apiClient.put<CoachRecipe>(`/sazon/coach/recipes/${encodeURIComponent(id)}`, body),
+      'Could not save the recipe',
+    );
+  },
+
+  async coachDeleteRecipe(id: string): Promise<void> {
+    const res = await apiClient.delete(`/sazon/coach/recipes/${encodeURIComponent(id)}`);
+    if (!res.success) throw new Error(res.message || 'Could not delete the recipe');
+  },
+
+  async coachSetPublished(id: string, published: boolean): Promise<CoachRecipe> {
+    return unwrap(
+      await apiClient.post<CoachRecipe>(`/sazon/coach/recipes/${encodeURIComponent(id)}/publish`, { published }),
+      'Could not update the recipe',
+    );
+  },
+
+  async coachUploadPhoto(id: string, file: File): Promise<CoachRecipe> {
+    const form = new FormData();
+    form.append('photo', file, file.name);
+    return unwrap(
+      await apiClient.postForm<CoachRecipe>(`/sazon/coach/recipes/${encodeURIComponent(id)}/photo`, form),
+      'Photo upload failed',
+    );
+  },
+
+  async coachPreview(input: {
+    recipeId?: string;
+    recipe?: CoachRecipeBody;
+    targets: Macros;
+    mealCounts: MealCounts;
+    slotType: SlotType;
+  }): Promise<CoachPreview> {
+    return unwrap(await apiClient.post<CoachPreview>('/sazon/coach/preview', input), 'Preview unavailable');
+  },
+};

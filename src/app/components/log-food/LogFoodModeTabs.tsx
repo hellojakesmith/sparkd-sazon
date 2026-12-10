@@ -18,7 +18,7 @@ const TABS = [
   { key: 'search', icon: Search, label: 'Search' },
   { key: 'describe', icon: Sparkles, label: 'AI' },
   { key: 'scan', icon: ScanLine, label: 'Scan' },
-  { key: 'recipes', icon: ChefHat, label: 'Recipes' },
+  { key: 'recipes', icon: ChefHat, label: 'Menu' },
   { key: 'quick-add', icon: Plus, label: 'Quick Add' },
 ] as const;
 
@@ -41,7 +41,7 @@ export function LogFoodModeTabs({
 
   return (
     <div
-      className={`${className ?? ''} rounded-[22px] border border-[#EDE6DF] bg-white shadow-[0_10px_24px_rgba(26,26,26,0.06)] px-1.5 py-1.5`}
+      className={`${className ?? ''} rounded-[22px] border border-[var(--sazon-border)] bg-white shadow-[0_10px_24px_rgba(26,26,26,0.06)] px-1.5 py-1.5`}
     >
       <div className="grid grid-cols-5 relative">
         {TABS.map(({ key, icon: Icon, label }) => {
@@ -59,7 +59,7 @@ export function LogFoodModeTabs({
               {active && (
                 <motion.div
                   layoutId="log-food-mode-pill"
-                  className="absolute inset-0 rounded-[18px] bg-[#EDF4F2] shadow-[0_8px_20px_rgba(47,93,80,0.10)]"
+                  className="absolute inset-0 rounded-[18px] bg-[var(--sazon-taupe-soft)] shadow-[0_8px_20px_rgb(var(--sazon-burgundy-rgb)/0.10)]"
                   transition={spring.snappy}
                 />
               )}
@@ -68,8 +68,8 @@ export function LogFoodModeTabs({
                 className="relative z-10"
                 animate={
                   active
-                    ? { scale: 1, color: '#2F5D50', y: 0 }
-                    : { scale: 1, color: '#ADADAD', y: 0 }
+                    ? { scale: 1, color: '#6E1423', y: 0 }
+                    : { scale: 1, color: '#9A8D7D', y: 0 }
                 }
                 transition={spring.snappy}
               >
@@ -78,7 +78,7 @@ export function LogFoodModeTabs({
 
               <span
                 className={`relative z-10 text-[11px] leading-none font-bold transition-colors ${
-                  active ? 'text-[#2F5D50]' : 'text-[#ADADAD]'
+                  active ? 'text-[var(--sazon-burgundy)]' : 'text-[var(--sazon-faint)]'
                 }`}
               >
                 {label}
@@ -87,7 +87,7 @@ export function LogFoodModeTabs({
               {active && (
                 <motion.span
                   layoutId="log-food-tab-indicator"
-                  className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-[2.5px] w-8 rounded-full bg-[#2F5D50]"
+                  className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-[2.5px] w-8 rounded-full bg-[var(--sazon-burgundy)]"
                   transition={spring.snappy}
                 />
               )}

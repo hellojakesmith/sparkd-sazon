@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 /**
  * Tracks each user's consecutive-day activity streak.
- * A "day" is earned by logging at least one meal or creating one community post.
+ * A "day" is earned by logging at least one meal.
  * Dates are stored as UTC midnight strings (YYYY-MM-DD) so timezone drift
  * in server-side logic doesn't accidentally break streaks.
  */

@@ -2,9 +2,9 @@
  * Seed script: Daily Food Dataset → MongoDB
  *
  * Usage:
- *   node backend/src/seeds/seedDailyFoodDataset.js
+ *   node backend/src/seeds/seedDailyFoodDataset.js /path/to/daily_food_nutrition_dataset.csv
  *
- * Reads /Users/jakesmith/Downloads/daily_food_nutrition_dataset.csv and
+ * The CSV is not in this repo. Reads argv[2] or DAILY_FOOD_CSV and
  * upserts all rows into the DailyFoodDataset collection. Safe to re-run.
  */
 
@@ -15,7 +15,8 @@ const path = require('path');
 const mongoose = require('mongoose');
 const DailyFoodDataset = require('../models/DailyFoodDataset');
 
-const CSV_PATH = '/Users/jakesmith/Downloads/daily_food_nutrition_dataset.csv';
+const CSV_PATH = process.argv[2] || process.env.DAILY_FOOD_CSV;
+if (!CSV_PATH) { console.error('Pass the dataset CSV path or set DAILY_FOOD_CSV.'); process.exit(1); }
 
 // ── CSV Parser ────────────────────────────────────────────────────────────────
 

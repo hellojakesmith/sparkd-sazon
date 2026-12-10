@@ -60,11 +60,18 @@ const userSchema = new mongoose.Schema(
       enum: ['no_restrictions', 'vegetarian', 'vegan', 'pescatarian', 'keto', 'dairy_free', 'gluten_free', 'high_protein'],
       default: 'no_restrictions',
     },
-    // Workout programs the user has purchased (stripe product IDs)
-    // Free express workout is always included by default
-    purchased_workout_products: {
-      type: [String],
-      default: ['sparkd_sazon_product_6'],
+    // Spark'd Sazon: Diana (coach) publishes recipes; everyone else is a client.
+    role: {
+      type: String,
+      enum: ['client', 'coach'],
+      default: 'client',
+    },
+    // Seeded dev/demo account (scripts/seedSazonDev.js). Coach insight
+    // tools (src/mcp) always exclude these so demo data never reads as a
+    // real client. Registration never sets it.
+    isDemoAccount: {
+      type: Boolean,
+      default: false,
     },
     // Public handle — adjective-surname style, e.g. "clever-poincare"
     // Auto-generated on registration; globally unique across all tenants.
@@ -82,34 +89,14 @@ const userSchema = new mongoose.Schema(
     profilePhotoContentType: { type: String, default: null },
     profilePhotoUrl:         { type: String, default: null },
 
-    // Social graph (directed follow relationship)
-    following: [{
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      default: [],
-    }],
 
-    // External social-media handles (Instagram / TikTok / Facebook).
-    // Stored as plain handles or full URLs; client decides how to render.
-    socialLinks: {
-      instagram: { type: String, default: null, trim: true },
-      tiktok:    { type: String, default: null, trim: true },
-      facebook:  { type: String, default: null, trim: true },
-    },
 
     // Subscription summary — full detail lives in the Subscription collection.
-    // The Apple fields here are a backup linkage so we can still locate a
-    // user's Apple subscription if the dedicated Subscription record write
-    // ever fails.
+    stripeCustomerId: { type: String, index: true, sparse: true },
     subscription: {
-      stripeSubscriptionId: { type: String },
-      stripeCustomerId: { type: String },
-      stripePriceId: { type: String },
-      appleOriginalTransactionId: { type: String },
-      appleProductId: { type: String },
       status: {
         type: String,
-        enum: ['none', 'incomplete', 'incomplete_expired', 'trialing', 'active', 'past_due', 'canceled', 'unpaid', 'paused', 'expired', 'revoked', 'in_grace_period', 'in_billing_retry'],
+        enum: ['none', 'incomplete', 'incomplete_expired', 'trialing', 'active', 'past_due', 'canceled', 'unpaid', 'paused'],
         default: 'none',
       },
       currentPeriodEnd: { type: Date },

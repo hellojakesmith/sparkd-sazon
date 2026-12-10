@@ -13,14 +13,14 @@
  *                           BEFORE the user ever reaches the paywall — do NOT
  *                           touch it here.
  *   2. subscription status → controls the paywall. After a successful login the
- *                           SubscriptionGuard calls GET /iap/subscription-status;
+ *                           SubscriptionGuard calls GET /billing/status;
  *                           if that returns isActive:false it redirects to
  *                           /resubscribe.
  *
  * So to push a user to the pay/reactivate screen we keep isActive:true and mark
  * their subscription expired with a currentPeriodEnd in the past. The status
  * endpoint prioritises currentPeriodEnd over the status string
- * (see getSubscriptionStatus in iapController.js), which is why we MUST backdate
+ * (see stripeBilling.isActive), which is why we MUST backdate
  * the period end rather than only changing the status text.
  *
  * All routes require the x-internal-api-key header.
@@ -29,10 +29,7 @@
  *
  *   POST /deactivate   — expire a user's subscription (body: { email } or { userId })
  *
- * Note: for genuinely-active Stripe subscriptions, the next status check will
- * re-verify against Stripe (reverifyIfStale) and may flip the user back to
- * active. Apple IAP subscriptions are not re-verified server-side, so the
- * forced expiry sticks until the user resubscribes.
+ * Stripe webhooks may later restore a genuinely active subscription.
  */
 
 const express  = require('express');
@@ -126,7 +123,7 @@ router.post('/deactivate', async (req, res, next) => {
     );
 
     // 2. Embedded summary on the user — covers the fallback path used when no
-    //    dedicated Subscription record exists (legacy / coupon accounts).
+    //    dedicated Subscription record exists (accounts without a record).
     //    isActive is intentionally left as-is so login keeps working.
     user.subscription = {
       ...(user.subscription?.toObject ? user.subscription.toObject() : (user.subscription || {})),

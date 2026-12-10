@@ -6,7 +6,6 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (data: LoginData) => Promise<void>;
-  loginWithBiometric: (refreshToken: string) => Promise<void>;
   register: (data: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -47,16 +46,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const loginWithBiometric = async (refreshToken: string) => {
-    setIsLoading(true);
-    try {
-      const loadedUser = await authService.loginWithRefreshToken(refreshToken);
-      setUser(loadedUser);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const register = async (data: RegisterData) => {
     setIsLoading(true);
     try {
@@ -68,7 +57,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // Re-fetch the current user from the server — useful after a purchase so
-  // purchased_workout_products is reflected immediately without a full page reload.
   const refreshUser = async () => {
     try {
       const userData = await authService.getMe();
@@ -95,7 +83,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!user,
         isLoading,
         login,
-        loginWithBiometric,
         register,
         logout,
         refreshUser,

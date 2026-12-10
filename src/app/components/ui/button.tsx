@@ -5,11 +5,11 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "./utils";
 
 /**
- * Earth Performance Button — Nutra Vida Style Guidelines
+ * Spark'd Sazon Button — warm neutrals, burgundy, gold
  *
- * Primary  : Forest Green bg (#2F5D50), white text, 28px radius, 52px height
- * Secondary: Soft Sand bg (#EDE6DF), Charcoal text
- * Accent   : Clay bg (#B06A4E), white text
+ * Primary  : Forest Green bg (var(--sazon-burgundy)), white text, 28px radius, 52px height
+ * Secondary: Soft Sand bg (var(--sazon-border)), Charcoal text
+ * Accent   : Clay bg (var(--sazon-gold)), white text
  *
  * All sizes meet the Apple HIG 48×48px minimum tap target.
  * Active state scales to 0.97 for haptic-like press feedback.
@@ -19,7 +19,7 @@ const buttonVariants = cva(
     "inline-flex items-center justify-center gap-2 whitespace-nowrap font-semibold",
     "transition-all duration-150 ease-[cubic-bezier(0.4,0,0.2,1)]",
     "active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50",
-    "outline-none focus-visible:ring-2 focus-visible:ring-[#2F5D50]/50 focus-visible:ring-offset-2",
+    "outline-none focus-visible:ring-2 focus-visible:ring-[var(--sazon-burgundy)]/50 focus-visible:ring-offset-2",
     "[&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-5 [&_svg]:shrink-0 shrink-0",
   ],
   {
@@ -27,24 +27,27 @@ const buttonVariants = cva(
       variant: {
         // Primary — Forest Green (main action)
         default:
-          "bg-[#2F5D50] text-white hover:bg-[#1F3D35] rounded-[28px]",
+          "bg-[var(--sazon-burgundy)] text-white hover:bg-[var(--sazon-burgundy-deep)] rounded-[28px]",
+        // Exotic — burgundy leopard (theme.css), primary CTAs only
+        exotic:
+          "sazon-leopard-cta rounded-[28px]",
         // Destructive
         destructive:
-          "bg-[#A94442] text-white hover:bg-[#8a3634] rounded-[28px]",
+          "bg-[var(--destructive)] text-white hover:bg-[var(--sazon-burgundy-deep)] rounded-[28px]",
         // Outline — Forest Green border
         outline:
-          "border border-[#2F5D50] bg-transparent text-[#2F5D50] hover:bg-[#2F5D50]/5 rounded-[28px]",
+          "border border-[var(--sazon-burgundy)] bg-transparent text-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy)]/5 rounded-[28px]",
         // Secondary — Soft Sand
         secondary:
-          "bg-[#EDE6DF] text-[#1A1A1A] hover:bg-[#E0D8CF] rounded-[28px]",
+          "bg-[var(--sazon-border)] text-[var(--sazon-espresso)] hover:bg-[var(--sazon-border)] rounded-[28px]",
         // Accent — Clay
         accent:
-          "bg-[#B06A4E] text-white hover:bg-[#8a5038] rounded-[28px]",
+          "bg-[var(--sazon-gold)] text-white hover:bg-[var(--sazon-gold-deep)] rounded-[28px]",
         // Ghost — transparent, no border
         ghost:
-          "bg-transparent text-[#2F5D50] hover:bg-[#2F5D50]/10 rounded-[20px]",
+          "bg-transparent text-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy)]/10 rounded-[20px]",
         // Link style
-        link: "text-[#2F5D50] underline-offset-4 hover:underline rounded-none",
+        link: "text-[var(--sazon-burgundy)] underline-offset-4 hover:underline rounded-none",
       },
       size: {
         // Default — 52px (primary iPhone touch target per Apple HIG)

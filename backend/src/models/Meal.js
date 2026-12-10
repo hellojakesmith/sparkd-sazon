@@ -30,6 +30,12 @@ const mealSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    // Spark'd Sazon off-menu assignment. sazonDate is the client's
+    // YYYY-MM-DD and wins over timestamp in day computation; without it the
+    // meal counts toward its timestamp's UTC date. sazonSlotId (e.g.
+    // 'lunch-1') fills that slot; null = unassigned, still deducted.
+    sazonDate: { type: String, default: null },
+    sazonSlotId: { type: String, default: null },
     // Photos stored in GridFS
     photoFileIds: [{ type: mongoose.Schema.Types.ObjectId }],
     photoContentTypes: [{ type: String }],
@@ -41,5 +47,6 @@ const mealSchema = new mongoose.Schema(
 
 // Create compound indexes
 mealSchema.index({ tenantId: 1, userId: 1, timestamp: -1 });
+mealSchema.index({ tenantId: 1, userId: 1, sazonDate: 1 });
 
 module.exports = mongoose.model('Meal', mealSchema);

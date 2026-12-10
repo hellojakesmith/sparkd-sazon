@@ -26,13 +26,9 @@ import {
   Share2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
-import { communityService } from '../services/communityService';
 import { authService } from '../services/authService';
-import { iapService } from '../services/iapService';
-import { biometricService } from '../services/biometricService';
 import { Input } from '../components/ui/input';
 import { Button } from '../components/ui/button';
 import {
@@ -46,14 +42,14 @@ import {
 import { toast } from 'sonner';
 import { profileService } from '../services/profileService';
 import { userSettingsService, UserSettings } from '../services/userSettingsService';
-import { UserProfile } from '../data/mockData';
+import { UserProfile } from '../types';
 import { formatHeight, formatWeight, cmToFtIn, ftInToCm, kgToLbs, lbsToKg } from '../utils/units';
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
-import { ProgressSection } from '../components/ProgressSection';
 import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
 import { caloriesFromMacros } from '../lib/macros';
-import { recalculateNutritionTargets } from '../lib/nutritionTargets';
+import { subscriptionService } from '../services/subscriptionService';
+import { PAYWALL_ENABLED } from '../lib/paywall';
 
 const staggerContainer = staggerContainerFactory(0.06);
 
@@ -69,7 +65,7 @@ const fadeUp = {
 function SectionHeader({ icon: Icon, title }: { icon: React.ElementType; title: string }) {
   return (
     <div className="flex items-center gap-2 mb-3">
-      <Icon className="w-4 h-4 text-[#2F5D50]" />
+      <Icon className="w-4 h-4 text-[var(--sazon-burgundy)]" />
       <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-widest">{title}</h2>
     </div>
   );
@@ -80,7 +76,7 @@ function SettingsCard({ children }: { children: React.ReactNode }) {
     <motion.div
       whileHover={{ y: -2 }}
       transition={spring.snappy}
-      className="bg-white rounded-[20px] border border-[#EDE6DF] overflow-hidden shadow-[0_10px_24px_rgba(26,26,26,0.05)]"
+      className="bg-white rounded-[20px] border border-[var(--sazon-border)] overflow-hidden shadow-[0_10px_24px_rgba(26,26,26,0.05)]"
     >
       {children}
     </motion.div>
@@ -105,8 +101,8 @@ function SettingsRow({
       onClick={onPress}
       disabled={!onPress}
       className={`w-full flex items-center justify-between px-5 py-4 text-left transition-colors ${
-        onPress ? 'hover:bg-[#F5F5F5] active:bg-[#EDE6DF]' : 'cursor-default'
-      } ${!last ? 'border-b border-[#EDE6DF]' : ''}`}
+        onPress ? 'hover:bg-[var(--sazon-surface)] active:bg-[var(--sazon-border)]' : 'cursor-default'
+      } ${!last ? 'border-b border-[var(--sazon-border)]' : ''}`}
     >
       <span className="text-gray-900 text-sm font-medium">{label}</span>
       <div className="flex items-center gap-2">
@@ -131,14 +127,14 @@ function Toggle({
   return (
     <div
       className={`flex items-center justify-between px-5 py-4 ${
-        !last ? 'border-b border-[#EDE6DF]' : ''
+        !last ? 'border-b border-[var(--sazon-border)]' : ''
       }`}
     >
       <span className="text-gray-900 text-sm font-medium">{label}</span>
       <motion.button
         whileTap={tap.button}
         animate={{
-          backgroundColor: enabled ? '#2F5D50' : '#e5e7eb',
+          backgroundColor: enabled ? 'var(--sazon-burgundy)' : 'var(--sazon-border)',
         }}
         transition={{ duration: 0.2 }}
         onClick={onToggle}
@@ -197,12 +193,6 @@ export function Settings() {
   const [showPasswords, setShowPasswords] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordErrors, setPasswordErrors] = useState<{ current?: string; newPassword?: string; confirm?: string }>({});
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
-  const [biometricLabel, setBiometricLabel] = useState<'Face ID' | 'Touch ID' | 'Biometric'>('Biometric');
-  const [biometricBusy, setBiometricBusy] = useState(false);
-  const [cancellingSubscription, setCancellingSubscription] = useState(false);
-  const [showCancelSubWarning, setShowCancelSubWarning] = useState(false);
   const [showDeleteWarning, setShowDeleteWarning] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -234,270 +224,12 @@ export function Settings() {
       .finally(() => setSettingsLoading(false));
   }, []);
 
-  // Check whether Face ID / Touch ID is available and whether the user has
-  // already enrolled for biometric sign-in on this device.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const available = await biometricService.isAvailable();
-      if (cancelled) return;
-      setBiometricAvailable(available);
-      if (available) {
-        const label = await biometricService.label();
-        const enrolled = await biometricService.hasStoredCredentials();
-        if (!cancelled) {
-          setBiometricLabel(label);
-          setBiometricEnabled(enrolled);
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  const handleToggleBiometric = async () => {
-    if (biometricBusy) return;
-    setBiometricBusy(true);
-    try {
-      if (biometricEnabled) {
-        await biometricService.disable();
-        setBiometricEnabled(false);
-        toast.success(`${biometricLabel} sign-in disabled`);
-      } else {
-        const refreshToken = localStorage.getItem('refreshToken');
-        if (!refreshToken || !user?.email) {
-          toast.error('Please sign out and back in to enable biometric sign-in.');
-          return;
-        }
-        await biometricService.enable(user.email, refreshToken);
-        setBiometricEnabled(true);
-        toast.success(`${biometricLabel} sign-in enabled`);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update biometric setting');
-    } finally {
-      setBiometricBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    if (editingProfile && profileDraft.height && profileDraft.weight && units === 'imperial') {
-      const { ft, inches } = cmToFtIn(profileDraft.height);
-      setImpFt(ft);
-      setImpIn(inches);
-      setImpLbs(kgToLbs(profileDraft.weight));
-    }
-  }, [editingProfile]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (userProfile) {
-      setProfileDraft({
-        height: userProfile.height,
-        weight: userProfile.weight,
-        age: userProfile.age,
-        dietaryPreference: userProfile.dietaryPreference ?? 'no_restrictions',
-        mealPreferences: {
-          breakfast: userProfile.mealPreferences?.breakfast ?? 1,
-          lunch: userProfile.mealPreferences?.lunch ?? 1,
-          dinner: userProfile.mealPreferences?.dinner ?? 1,
-          snacks: userProfile.mealPreferences?.snacks ?? 1,
-        },
-        gender: userProfile.gender,
-        activityLevel: userProfile.activityLevel,
-        goal: userProfile.goal,
-      });
-      setMacrosDraft({
-        dailyCalories: userProfile.dailyCalories,
-        protein: userProfile.macros.protein,
-        carbs: userProfile.macros.carbs,
-        fat: userProfile.macros.fat,
-        fiber: userProfile.macros.fiber ?? 0,
-      });
-    }
-  }, [userProfile]);
-
-  const patchSettings = async (patch: Partial<UserSettings>) => {
-    const merged = { ...appSettings, ...patch };
-    setAppSettings(merged);
-    try {
-      await userSettingsService.updateSettings(patch);
-    } catch {
-      toast.error(t('settings.errorPreference'));
-      setAppSettings(appSettings);
-    }
-  };
-
-  const handleSaveProfile = async () => {
-    if (!userProfile) return;
-    setSavingProfile(true);
-    try {
-      const updated = await profileService.saveProfile({ ...userProfile, ...profileDraft });
-      setUserProfile(updated);
-      setEditingProfile(false);
-      toast.success(t('settings.profileUpdated'));
-    } catch {
-      toast.error(t('settings.errorProfile'));
-    } finally {
-      setSavingProfile(false);
-    }
-  };
-
-  const handleSaveDietaryPreference = async (pref: string) => {
-    if (!userProfile) return;
-    setSavingDietaryPref(true);
-    setProfileDraft((d) => ({ ...d, dietaryPreference: pref as UserProfile['dietaryPreference'] }));
-    try {
-      const updated = await profileService.saveProfile({
-        ...userProfile,
-        dietaryPreference: pref as UserProfile['dietaryPreference'],
-      });
-      setUserProfile(updated);
-      toast.success('Dietary preference saved');
-    } catch {
-      toast.error('Failed to save dietary preference');
-    } finally {
-      setSavingDietaryPref(false);
-    }
-  };
-
-  const handleSaveMacros = async () => {
-    if (!userProfile) return;
-    setSavingMacros(true);
-    try {
-      const dailyCalories = caloriesFromMacros(
-        macrosDraft.protein,
-        macrosDraft.carbs,
-        macrosDraft.fat,
-      );
-      const updated = await profileService.saveProfile({
-        ...userProfile,
-        dailyCalories,
-        macros: {
-          protein: macrosDraft.protein,
-          carbs: macrosDraft.carbs,
-          fat: macrosDraft.fat,
-          fiber: macrosDraft.fiber,
-        },
-      });
-      setUserProfile(updated);
-      setEditingMacros(false);
-      toast.success(t('settings.targetsUpdated'));
-    } catch {
-      toast.error(t('settings.errorTargets'));
-    } finally {
-      setSavingMacros(false);
-    }
-  };
-
-  const handleMealPreferenceInput = (
-    mealType: 'breakfast' | 'lunch' | 'dinner' | 'snacks',
-    value: string,
-  ) => {
-    const parsed = Number.parseInt(value, 10);
-    const bounded = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(6, parsed));
-    setProfileDraft((draft) => ({
-      ...draft,
-      mealPreferences: {
-        breakfast: draft.mealPreferences?.breakfast ?? 1,
-        lunch: draft.mealPreferences?.lunch ?? 1,
-        dinner: draft.mealPreferences?.dinner ?? 1,
-        snacks: draft.mealPreferences?.snacks ?? 1,
-        [mealType]: bounded,
-      },
-    }));
-  };
-
-  const handleSaveMealPreferences = async () => {
-    if (!userProfile) return;
-    setSavingMealPreferences(true);
-    try {
-      const updated = await profileService.saveProfile({
-        ...userProfile,
-        mealPreferences: {
-          breakfast: profileDraft.mealPreferences?.breakfast ?? 1,
-          lunch: profileDraft.mealPreferences?.lunch ?? 1,
-          dinner: profileDraft.mealPreferences?.dinner ?? 1,
-          snacks: profileDraft.mealPreferences?.snacks ?? 1,
-        },
-      });
-      setUserProfile(updated);
-      toast.success('Meal preferences saved');
-    } catch {
-      toast.error('Failed to save meal preferences');
-    } finally {
-      setSavingMealPreferences(false);
-    }
-  };
-
-  const handleChangePassword = async () => {
-    setPasswordErrors({});
-
-    const newErrors: { current?: string; newPassword?: string; confirm?: string } = {};
-    if (!passwordForm.current) newErrors.current = 'Current password is required';
-    if (!passwordForm.next) newErrors.newPassword = 'New password is required';
-    else if (passwordForm.next.length < 6) newErrors.newPassword = 'Must be at least 6 characters';
-    if (passwordForm.next && passwordForm.next !== passwordForm.confirm) {
-      newErrors.confirm = 'Passwords don\'t match';
-    }
-
-    if (Object.keys(newErrors).length > 0) {
-      setPasswordErrors(newErrors);
-      if (newErrors.current || (newErrors.newPassword && newErrors.newPassword === 'New password is required')) {
-        toast.error(t('settings.fillPasswordFields'));
-      } else if (newErrors.confirm) {
-        toast.error(t('settings.passwordMismatch'));
-      } else if (newErrors.newPassword) {
-        toast.error(t('settings.passwordTooShort'));
-      }
-      return;
-    }
-    setSavingPassword(true);
-    try {
-      await userSettingsService.changePassword(passwordForm.current, passwordForm.next);
-      // Stored biometric credentials authenticate via the old refresh token —
-      // it's safer to wipe them after a password change so the user re-enrolls
-      // intentionally.
-      if (biometricEnabled) {
-        try { await biometricService.disable(); } catch { /* non-fatal */ }
-        setBiometricEnabled(false);
-      }
-      toast.success(t('settings.passwordChanged'));
-      setPasswordForm({ current: '', next: '', confirm: '' });
-      setPasswordErrors({});
-      setShowPasswordForm(false);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : t('settings.errorPassword'));
-    } finally {
-      setSavingPassword(false);
-    }
-  };
-
   const handleLogout = async () => {
     try {
       await logout();
       navigate('/login');
     } catch {
       // ignore
-    }
-  };
-
-  const handleCancelSubscription = async () => {
-    setShowCancelSubWarning(false);
-    setCancellingSubscription(true);
-    try {
-      const result = await userSettingsService.cancelSubscription();
-      const effectiveDate = result.currentPeriodEnd
-        ? new Date(result.currentPeriodEnd).toLocaleDateString()
-        : null;
-
-      toast.success(
-        effectiveDate
-          ? `Subscription cancellation scheduled. Access remains until ${effectiveDate}.`
-          : 'Subscription cancellation scheduled for the end of your current billing period.',
-      );
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to cancel subscription');
-    } finally {
-      setCancellingSubscription(false);
     }
   };
 
@@ -571,7 +303,7 @@ export function Settings() {
     setPhotoURL(URL.createObjectURL(file));
     setUploadingPhoto(true);
     try {
-      await communityService.uploadAvatar(file);
+      await authService.uploadAvatar(file);
       await refreshUser();
       toast.success('Profile photo updated!');
     } catch (err) {
@@ -639,7 +371,7 @@ export function Settings() {
       initial={{ opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
       transition={spring.snappy}
-      className="pb-32 px-6 pt-10 bg-white min-h-screen"
+      className="pb-32 px-6 pt-10 bg-[var(--sazon-cream)] min-h-screen"
       onFocusCapture={(e: React.FocusEvent) => {
         const target = e.target;
         if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
@@ -653,18 +385,18 @@ export function Settings() {
         animate="visible"
         className="max-w-sm md:max-w-[640px] mx-auto space-y-6"
       >
-        <motion.div variants={fadeUp} className="flex items-center gap-4 bg-white border border-[#EDE6DF] rounded-[20px] px-3 py-3 shadow-[0_8px_18px_rgba(26,26,26,0.04)]">
+        <motion.div variants={fadeUp} className="flex items-center gap-4 bg-white border border-[var(--sazon-border)] rounded-[20px] px-3 py-3 shadow-[0_8px_18px_rgba(26,26,26,0.04)]">
           <motion.button
             whileTap={tap.icon}
             transition={spring.snappy}
             onClick={() => navigate('/')}
-            className="w-10 h-10 rounded-full bg-[#F5F5F5] text-[#8E8E8E] hover:text-[#1A1A1A] transition-colors flex items-center justify-center"
+            className="w-10 h-10 rounded-full bg-[var(--sazon-surface)] text-[var(--sazon-faint)] hover:text-[var(--sazon-espresso)] transition-colors flex items-center justify-center"
           >
             <ArrowLeft className="w-5 h-5" />
           </motion.button>
           <div>
-            <h1 className="text-[24px] font-bold text-[#1A1A1A] leading-tight">{t('settings.title')}</h1>
-            <p className="text-[#8E8E8E] text-sm">{t('settings.subtitle')}</p>
+            <h1 className="text-[24px] font-bold text-[var(--sazon-espresso)] leading-tight">{t('settings.title')}</h1>
+            <p className="text-[var(--sazon-faint)] text-sm">{t('settings.subtitle')}</p>
           </div>
         </motion.div>
 
@@ -686,7 +418,7 @@ export function Settings() {
                     className="w-16 h-16 rounded-full object-cover"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-[#2F5D50] flex items-center justify-center shadow-[0_12px_24px_rgba(47,93,80,0.18)]">
+                  <div className="w-16 h-16 rounded-full bg-[var(--sazon-burgundy)] flex items-center justify-center shadow-[0_12px_24px_rgb(var(--sazon-burgundy-rgb)/0.18)]">
                     <span className="text-white text-lg font-bold">{initials}</span>
                   </div>
                 )}
@@ -700,7 +432,7 @@ export function Settings() {
                   </div>
                 )}
 
-                <div className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#B06A4E] border-2 border-white flex items-center justify-center shadow-[0_8px_16px_rgba(176,106,78,0.22)]">
+                <div className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[var(--sazon-gold)] border-2 border-white flex items-center justify-center shadow-[0_8px_16px_rgb(var(--sazon-gold-rgb)/0.22)]">
                   <Camera className="w-3 h-3 text-white" strokeWidth={2.5} />
                 </div>
               </motion.button>
@@ -721,11 +453,11 @@ export function Settings() {
                 </p>
                 <p className="text-gray-500 text-sm truncate">{user?.email}</p>
                 {user?.username && (
-                  <p className="text-[#2F5D50] text-sm font-semibold mt-0.5 truncate">@{user.username}</p>
+                  <p className="text-[var(--sazon-burgundy)] text-sm font-semibold mt-0.5 truncate">@{user.username}</p>
                 )}
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  className="mt-1 text-[12px] font-medium text-[#2F5D50] active:opacity-70 transition-opacity"
+                  className="mt-1 text-[12px] font-medium text-[var(--sazon-burgundy)] active:opacity-70 transition-opacity"
                 >
                   Change photo
                 </button>
@@ -735,98 +467,19 @@ export function Settings() {
         </motion.div>
 
         <motion.div variants={fadeUp}>
-          <SectionHeader icon={User} title="Your Handle" />
+          <SectionHeader icon={Target} title="My Targets & Meals" />
           <SettingsCard>
-            <div className="px-5 py-5">
-              <p className="text-sm text-gray-600">Share this username so other members can find you.</p>
-              <div className="mt-3 flex items-center gap-3">
-                <div className="flex-1 rounded-[14px] bg-[#F7FAF9] border border-[#E6F0EC] px-4 py-3">
-                  <p className="text-base font-bold text-[#1A1A1A]">
-                    {user?.username ? `@${user.username}` : 'Generating...'}
-                  </p>
-                </div>
-                <motion.button
-                  type="button"
-                  whileTap={tap.button}
-                  transition={spring.snappy}
-                  disabled={!user?.username}
-                  onClick={handleCopyUsername}
-                  className="h-[46px] px-4 rounded-[14px] bg-[#2F5D50] text-white font-semibold text-sm disabled:opacity-60 flex items-center gap-2 shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
-                >
-                  {copiedHandle ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  {copiedHandle ? 'Copied' : 'Copy'}
-                </motion.button>
-              </div>
-              <div className="mt-4 flex items-end gap-3">
-                <div className="flex-1">
-                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Change username</label>
-                  <Input
-                    value={usernameDraft}
-                    onChange={(e) => setUsernameDraft(e.target.value)}
-                    placeholder="your_username"
-                    className="mt-1 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    maxLength={30}
-                  />
-                  <p className="mt-1 text-xs text-gray-500">No spaces. Use letters, numbers, underscores, or hyphens.</p>
-                </div>
-                <motion.div whileTap={tap.button} transition={spring.snappy}>
-                  <Button
-                    type="button"
-                    onClick={handleUpdateUsername}
-                    disabled={savingUsername}
-                    className="rounded-[14px] bg-[#2F5D50] hover:bg-[#274E43] shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
-                  >
-                    {savingUsername ? 'Saving…' : 'Save'}
-                  </Button>
-                </motion.div>
-              </div>
-            </div>
-          </SettingsCard>
-        </motion.div>
-
-        <motion.div variants={fadeUp}>
-          <SectionHeader icon={Share2} title="Social Profiles" />
-          <SettingsCard>
-            <div className="p-5 space-y-4">
+            <div className="px-5 py-5 space-y-3">
               <p className="text-sm text-gray-600">
-                Add your social handles so other members can follow you off-platform. Enter a username or full URL.
+                The targets Diana gave you, and how many breakfasts, lunches, dinners and snacks
+                you eat. Every portion in the app comes from these.
               </p>
-
-              {[
-                { key: 'instagram' as const, label: 'Instagram', icon: Instagram, placeholder: 'your.handle' },
-                { key: 'tiktok'    as const, label: 'TikTok',    icon: Music2,    placeholder: 'your.handle' },
-                { key: 'facebook'  as const, label: 'Facebook',  icon: Facebook,  placeholder: 'your.handle or full URL' },
-              ].map(({ key, label, icon: Icon, placeholder }) => (
-                <div key={key}>
-                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
-                    <Icon className="w-3.5 h-3.5" /> {label}
-                  </label>
-                  <Input
-                    value={socialDraft[key]}
-                    onChange={(e) => setSocialDraft(prev => ({ ...prev, [key]: e.target.value }))}
-                    placeholder={placeholder}
-                    className="mt-1 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    maxLength={200}
-                  />
-                </div>
-              ))}
-
-              <motion.div whileTap={tap.button} transition={spring.snappy}>
-                <Button
-                  type="button"
-                  onClick={handleSaveSocialLinks}
-                  disabled={savingSocial}
-                  className="w-full rounded-[14px] bg-[#2F5D50] hover:bg-[#274E43] shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
-                >
-                  {savingSocial ? 'Saving…' : 'Save social profiles'}
-                </Button>
-              </motion.div>
+              <Button variant="outline" className="w-full" onClick={() => navigate('/onboarding?edit=1')}>
+                Edit targets & meals
+              </Button>
+              {user?.role === 'coach' && (
+                <Button className="w-full" onClick={() => navigate('/coach')}>Coach panel</Button>
+              )}
             </div>
           </SettingsCard>
         </motion.div>
@@ -836,7 +489,7 @@ export function Settings() {
           <SettingsCard>
             <div className="p-5 space-y-3">
               <p className="text-sm text-gray-600">
-                Select your dietary preference. The AI coach will tailor all meal plans and suggestions to match.
+                Select your dietary preference, so Diana knows how you eat.
               </p>
               <div className="flex flex-wrap gap-2">
                 {([
@@ -860,8 +513,8 @@ export function Settings() {
                       onClick={() => handleSaveDietaryPreference(value)}
                       className={`px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
                         selected
-                          ? 'bg-[#2F5D50] text-white border-[#2F5D50]'
-                          : 'bg-white text-gray-700 border-[#EDE6DF] hover:border-[#2F5D50] hover:text-[#2F5D50]'
+                          ? 'bg-[var(--sazon-burgundy)] text-white border-[var(--sazon-burgundy)]'
+                          : 'bg-white text-gray-700 border-[var(--sazon-border)] hover:border-[var(--sazon-burgundy)] hover:text-[var(--sazon-burgundy)]'
                       } disabled:opacity-50`}
                     >
                       {label}
@@ -877,61 +530,20 @@ export function Settings() {
         </motion.div>
 
         <motion.div variants={fadeUp}>
-          <SectionHeader icon={Utensils} title="Daily Meal Preferences" />
-          <SettingsCard>
-            <div className="p-5 space-y-4">
-              <p className="text-sm text-gray-600">
-                Set how many breakfasts, lunches, dinners, and snacks you want each day.
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                {([
-                  { key: 'breakfast', label: 'Breakfasts' },
-                  { key: 'lunch', label: 'Lunches' },
-                  { key: 'dinner', label: 'Dinners' },
-                  { key: 'snacks', label: 'Snacks' },
-                ] as const).map(({ key, label }) => (
-                  <div key={key}>
-                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{label}</label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={6}
-                      value={profileDraft.mealPreferences?.[key] ?? 1}
-                      onChange={(e) => handleMealPreferenceInput(key, e.target.value)}
-                      className="mt-1 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
-                    />
-                  </div>
-                ))}
-              </div>
-              <motion.div whileTap={tap.button} transition={spring.snappy}>
-                <Button
-                  type="button"
-                  onClick={handleSaveMealPreferences}
-                  disabled={!userProfile || savingMealPreferences}
-                  className="w-full rounded-[14px] bg-[#2F5D50] hover:bg-[#274E43] shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
-                >
-                  {savingMealPreferences ? 'Saving…' : 'Save meal preferences'}
-                </Button>
-              </motion.div>
-            </div>
-          </SettingsCard>
-        </motion.div>
-
-        <motion.div variants={fadeUp}>
           <SectionHeader icon={Ruler} title={t('settings.physicalStats')} />
           <SettingsCard>
             {!editingProfile ? (
               <>
-                <SettingsRow label={t('settings.height')} value={userProfile ? formatHeight(userProfile.height, units) : '—'} />
-                <SettingsRow label={t('settings.weight')} value={userProfile ? formatWeight(userProfile.weight, units) : '—'} />
-                <SettingsRow label={t('settings.age')} value={userProfile ? `${userProfile.age} yrs` : '—'} />
-                <SettingsRow label={t('settings.gender')} value={userProfile ? t(`common.${userProfile.gender}` as any) : '—'} last />
+                <SettingsRow label={t('settings.height')} value={userProfile?.height ? formatHeight(userProfile.height, units) : '—'} />
+                <SettingsRow label={t('settings.weight')} value={userProfile?.weight ? formatWeight(userProfile.weight, units) : '—'} />
+                <SettingsRow label={t('settings.age')} value={userProfile?.age ? `${userProfile.age} yrs` : '—'} />
+                <SettingsRow label={t('settings.gender')} value={userProfile?.gender ? t(`common.${userProfile.gender}` as any) : '—'} last />
                 <div className="px-5 pb-4 pt-2">
                   <motion.button
                     whileTap={tap.button}
                     transition={spring.snappy}
                     onClick={() => setEditingProfile(true)}
-                    className="w-full py-2.5 rounded-[16px] border border-[#2F5D50] text-[#2F5D50] text-sm font-semibold hover:bg-[#2F5D50]/5 transition-colors"
+                    className="w-full py-2.5 rounded-[16px] border border-[var(--sazon-burgundy)] text-[var(--sazon-burgundy)] text-sm font-semibold hover:bg-[var(--sazon-burgundy)]/5 transition-colors"
                   >
                     {t('settings.editStats')}
                   </motion.button>
@@ -955,7 +567,7 @@ export function Settings() {
                             setImpFt(ft);
                             setProfileDraft((d) => ({ ...d, height: ftInToCm(ft, impIn) }));
                           }}
-                          className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                          className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                         />
                       </div>
                       <div>
@@ -972,7 +584,7 @@ export function Settings() {
                             setImpIn(inches);
                             setProfileDraft((d) => ({ ...d, height: ftInToCm(impFt, inches) }));
                           }}
-                          className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                          className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                         />
                       </div>
                       <div className="col-span-2">
@@ -988,7 +600,7 @@ export function Settings() {
                             setImpLbs(lbs);
                             setProfileDraft((d) => ({ ...d, weight: lbsToKg(lbs) }));
                           }}
-                          className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                          className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                         />
                       </div>
                     </>
@@ -1002,7 +614,7 @@ export function Settings() {
                           type="number"
                           value={profileDraft.height ?? ''}
                           onChange={(e) => setProfileDraft((d) => ({ ...d, height: Number(e.target.value) }))}
-                          className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                          className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                         />
                       </div>
                       <div>
@@ -1013,7 +625,7 @@ export function Settings() {
                           type="number"
                           value={profileDraft.weight ?? ''}
                           onChange={(e) => setProfileDraft((d) => ({ ...d, weight: Number(e.target.value) }))}
-                          className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                          className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                         />
                       </div>
                     </>
@@ -1026,7 +638,7 @@ export function Settings() {
                       type="number"
                       value={profileDraft.age ?? ''}
                       onChange={(e) => setProfileDraft((d) => ({ ...d, age: Number(e.target.value) }))}
-                      className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                      className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                     />
                   </div>
                   <div>
@@ -1041,7 +653,7 @@ export function Settings() {
                           gender: e.target.value as UserProfile['gender'],
                         }))
                       }
-                      className="w-full h-11 bg-[#F5F5F5] border border-[#EDE6DF] rounded-[12px] px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#2F5D50]/30"
+                      className="w-full h-11 bg-[var(--sazon-surface)] border border-[var(--sazon-border)] rounded-[12px] px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[var(--sazon-burgundy)]/30"
                     >
                       <option value="male">{t('common.male')}</option>
                       <option value="female">{t('common.female')}</option>
@@ -1054,7 +666,7 @@ export function Settings() {
                     whileTap={tap.button}
                     transition={spring.snappy}
                     onClick={() => setEditingProfile(false)}
-                    className="flex-1 py-2.5 rounded-[16px] border border-[#EDE6DF] text-gray-600 text-sm font-semibold hover:bg-[#F5F5F5] transition-colors"
+                    className="flex-1 py-2.5 rounded-[16px] border border-[var(--sazon-border)] text-gray-600 text-sm font-semibold hover:bg-[var(--sazon-surface)] transition-colors"
                   >
                     {t('common.cancel')}
                   </motion.button>
@@ -1062,7 +674,7 @@ export function Settings() {
                     <Button
                       onClick={handleSaveProfile}
                       disabled={savingProfile}
-                      className="w-full bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold rounded-[16px] h-10 shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
+                      className="w-full bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-bold rounded-[16px] h-10 shadow-[0_10px_20px_rgb(var(--sazon-burgundy-rgb)/0.18)]"
                     >
                       {savingProfile ? t('common.saving') : t('common.save')}
                     </Button>
@@ -1104,8 +716,8 @@ export function Settings() {
                       }}
                       className={`flex items-center justify-between px-4 py-3 rounded-[14px] text-sm font-medium transition-all border ${
                         userProfile?.activityLevel === level
-                          ? 'bg-[#2F5D50] text-white border-[#2F5D50]'
-                          : 'bg-[#F5F5F5] text-gray-700 border-[#EDE6DF] hover:border-[#2F5D50]/40'
+                          ? 'bg-[var(--sazon-burgundy)] text-white border-[var(--sazon-burgundy)]'
+                          : 'bg-[var(--sazon-surface)] text-gray-700 border-[var(--sazon-border)] hover:border-[var(--sazon-burgundy)]/40'
                       }`}
                     >
                       {activityLabels[level]}
@@ -1140,8 +752,8 @@ export function Settings() {
                       }}
                       className={`py-3 rounded-[14px] text-sm font-medium transition-all border ${
                         userProfile?.goal === g
-                          ? 'bg-[#2F5D50] text-white border-[#2F5D50]'
-                          : 'bg-[#F5F5F5] text-gray-700 border-[#EDE6DF] hover:border-[#2F5D50]/40'
+                          ? 'bg-[var(--sazon-burgundy)] text-white border-[var(--sazon-burgundy)]'
+                          : 'bg-[var(--sazon-surface)] text-gray-700 border-[var(--sazon-border)] hover:border-[var(--sazon-burgundy)]/40'
                       }`}
                     >
                       {goalLabels[g]}
@@ -1150,105 +762,6 @@ export function Settings() {
                 </div>
               </div>
             </div>
-          </SettingsCard>
-        </motion.div>
-
-        <motion.div variants={fadeUp}>
-          <SectionHeader icon={Scale} title={t('settings.dailyTargets')} />
-          <SettingsCard>
-            {!editingMacros ? (
-              <>
-                <SettingsRow label={t('common.calories')} value={userProfile ? `${userProfile.dailyCalories} kcal` : '—'} />
-                <SettingsRow label={t('common.protein')} value={userProfile ? `${userProfile.macros.protein}g` : '—'} />
-                <SettingsRow label={t('common.carbs')} value={userProfile ? `${userProfile.macros.carbs}g` : '—'} />
-                <SettingsRow label={t('common.fat')} value={userProfile ? `${userProfile.macros.fat}g` : '—'} />
-                <SettingsRow label={t('common.fiber')} value={userProfile ? `${userProfile.macros.fiber ?? 0}g` : '—'} last />
-                <div className="px-5 pb-4 pt-2">
-                  <motion.button
-                    whileTap={tap.button}
-                    transition={spring.snappy}
-                    onClick={() => setEditingMacros(true)}
-                    className="w-full py-2.5 rounded-[16px] border border-[#2F5D50] text-[#2F5D50] text-sm font-semibold hover:bg-[#2F5D50]/5 transition-colors"
-                  >
-                    {t('settings.editTargets')}
-                  </motion.button>
-                </div>
-              </>
-            ) : (
-              <div className="p-5 space-y-4">
-                {(() => {
-                  const derivedCalories = caloriesFromMacros(
-                    macrosDraft.protein,
-                    macrosDraft.carbs,
-                    macrosDraft.fat,
-                  );
-                  return (
-                    <div className="rounded-[14px] bg-[#F5F5F5] border border-[#EDE6DF] px-4 py-3 flex items-center justify-between">
-                      <div>
-                        <p className="text-xs text-gray-500 uppercase tracking-wide">
-                          {t('settings.caloriesKcal')}
-                        </p>
-                        <p className="text-[10px] text-gray-400 mt-0.5">
-                          4·P + 4·C + 9·F
-                        </p>
-                      </div>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-2xl font-bold text-[#2F5D50]">{derivedCalories}</span>
-                        <span className="text-xs text-gray-500">kcal</span>
-                      </div>
-                    </div>
-                  );
-                })()}
-                <div className="grid grid-cols-3 gap-3">
-                  {(
-                    [
-                      { key: 'protein', label: t('settings.proteinG') },
-                      { key: 'carbs', label: t('settings.carbsG') },
-                      { key: 'fat', label: t('settings.fatG') },
-                      { key: 'fiber', label: t('common.fiber') },
-                    ] as { key: 'protein' | 'carbs' | 'fat' | 'fiber'; label: string }[]
-                  ).map(({ key, label }) => (
-                    <div key={key}>
-                      <label className="text-xs text-gray-500 uppercase tracking-wide mb-1 block">
-                        {label}
-                      </label>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        value={macrosDraft[key]}
-                        onChange={(e) =>
-                          setMacrosDraft((d) => ({
-                            ...d,
-                            [key]: Math.max(0, Number(e.target.value) || 0),
-                          }))
-                        }
-                        className="bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
-                      />
-                    </div>
-                  ))}
-                </div>
-                <div className="flex gap-3">
-                  <motion.button
-                    whileTap={tap.button}
-                    transition={spring.snappy}
-                    onClick={() => setEditingMacros(false)}
-                    className="flex-1 py-2.5 rounded-[16px] border border-[#EDE6DF] text-gray-600 text-sm font-semibold"
-                  >
-                    {t('common.cancel')}
-                  </motion.button>
-                  <motion.div whileTap={tap.button} transition={spring.snappy} className="flex-1">
-                    <Button
-                      onClick={handleSaveMacros}
-                      disabled={savingMacros}
-                      className="w-full bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold rounded-[16px] h-10 shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
-                    >
-                      {savingMacros ? t('common.saving') : t('common.save')}
-                    </Button>
-                  </motion.div>
-                </div>
-              </div>
-            )}
           </SettingsCard>
         </motion.div>
 
@@ -1304,7 +817,7 @@ export function Settings() {
         <motion.div variants={fadeUp}>
           <SectionHeader icon={User} title={t('settings.preferences')} />
           <SettingsCard>
-            <div className="px-5 py-4 border-b border-[#EDE6DF]">
+            <div className="px-5 py-4 border-b border-[var(--sazon-border)]">
               <p className="text-sm font-medium text-gray-900 mb-2">{t('settings.units')}</p>
               <div className="flex gap-2">
                 {(['metric', 'imperial'] as const).map((u) => (
@@ -1318,8 +831,8 @@ export function Settings() {
                     }}
                     className={`flex-1 py-2 rounded-[12px] text-sm font-medium transition-all border ${
                       units === u
-                        ? 'bg-[#2F5D50] text-white border-[#2F5D50]'
-                        : 'bg-[#F5F5F5] text-gray-700 border-[#EDE6DF]'
+                        ? 'bg-[var(--sazon-burgundy)] text-white border-[var(--sazon-burgundy)]'
+                        : 'bg-[var(--sazon-surface)] text-gray-700 border-[var(--sazon-border)]'
                     }`}
                   >
                     {u === 'metric' ? t('settings.metric') : t('settings.imperial')}
@@ -1333,7 +846,7 @@ export function Settings() {
               enabled={appSettings.privacy.shareData}
               onToggle={() =>
                 patchSettings({
-                  privacy: { shareData: !appSettings.privacy.shareData },
+                  privacy: { ...appSettings.privacy, shareData: !appSettings.privacy.shareData },
                 })
               }
               last
@@ -1342,49 +855,18 @@ export function Settings() {
         </motion.div>
 
         <motion.div variants={fadeUp}>
-          <SectionHeader icon={Lock} title={t('settings.security')} />
+          <SectionHeader icon={Lock} title="Coach & Privacy" />
+          <SettingsCard>
+            <p className="px-5 pt-4 text-[13px] text-[var(--sazon-muted)] leading-relaxed">
+              Diana can view your app activity — meals you choose and log, targets,
+              and how your days are going — so she can coach you. Your data is never
+              used for advertising.
+            </p>
+          </SettingsCard>
+        </motion.div>
 
-          {biometricAvailable && (
-            <SettingsCard>
-              <div className="flex items-center justify-between gap-3 p-5">
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  {biometricLabel === 'Face ID' ? (
-                    <ScanFace className="w-5 h-5 text-[#2F5D50] flex-shrink-0" />
-                  ) : (
-                    <Fingerprint className="w-5 h-5 text-[#2F5D50] flex-shrink-0" />
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-[15px] font-semibold text-gray-900">
-                      Sign in with {biometricLabel}
-                    </p>
-                    <p className="text-[12px] text-gray-500 leading-snug mt-0.5">
-                      {biometricEnabled
-                        ? `${biometricLabel} is enabled for this device.`
-                        : `Use ${biometricLabel} to sign in faster next time.`}
-                    </p>
-                  </div>
-                </div>
-                <motion.button
-                  type="button"
-                  role="switch"
-                  aria-checked={biometricEnabled}
-                  onClick={handleToggleBiometric}
-                  disabled={biometricBusy}
-                  whileTap={tap.button}
-                  transition={spring.snappy}
-                  className={`relative w-[46px] h-[28px] rounded-full flex-shrink-0 transition-colors ${
-                    biometricEnabled ? 'bg-[#2F5D50]' : 'bg-gray-300'
-                  } ${biometricBusy ? 'opacity-60' : ''}`}
-                >
-                  <motion.span
-                    animate={{ x: biometricEnabled ? 20 : 2 }}
-                    transition={spring.snappy}
-                    className="absolute top-[2px] w-6 h-6 bg-white rounded-full shadow-sm"
-                  />
-                </motion.button>
-              </div>
-            </SettingsCard>
-          )}
+        <motion.div variants={fadeUp}>
+          <SectionHeader icon={Lock} title={t('settings.security')} />
 
           <SettingsCard>
             {!showPasswordForm ? (
@@ -1407,7 +889,7 @@ export function Settings() {
                       setPasswordErrors((prev) => ({ ...prev, current: undefined }));
                     }}
                     aria-invalid={!!passwordErrors.current}
-                    className={`bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 pr-10 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all${passwordErrors.current ? ' border-red-400 ring-red-400/20' : ''}`}
+                    className={`bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 pr-10 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all${passwordErrors.current ? ' border-red-400 ring-red-400/20' : ''}`}
                     placeholder="••••••••"
                   />
                   {passwordErrors.current && <p className="text-[12px] text-red-500 mt-1 px-1">{passwordErrors.current}</p>}
@@ -1433,7 +915,7 @@ export function Settings() {
                       setPasswordErrors((prev) => ({ ...prev, newPassword: undefined }));
                     }}
                     aria-invalid={!!passwordErrors.newPassword}
-                    className={`bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all${passwordErrors.newPassword ? ' border-red-400 ring-red-400/20' : ''}`}
+                    className={`bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all${passwordErrors.newPassword ? ' border-red-400 ring-red-400/20' : ''}`}
                     placeholder="••••••••"
                   />
                   {passwordErrors.newPassword && <p className="text-[12px] text-red-500 mt-1 px-1">{passwordErrors.newPassword}</p>}
@@ -1450,7 +932,7 @@ export function Settings() {
                       setPasswordErrors((prev) => ({ ...prev, confirm: undefined }));
                     }}
                     aria-invalid={!!passwordErrors.confirm}
-                    className={`bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all${passwordErrors.confirm ? ' border-red-400 ring-red-400/20' : ''}`}
+                    className={`bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all${passwordErrors.confirm ? ' border-red-400 ring-red-400/20' : ''}`}
                     placeholder="••••••••"
                   />
                   {passwordErrors.confirm && <p className="text-[12px] text-red-500 mt-1 px-1">{passwordErrors.confirm}</p>}
@@ -1464,7 +946,7 @@ export function Settings() {
                       setPasswordForm({ current: '', next: '', confirm: '' });
                       setPasswordErrors({});
                     }}
-                    className="flex-1 py-2.5 rounded-[16px] border border-[#EDE6DF] text-gray-600 text-sm font-semibold"
+                    className="flex-1 py-2.5 rounded-[16px] border border-[var(--sazon-border)] text-gray-600 text-sm font-semibold"
                   >
                     {t('common.cancel')}
                   </motion.button>
@@ -1472,7 +954,7 @@ export function Settings() {
                     <Button
                       onClick={handleChangePassword}
                       disabled={savingPassword}
-                      className="w-full bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold rounded-[16px] h-10 shadow-[0_10px_20px_rgba(47,93,80,0.18)]"
+                      className="w-full bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-bold rounded-[16px] h-10 shadow-[0_10px_20px_rgb(var(--sazon-burgundy-rgb)/0.18)]"
                     >
                       {savingPassword ? t('common.saving') : t('settings.update')}
                     </Button>
@@ -1483,59 +965,38 @@ export function Settings() {
           </SettingsCard>
         </motion.div>
 
+        {PAYWALL_ENABLED && (
         <motion.div variants={fadeUp}>
           <SectionHeader icon={CreditCard} title="Billing" />
           <SettingsCard>
             <div className="p-5 space-y-3">
-              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios' ? (
-                <>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Manage or cancel your subscription through the App Store. Canceling stops future renewals — you'll keep access until the end of your current paid period.
-                  </p>
-                  <motion.div whileTap={tap.button} transition={spring.snappy}>
-                    <Button
-                      onClick={async () => {
-                        try {
-                          await iapService.manageSubscriptions();
-                        } catch (err) {
-                          toast.error(err instanceof Error ? err.message : 'Could not open subscription management');
-                        }
-                      }}
-                      className="w-full bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-semibold rounded-[16px] h-11"
-                    >
-                      Manage Subscription
-                    </Button>
-                  </motion.div>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-gray-600 leading-relaxed">
-                    Canceling stops future renewals. You will keep access through the end of your current paid period.
-                  </p>
-                  <motion.div whileTap={tap.button} transition={spring.snappy}>
-                    <Button
-                      onClick={() => setShowCancelSubWarning(true)}
-                      disabled={cancellingSubscription}
-                      className="w-full bg-red-500 hover:bg-red-600 text-white font-semibold rounded-[16px] h-11"
-                    >
-                      {cancellingSubscription ? 'Scheduling cancellation…' : 'Cancel Subscription'}
-                    </Button>
-                  </motion.div>
-                </>
-              )}
+              <p className="text-sm text-gray-600 leading-relaxed">
+                Manage or cancel your subscription in the Stripe Billing Portal. Canceling stops
+                future renewals — you'll keep access until the end of your current paid period.
+              </p>
+              <motion.div whileTap={tap.button} transition={spring.snappy}>
+                <Button onClick={async () => {
+                    try { window.location.assign((await subscriptionService.portal()).url); }
+                    catch (err) { toast.error(err instanceof Error ? err.message : 'Billing is unavailable'); }
+                  }}
+                  className="w-full bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-semibold rounded-[16px] h-11">
+                  Manage Subscription
+                </Button>
+              </motion.div>
             </div>
           </SettingsCard>
         </motion.div>
 
+        )}
         <motion.div variants={fadeUp}>
           <SectionHeader icon={Trash2} title="Delete Account" />
           <SettingsCard>
             <div className="p-5 space-y-3">
               <p className="text-sm text-gray-600 leading-relaxed">
-                Permanently delete your account and all associated data including meal plans, recipes, community posts, and subscription. This action cannot be undone.
+                Permanently delete your account and all associated data, including your targets, logged meals, and subscription. This action cannot be undone.
               </p>
               <p className="text-xs text-gray-500 leading-relaxed">
-                If you subscribed through the App Store, deleting your account does not automatically cancel your Apple subscription. Please cancel it in your device's Settings &gt; Apple ID &gt; Subscriptions before deleting your account.
+                Please cancel your Stripe subscription in the Billing Portal before deleting your account.
               </p>
               {!showDeleteConfirm ? (
                 <motion.div whileTap={tap.button} transition={spring.snappy}>
@@ -1554,7 +1015,7 @@ export function Settings() {
                     value={deletePassword}
                     onChange={(e) => { setDeletePassword(e.target.value); setDeleteError(''); }}
                     placeholder="Your password"
-                    className={`bg-[#F5F5F5] border-[#EDE6DF] rounded-[12px] h-11 focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all${deleteError ? ' border-red-400' : ''}`}
+                    className={`bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all${deleteError ? ' border-red-400' : ''}`}
                   />
                   {deleteError && <p className="text-[12px] text-red-500 px-1">{deleteError}</p>}
                   <div className="flex gap-3">
@@ -1562,7 +1023,7 @@ export function Settings() {
                       whileTap={tap.button}
                       transition={spring.snappy}
                       onClick={() => { setShowDeleteConfirm(false); setDeletePassword(''); setDeleteError(''); }}
-                      className="flex-1 py-2.5 rounded-[16px] border border-[#EDE6DF] text-gray-600 text-sm font-semibold"
+                      className="flex-1 py-2.5 rounded-[16px] border border-[var(--sazon-border)] text-gray-600 text-sm font-semibold"
                     >
                       Cancel
                     </motion.button>
@@ -1596,57 +1057,10 @@ export function Settings() {
           </SettingsCard>
         </motion.div>
 
-        <motion.div variants={fadeUp}>
-          <SectionHeader icon={TrendingUp} title="Progress" />
-          <ProgressSection />
-        </motion.div>
-
         <motion.p variants={fadeUp} className="text-center text-xs text-gray-400 pb-2">
           {t('settings.version')}
         </motion.p>
       </motion.div>
-
-      {/* Cancel Subscription — warning dialog */}
-      <Dialog open={showCancelSubWarning} onOpenChange={(v) => !v && setShowCancelSubWarning(false)}>
-        <DialogContent className="max-w-[360px] sm:max-w-[360px] rounded-[24px] sm:rounded-[24px]">
-          <DialogHeader>
-            <DialogTitle className="text-[18px] font-bold text-center">
-              Cancel your subscription?
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-center text-[#6B7280] mt-2 leading-relaxed">
-              Your subscription will be scheduled to end at your current billing
-              period. After that, you will be signed out of the app and will
-              need to resubscribe to continue using Nutra Vida.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="mt-2 text-left text-[13px] text-gray-700 bg-red-50 border border-red-100 rounded-[14px] p-3 space-y-1">
-            <p className="font-semibold text-red-600">You will lose access to:</p>
-            <ul className="list-disc list-inside space-y-0.5 text-gray-700">
-              <li>AI meal plans &amp; recipe generation</li>
-              <li>Food logging &amp; macro tracking</li>
-              <li>Community posts &amp; following</li>
-              <li>AI coaching chatbot</li>
-            </ul>
-          </div>
-          <DialogFooter className="flex-row gap-3 mt-4 sm:flex-row">
-            <Button
-              variant="secondary"
-              onClick={() => setShowCancelSubWarning(false)}
-              disabled={cancellingSubscription}
-              className="flex-1 h-12 rounded-[16px] text-[15px] font-semibold"
-            >
-              Keep Subscription
-            </Button>
-            <Button
-              onClick={handleCancelSubscription}
-              disabled={cancellingSubscription}
-              className="flex-1 h-12 rounded-[16px] text-[15px] font-semibold bg-red-500 hover:bg-red-600 text-white shadow-[0_4px_14px_rgba(239,68,68,0.25)]"
-            >
-              {cancellingSubscription ? 'Canceling…' : 'Cancel Subscription'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Delete Account — warning dialog (shown before password entry) */}
       <Dialog open={showDeleteWarning} onOpenChange={(v) => !v && setShowDeleteWarning(false)}>
@@ -1655,7 +1069,7 @@ export function Settings() {
             <DialogTitle className="text-[18px] font-bold text-center text-red-600">
               Permanently delete your account?
             </DialogTitle>
-            <DialogDescription className="text-[13px] text-center text-[#6B7280] mt-2 leading-relaxed">
+            <DialogDescription className="text-[13px] text-center text-[var(--sazon-muted)] mt-2 leading-relaxed">
               This action is permanent and cannot be undone.
             </DialogDescription>
           </DialogHeader>
@@ -1664,19 +1078,12 @@ export function Settings() {
             <ul className="list-disc list-inside space-y-0.5 text-gray-700">
               <li>Your profile, username and login</li>
               <li>All meal plans, logs and recipes you created</li>
-              <li>Community posts, comments, likes and saves</li>
-              <li>Progress history, streaks and goals</li>
+              <li>Your planner, targets and goals</li>
               <li>All uploaded photos</li>
             </ul>
             <p className="pt-2 font-semibold text-red-600">Your subscription:</p>
             <ul className="list-disc list-inside space-y-0.5 text-gray-700">
-              <li>Any Stripe subscription will be canceled immediately.</li>
-              {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios' ? (
-                <li>
-                  Apple subscriptions must be canceled in your App Store
-                  settings — we cannot cancel them on your behalf.
-                </li>
-              ) : null}
+              <li>Cancel your Stripe subscription in the Billing Portal first.</li>
             </ul>
           </div>
           <DialogFooter className="flex-row gap-3 mt-4 sm:flex-row">

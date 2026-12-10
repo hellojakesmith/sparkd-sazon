@@ -39,7 +39,7 @@ export function ConfirmDialog({
             {title}
           </DialogTitle>
           {description && (
-            <DialogDescription className="text-[14px] text-center text-[#6B7280] mt-1">
+            <DialogDescription className="text-[14px] text-center text-[var(--sazon-muted)] mt-1">
               {description}
             </DialogDescription>
           )}

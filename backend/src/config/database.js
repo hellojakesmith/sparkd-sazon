@@ -5,9 +5,7 @@ const mongoose = require('mongoose');
 // ones when the schema changes. syncIndexes() drops any live index that no
 // longer matches the schema and rebuilds it. Add a model here when its
 // index definition has been altered after the collection was already in use
-// in production. Apple IAP fix: Subscription.stripeSubscriptionId went from
-// `required + unique` to a partial-filter index, so the legacy non-sparse
-// unique index has to go.
+// in production.
 const MODELS_TO_SYNC_INDEXES = ['Subscription'];
 
 const syncModelIndexes = async () => {

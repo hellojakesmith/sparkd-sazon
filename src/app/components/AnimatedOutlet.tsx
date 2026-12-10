@@ -8,11 +8,12 @@ import { spring } from '../lib/motion';
  * Lower index = "further left" in the nav.
  */
 const TAB_ORDER: Record<string, number> = {
-  '/profile': 0,
-  '/community': 1,
+  '/today': 0,
+  '/menu': 1,
   '/log': 2,
-  '/ai': 3,
-  '/meal-planner': 4,
+  '/my-day': 3,
+  '/planner': 4,
+  '/profile': 5,
 };
 
 function getTabIndex(pathname: string): number | null {

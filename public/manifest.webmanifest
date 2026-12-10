@@ -1,0 +1,13 @@
+{
+  "name": "Spark'd Sazon",
+  "short_name": "Sazon",
+  "description": "Diana's recipes, portioned to your targets.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fdfdfc",
+  "theme_color": "#fdfdfc",
+  "icons": [
+    { "src": "/icon-1024.png", "sizes": "1024x1024", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

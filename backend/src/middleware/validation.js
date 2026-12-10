@@ -48,11 +48,6 @@ const registerValidation = [
     .withMessage('Password must be at least 6 characters'),
   body('firstName').optional().trim().notEmpty().withMessage('First name cannot be empty'),
   body('lastName').optional().trim().notEmpty().withMessage('Last name cannot be empty'),
-  // Either a Stripe subscription ID or a coupon code must be present
-  body('stripeSubscriptionId')
-    .if((value, { req }) => !req.body.couponCode)
-    .notEmpty()
-    .withMessage('A valid payment subscription or coupon code is required to register'),
 ];
 
 const loginValidation = [
@@ -60,25 +55,25 @@ const loginValidation = [
   body('password').notEmpty().withMessage('Password is required'),
 ];
 
-// Profile validation rules
+// Profile validation rules — body stats optional in Sazon (targets are entered)
 const profileValidation = [
-  body('height').isNumeric().withMessage('Height must be a number'),
-  body('weight').isNumeric().withMessage('Weight must be a number'),
-  body('age').isInt({ min: 1, max: 120 }).withMessage('Age must be between 1 and 120'),
+  body('height').optional({ nullable: true }).isNumeric().withMessage('Height must be a number'),
+  body('weight').optional({ nullable: true }).isNumeric().withMessage('Weight must be a number'),
+  body('age').optional({ nullable: true }).isInt({ min: 1, max: 120 }).withMessage('Age must be between 1 and 120'),
   body('dietaryPreference')
     .optional()
     .isIn(['no_restrictions', 'vegetarian', 'vegan', 'pescatarian', 'keto', 'dairy_free', 'gluten_free', 'high_protein'])
     .withMessage('Invalid dietary preference'),
-  body('gender').isIn(['male', 'female', 'other']).withMessage('Invalid gender'),
-  body('activityLevel')
+  body('gender').optional({ nullable: true }).isIn(['male', 'female', 'other']).withMessage('Invalid gender'),
+  body('activityLevel').optional({ nullable: true })
     .isIn(['sedentary', 'light', 'moderate', 'active', 'very-active'])
     .withMessage('Invalid activity level'),
-  body('goal').isIn(['lose', 'maintain', 'build']).withMessage('Invalid goal'),
-  body('dailyCalories').isNumeric().withMessage('Daily calories must be a number'),
-  body('macros.protein').isNumeric().withMessage('Protein must be a number'),
-  body('macros.carbs').isNumeric().withMessage('Carbs must be a number'),
-  body('macros.fat').isNumeric().withMessage('Fat must be a number'),
-  body('macros.fiber').isNumeric().withMessage('Fiber must be a number'),
+  body('goal').optional({ nullable: true }).isIn(['lose', 'maintain', 'build']).withMessage('Invalid goal'),
+  body('dailyCalories').optional({ nullable: true }).isNumeric().withMessage('Daily calories must be a number'),
+  body('macros.protein').optional({ nullable: true }).isNumeric().withMessage('Protein must be a number'),
+  body('macros.carbs').optional({ nullable: true }).isNumeric().withMessage('Carbs must be a number'),
+  body('macros.fat').optional({ nullable: true }).isNumeric().withMessage('Fat must be a number'),
+  body('macros.fiber').optional({ nullable: true }).isNumeric().withMessage('Fiber must be a number'),
   body('stepGoal').optional({ nullable: true }).isInt({ min: 0 }).withMessage('stepGoal must be a non-negative integer'),
   body('activeCalorieGoal').optional({ nullable: true }).isInt({ min: 0 }).withMessage('activeCalorieGoal must be a non-negative integer'),
   body('exerciseGoalMinutes').optional({ nullable: true }).isInt({ min: 0 }).withMessage('exerciseGoalMinutes must be a non-negative integer'),

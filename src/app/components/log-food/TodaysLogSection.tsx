@@ -15,7 +15,6 @@ interface TodaysLogSectionProps {
   selectedLogMealIds: string[];
   onSelectAll: () => void;
   onClearSelection: () => void;
-  onCreateRecipe: () => void;
   removingMealId: string | null;
   updatingMealId: string | null;
   onToggleLoggedMealSelection: (mealId: string, checked: boolean) => void;
@@ -33,7 +32,6 @@ export function TodaysLogSection({
   selectedLogMealIds,
   onSelectAll,
   onClearSelection,
-  onCreateRecipe,
   removingMealId,
   updatingMealId,
   onToggleLoggedMealSelection,
@@ -64,24 +62,24 @@ export function TodaysLogSection({
         transition={SPRING}
         className="flex items-center justify-between px-0.5"
       >
-        <h2 className="text-[18px] font-black text-[#1A1A1A] tracking-tight">Today's Log</h2>
+        <h2 className="text-[18px] font-black text-[var(--sazon-espresso)] tracking-tight">Today's Log</h2>
         <div className="flex items-center gap-1.5">
           <motion.span
             animate={hasSelection ? { scale: [1, 1.04, 1] } : { scale: 1 }}
             transition={{ duration: 0.28 }}
-            className="text-[15px] font-black text-[#1A1A1A]"
+            className="text-[15px] font-black text-[var(--sazon-espresso)]"
           >
             {totalCalories}
           </motion.span>
-          <span className="text-[11px] font-bold text-[#6B7280]">cal total</span>
+          <span className="text-[11px] font-bold text-[var(--sazon-muted)]">cal total</span>
         </div>
       </motion.div>
 
       <motion.div
         layout
-        className={`bg-white rounded-[22px] border border-[#EDE6DF] px-4 py-3 space-y-3 transition-all ${
+        className={`bg-white rounded-[22px] border border-[var(--sazon-border)] px-4 py-3 space-y-3 transition-all ${
           hasSelection
-            ? 'shadow-[0_12px_28px_rgba(47,93,80,0.16)]'
+            ? 'shadow-[0_12px_28px_rgb(var(--sazon-burgundy-rgb)/0.16)]'
             : 'shadow-[0_10px_24px_rgba(26,26,26,0.06)]'
         }`}
       >
@@ -91,7 +89,7 @@ export function TodaysLogSection({
               whileTap={{ scale: 0.96 }}
               transition={SPRING}
               onClick={onSelectAll}
-              className="text-[11px] font-bold px-3 py-1.5 rounded-full text-[#2F5D50] bg-[#EDF4F2] shadow-[0_4px_12px_rgba(47,93,80,0.08)]"
+              className="text-[11px] font-bold px-3 py-1.5 rounded-full text-[var(--sazon-burgundy)] bg-[var(--sazon-taupe-soft)] shadow-[0_4px_12px_rgb(var(--sazon-burgundy-rgb)/0.08)]"
             >
               Select All
             </motion.button>
@@ -100,7 +98,7 @@ export function TodaysLogSection({
               whileTap={{ scale: 0.96 }}
               transition={SPRING}
               onClick={onClearSelection}
-              className="text-[11px] font-bold px-3 py-1.5 rounded-full text-[#6B7280] bg-[#F5F5F5] shadow-[0_2px_8px_rgba(26,26,26,0.04)]"
+              className="text-[11px] font-bold px-3 py-1.5 rounded-full text-[var(--sazon-muted)] bg-[var(--sazon-surface)] shadow-[0_2px_8px_rgba(26,26,26,0.04)]"
             >
               Clear
             </motion.button>
@@ -114,7 +112,7 @@ export function TodaysLogSection({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.88, y: -4 }}
                 transition={SPRING}
-                className="text-[11px] font-bold text-[#2F5D50] bg-[#EDF4F2] rounded-full px-2.5 py-0.5"
+                className="text-[11px] font-bold text-[var(--sazon-burgundy)] bg-[var(--sazon-taupe-soft)] rounded-full px-2.5 py-0.5"
               >
                 {selectedLogMealIds.length} selected
               </motion.span>
@@ -122,19 +120,6 @@ export function TodaysLogSection({
           </AnimatePresence>
         </div>
 
-        <motion.button
-          whileTap={{ scale: hasSelection ? 0.985 : 1 }}
-          transition={SPRING}
-          onClick={onCreateRecipe}
-          disabled={!hasSelection}
-          className={`w-full h-12 text-[14px] font-black rounded-full text-white disabled:cursor-not-allowed transition-all ${
-            hasSelection
-              ? 'bg-[#2F5D50] opacity-100 shadow-[0_12px_28px_rgba(47,93,80,0.30)]'
-              : 'bg-[#2F5D50] opacity-45 shadow-[0_4px_12px_rgba(47,93,80,0.10)]'
-          }`}
-        >
-          Create Recipe from Logged Items
-        </motion.button>
       </motion.div>
 
       <div className="relative h-0">
@@ -146,7 +131,7 @@ export function TodaysLogSection({
               animate={{ opacity: 1, y: -18 - index * 4, scale: 1 }}
               exit={{ opacity: 0, y: -40, scale: 0.94 }}
               transition={{ duration: 0.45, ease: 'easeOut' }}
-              className="absolute right-2 rounded-full px-3 py-1 text-[11px] font-bold bg-white border border-[#EDE6DF] text-[#2F5D50] shadow-[0_10px_22px_rgba(26,26,26,0.12)]"
+              className="absolute right-2 rounded-full px-3 py-1 text-[11px] font-bold bg-white border border-[var(--sazon-border)] text-[var(--sazon-burgundy)] shadow-[0_10px_22px_rgba(26,26,26,0.12)]"
             >
               {feedback.text}
             </motion.div>
@@ -168,7 +153,7 @@ export function TodaysLogSection({
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ ...SPRING, delay: index * 0.04 }}
-              className="rounded-[20px] border border-[#EDE6DF] bg-white overflow-hidden shadow-[0_2px_8px_rgba(0,0,0,0.04)]"
+              className="rounded-[20px] border border-[var(--sazon-border)] bg-white overflow-hidden shadow-[0_2px_8px_rgba(0,0,0,0.04)]"
             >
               {/* Always-visible header — tap to toggle */}
               <button
@@ -176,19 +161,19 @@ export function TodaysLogSection({
                 onClick={() => toggleSection(section.value)}
                 className="w-full flex items-center justify-between px-4 py-3 text-left"
               >
-                <span className="text-[13px] font-bold text-[#1A1A1A] uppercase tracking-wide">
+                <span className="text-[13px] font-bold text-[var(--sazon-espresso)] uppercase tracking-wide">
                   {section.label}
                 </span>
                 <div className="flex items-center gap-3">
                   {section.items.length > 0 ? (
-                    <span className="text-[12px] font-semibold text-[#6B7280]">
+                    <span className="text-[12px] font-semibold text-[var(--sazon-muted)]">
                       {Math.round(section.totals.calories)} cal &middot; {Math.round(section.totals.protein)}p &middot; {Math.round(section.totals.carbs)}c &middot; {Math.round(section.totals.fat)}f &middot; {Math.round(section.totals.fiber)}fi
                     </span>
                   ) : (
-                    <span className="text-[12px] text-[#ADADAD]">No items</span>
+                    <span className="text-[12px] text-[var(--sazon-faint)]">No items</span>
                   )}
                   <ChevronDown
-                    className={`w-4 h-4 text-[#ADADAD] transition-transform ${
+                    className={`w-4 h-4 text-[var(--sazon-faint)] transition-transform ${
                       expandedSections.has(section.value) ? 'rotate-180' : ''
                     }`}
                   />

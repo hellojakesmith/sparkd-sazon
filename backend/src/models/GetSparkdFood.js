@@ -83,6 +83,13 @@ const getSparkdFoodSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    // Optional grocery grouping when the food record knows it.
+    category: { type: String, trim: true, default: null },
+    // Real whole-unit weight for shopper counts (e.g. 1 onion = 150 g).
+    // Absent = planner shows honest grams only, never an invented count.
+    groceryUnitLabel: { type: String, trim: true, default: null },
+    groceryUnitPlural: { type: String, trim: true, default: null },
+    groceryUnitGrams: { type: Number, default: null },
     source: {
       type: String,
       default: 'getsparkd',

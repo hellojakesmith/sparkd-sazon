@@ -1,9 +1,12 @@
-import { createBrowserRouter, Navigate, useLocation } from 'react-router-dom';
-import { Layout } from './Layout';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { AppToaster, Layout } from './Layout';
+import { Today } from './screens/Today';
+import { MyDay } from './screens/MyDay';
+import { Menu, RecipeDetail } from './screens/Menu';
+import { CoachOnly, CoachRecipeEditor, CoachRecipes } from './screens/Coach';
 import { LogFood } from './screens/LogFood';
-import { AICoach } from './screens/AICoach';
-import { Progress } from './screens/Progress';
-import { MealPlanner } from './screens/MealPlanner';
+import { Planner } from './screens/Planner';
+import { Profile } from './screens/Profile';
 import { Settings } from './screens/Settings';
 import { Login } from './screens/Login';
 import { Register } from './screens/Register';
@@ -14,79 +17,49 @@ import { PrivacyPolicy } from './screens/PrivacyPolicy';
 import { EULA } from './screens/EULA';
 import { CookiePolicy } from './screens/CookiePolicy';
 import { TermsAndConditions } from './screens/TermsAndConditions';
-import { Community } from './screens/Community';
-import { Profile } from './screens/Profile';
-import { ProfileHealthMockup } from './screens/ProfileHealthMockup';
-import { MetricsMockup } from './screens/MetricsMockup';
-import { Metrics } from './screens/Metrics';
-import { UserSearch } from './screens/UserSearch';
-import { Resubscribe } from './screens/Resubscribe';
+import { BillingSuccess, Resubscribe } from './screens/Resubscribe';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { SubscriptionGuard } from './components/SubscriptionGuard';
 
-function LegacyRecipesRedirect() {
-  const location = useLocation();
-  const params = new URLSearchParams(location.search);
-
-  // "tab" on the legacy page referred to old recipes sub-tabs (e.g. "my"),
-  // while profile "tab" chooses the profile section.
-  params.delete('tab');
-  params.set('tab', 'recipes');
-
-  const target = `/profile?${params.toString()}`;
-  return <Navigate to={target} replace />;
+function Guarded({ children }: { children: React.ReactNode }) {
+  return (
+    <ProtectedRoute>
+      <SubscriptionGuard>{children}</SubscriptionGuard>
+    </ProtectedRoute>
+  );
 }
 
-function LegacyWorkoutsRedirect() {
-  return <Navigate to="/ai" replace />;
+/** The coach panel is wide and web-friendly, so it sits outside the phone column. */
+function CoachPage({ children }: { children: React.ReactNode }) {
+  return (
+    <Guarded>
+      <CoachOnly>{children}</CoachOnly>
+      <AppToaster />
+    </Guarded>
+  );
 }
 
 export const router = createBrowserRouter([
+  { path: '/login', Component: Login },
+  { path: '/register', Component: Register },
+  { path: '/forgot-password', Component: ForgotPassword },
+  { path: '/reset-password', Component: ResetPassword },
+  { path: '/privacy', Component: PrivacyPolicy },
+  { path: '/eula', Component: EULA },
+  { path: '/cookies', Component: CookiePolicy },
+  { path: '/terms', Component: TermsAndConditions },
   {
-    path: '/login',
-    Component: Login,
-  },
-  {
-    path: '/register',
-    Component: Register,
-  },
-  {
-    path: '/forgot-password',
-    Component: ForgotPassword,
-  },
-  {
-    path: '/reset-password',
-    Component: ResetPassword,
-  },
-  {
-    path: '/privacy',
-    Component: PrivacyPolicy,
-  },
-  {
-    path: '/eula',
-    Component: EULA,
-  },
-  {
-    path: '/cookies',
-    Component: CookiePolicy,
-  },
-  {
-    path: '/terms',
-    Component: TermsAndConditions,
-  },
-  {
+    // Targets + meal counts. Also the edit screen (?edit=1), so it must be
+    // reachable before setup is configured.
     path: '/onboarding',
     element: (
-      <ProtectedRoute>
-        <SubscriptionGuard>
-          <Onboarding />
-        </SubscriptionGuard>
-      </ProtectedRoute>
+      <Guarded>
+        <Onboarding />
+        <AppToaster />
+      </Guarded>
     ),
   },
   {
-    // Shown to logged-in users whose subscription has expired/cancelled.
-    // Not guarded by subscription check (obviously — that's why they're here).
     path: '/resubscribe',
     element: (
       <ProtectedRoute>
@@ -94,31 +67,28 @@ export const router = createBrowserRouter([
       </ProtectedRoute>
     ),
   },
+  { path: '/billing/success', element: <ProtectedRoute><BillingSuccess /></ProtectedRoute> },
+  { path: '/coach', element: <CoachPage><CoachRecipes /></CoachPage> },
+  { path: '/coach/recipes/new', element: <CoachPage><CoachRecipeEditor /></CoachPage> },
+  { path: '/coach/recipes/:id', element: <CoachPage><CoachRecipeEditor /></CoachPage> },
   {
     path: '/',
     element: (
-      <ProtectedRoute>
-        <SubscriptionGuard>
-          <Layout />
-        </SubscriptionGuard>
-      </ProtectedRoute>
+      <Guarded>
+        <Layout />
+      </Guarded>
     ),
     children: [
-      { index: true, element: <Navigate to="/profile" replace /> },
+      { index: true, Component: Today },
+      { path: 'today', Component: Today },
+      { path: 'menu', Component: Menu },
+      { path: 'menu/:recipeId', Component: RecipeDetail },
       { path: 'log', Component: LogFood },
-      { path: 'recipes', Component: LegacyRecipesRedirect },
-      { path: 'meal-planner', Component: MealPlanner },
-      { path: 'ai', Component: AICoach },
-      { path: 'progress', Component: Progress },
-      { path: 'settings', Component: Settings },
-      { path: 'workouts', Component: LegacyWorkoutsRedirect },
-      { path: 'community', Component: Community },
+      { path: 'my-day', Component: MyDay },
+      { path: 'planner', Component: Planner },
       { path: 'profile', Component: Profile },
-      { path: 'profile/:username', Component: Profile },
-      { path: 'health-preview', Component: ProfileHealthMockup },
-      { path: 'metrics-preview', Component: MetricsMockup },
-      { path: 'metrics', Component: Metrics },
-      { path: 'people/search', Component: UserSearch },
+      { path: 'settings', Component: Settings },
+      { path: '*', element: <Navigate to="/today" replace /> },
     ],
   },
 ]);
