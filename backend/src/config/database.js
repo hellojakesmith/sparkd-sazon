@@ -73,6 +73,9 @@ const connectDB = async () => {
 
   await backfillLegacyUsers();
   await ensureIndexes();
+  // Real lifetime coupon TITILOVESJAKE, once, any database (local or prod).
+  // Sample coupons are NOT here — dev seed only.
+  await require('../services/couponService').ensureBuiltInCoupons();
 
   mongoose.connection.on('error', (err) => {
     console.error('❌ MongoDB connection error:', err);

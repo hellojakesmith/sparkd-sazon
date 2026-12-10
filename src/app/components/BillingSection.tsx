@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { subscriptionService, fmtBillingDate, type SubscriptionStatus } from '../services/subscriptionService';
+import { subscriptionService, fmtBillingDate, couponGrantLabel, type SubscriptionStatus } from '../services/subscriptionService';
 
 /** Settings billing: real status from /billing/status (Stripe trial/plan or
  *  coupon free time), coupon redemption, and the Stripe Billing Portal. */
@@ -21,7 +21,7 @@ export function BillingSection() {
     setBusy(true);
     try {
       const g = await subscriptionService.redeemCoupon(code.trim(), 'settings');
-      toast.success(`Coupon applied — free until ${fmtBillingDate(g.freeUntil)}.`);
+      toast.success(`Coupon applied — ${couponGrantLabel(g)}.`);
       setCode(''); load();
     } catch (err) { toast.error(err instanceof Error ? err.message : 'That coupon could not be redeemed.'); }
     finally { setBusy(false); }
@@ -33,9 +33,11 @@ export function BillingSection() {
       {!s ? <p className="text-sm text-gray-500">Loading your billing status…</p>
       : s.source === 'coupon' ? (
         <p className="text-sm text-gray-700 leading-relaxed">
-          <strong>Free with coupon {s.coupon?.code}</strong> until {fmtBillingDate(s.coupon?.freeUntil)}.
-          No card on file, nothing will be charged.
-          {s.trialEligible ? ' After that, your 7-day free trial is still available.' : ''}
+          {s.coupon?.lifetime
+            ? <><strong>Free for life</strong> with coupon {s.coupon.code}. No card on file, nothing will ever be charged.</>
+            : <><strong>Free with coupon {s.coupon?.code}</strong> until {fmtBillingDate(s.coupon?.freeUntil)}.
+              No card on file, nothing will be charged.
+              {s.trialEligible ? ' After that, your 7-day free trial is still available.' : ''}</>}
         </p>
       ) : s.status === 'trialing' ? (
         <p className="text-sm text-gray-700 leading-relaxed">
@@ -56,7 +58,7 @@ export function BillingSection() {
           <Link to="/resubscribe" className="font-semibold text-[var(--sazon-burgundy)] underline">See plans</Link>
         </p>
       )}
-      {s?.source !== 'stripe' && (
+      {s?.source !== 'stripe' && !s?.coupon?.lifetime && (
         <div className="flex gap-2">
           <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
             placeholder="Coupon code" autoCapitalize="characters" autoCorrect="off" spellCheck={false}

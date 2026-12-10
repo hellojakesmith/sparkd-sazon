@@ -85,7 +85,7 @@ async function status(userOrId) {
     trialUsed: Boolean(user?.trialUsed),
     trialEligible: trialEligible(user, ent.subscriptions),
     trialDays: TRIAL_DAYS,
-    coupon: ent.coupon ? { code: ent.coupon.code, freeUntil: ent.coupon.freeUntil } : null,
+    coupon: ent.coupon ? { code: ent.coupon.code, freeUntil: ent.coupon.freeUntil, lifetime: Boolean(ent.coupon.lifetime) } : null,
     hasStripeCustomer: Boolean(user?.stripeCustomerId),
   };
 }
@@ -104,6 +104,9 @@ async function checkout(user, plan) {
   if (!PLANS[plan]) throw err('plan must be monthly or yearly', 400);
   if (!configured()) throw err('Stripe is not configured on this server.', 503);
   const ent = await getEntitlement(user);
+  if (ent.coupon?.lifetime) {
+    throw err('You have free access for life — there is nothing to subscribe to.', 409);
+  }
   if (ent.stripeActive) {
     throw err('You already have an active subscription — manage it in the Billing Portal instead of subscribing twice.', 409);
   }

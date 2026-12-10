@@ -1,6 +1,6 @@
 /**
  * Our database coupons (NOT Stripe promotion codes): coach creates a code
- * worth N days/months/years free; redeeming grants access with no card.
+ * worth N days/months/years, or a lifetime, free; redeeming grants access with no card.
  *
  * Rules, decided here and surfaced in the coach panel copy:
  *  - Calendar math in UTC: days add days; months/years are calendar steps
@@ -13,6 +13,9 @@
  *  - newUsersOnly = no prior Stripe subscription and no prior coupon grant
  *    (registration always qualifies; so does a fresh account at the paywall).
  *  - Deactivation stops new redemptions, never revokes a grant.
+ *  - Lifetime is a real grant (lifetime:true, freeUntil:null), never a fake
+ *    far-future date. A lifetime user cannot redeem more coupons (nothing to
+ *    extend) and checkout is blocked too, so they are never charged by mistake.
  *  - A coupon never burns the 7-day Stripe trial: after it expires, a user
  *    who never subscribed still gets the trial at checkout.
  * Race safety: the global cap is an atomic conditional increment on the
@@ -70,6 +73,9 @@ async function redeemCoupon(user, raw, { source = 'api', now = new Date() } = {}
   if (!code) throw bad('Enter a coupon code.');
   const coupon = checkCouponUsable(await Coupon.findOne({ code }).lean(), now);
   const ent = await getEntitlement(user, { now });
+  if (ent.coupon?.lifetime) {
+    throw bad('You already have free access for life, so another coupon would do nothing.', 409);
+  }
   if (ent.stripeActive) {
     throw bad('You already have an active subscription, so a coupon would be wasted — redeem it after your subscription ends.', 409);
   }
@@ -91,16 +97,18 @@ async function redeemCoupon(user, raw, { source = 'api', now = new Date() } = {}
   }, { $inc: { redemptionCount: 1 } }, { new: true }).lean();
   if (!claimed) throw bad('That coupon code is no longer available.');
 
-  const freeFrom = ent.coupon ? new Date(ent.coupon.freeUntil) : now; // stack: extend
-  const freeUntil = addDuration(freeFrom, claimed.duration);
+  const lifetime = claimed.duration.unit === 'lifetime';
+  // Timed grants stack from current free-until; lifetime starts now.
+  const freeFrom = !lifetime && ent.coupon ? new Date(ent.coupon.freeUntil) : now;
+  const freeUntil = lifetime ? null : addDuration(freeFrom, claimed.duration);
   try {
     for (let slot = 1; slot <= claimed.perUserLimit; slot += 1) {
       try {
         const grant = await CouponRedemption.create({
           userId: user._id, couponId: claimed._id, code: claimed.code,
-          redeemedAt: now, freeFrom, freeUntil, source, slot,
+          redeemedAt: now, freeFrom, freeUntil, lifetime, source, slot,
         });
-        return { code: grant.code, freeFrom: grant.freeFrom, freeUntil: grant.freeUntil, source: grant.source };
+        return { code: grant.code, freeFrom: grant.freeFrom, freeUntil: grant.freeUntil, lifetime: grant.lifetime, source: grant.source };
       } catch (err) { if (err.code !== 11000) throw err; /* slot taken: try next */ }
     }
     throw bad('You have already redeemed that coupon code.');
@@ -118,9 +126,12 @@ function couponFields(body = {}, { partial = false } = {}) {
   const amount = body.duration?.amount ?? body.durationAmount;
   const unit = body.duration?.unit ?? body.durationUnit;
   if (amount !== undefined || unit !== undefined || !partial) {
-    if (!Number.isInteger(Number(amount)) || Number(amount) < 1 || Number(amount) > 120) throw bad('Duration amount must be a whole number from 1 to 120.');
-    if (!['days', 'months', 'years'].includes(unit)) throw bad('Duration unit must be days, months or years.');
-    out.duration = { amount: Number(amount), unit };
+    if (!['days', 'months', 'years', 'lifetime'].includes(unit)) throw bad('Duration unit must be days, months, years or lifetime.');
+    if (unit === 'lifetime') out.duration = { amount: null, unit };
+    else {
+      if (!Number.isInteger(Number(amount)) || Number(amount) < 1 || Number(amount) > 120) throw bad('Duration amount must be a whole number from 1 to 120.');
+      out.duration = { amount: Number(amount), unit };
+    }
   }
   if (has('description')) out.description = String(body.description || '').trim().slice(0, 500);
   if (has('maxRedemptions')) {
@@ -186,11 +197,23 @@ async function listRedemptions(couponId) {
     id: String(g._id), couponId: String(g.couponId), code: g.code,
     user: g.userId ? { id: String(g.userId._id), email: g.userId.email,
       name: [g.userId.firstName, g.userId.lastName].filter(Boolean).join(' ') || null } : null,
-    redeemedAt: g.redeemedAt, freeFrom: g.freeFrom, freeUntil: g.freeUntil, source: g.source,
+    redeemedAt: g.redeemedAt, freeFrom: g.freeFrom, freeUntil: g.freeUntil, lifetime: Boolean(g.lifetime), source: g.source,
   }));
 }
 
-module.exports = {
+/** Jake's real lifetime code. Inserted once if missing ($setOnInsert only):
+ *  later edits/deactivation by Diana are never overwritten or resurrected.
+ *  Unlimited redemptions as asked — cap or deactivate in the coach panel. */
+async function ensureBuiltInCoupons() {
+  await Coupon.updateOne({ code: 'TITILOVESJAKE' }, { $setOnInsert: {
+    code: 'TITILOVESJAKE', description: 'Free for life',
+    duration: { amount: null, unit: 'lifetime' },
+    maxRedemptions: null, perUserLimit: 1, validFrom: null, validUntil: null,
+    active: true, newUsersOnly: false, redemptionCount: 0, createdBy: null,
+  } }, { upsert: true });
+}
+
+module.exports = { ensureBuiltInCoupons,
   normalizeCouponCode, addDuration, checkCouponUsable, validateCouponForRegistration,
   redeemCoupon, listCoupons, createCoupon, updateCoupon, deactivateCoupon, listRedemptions,
   couponView,

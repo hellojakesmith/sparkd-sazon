@@ -6,7 +6,7 @@ import logo from '../../assets/sparkd-sazon-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import { subscriptionService, fmtBillingDate, type BillingConfig, type SubscriptionStatus } from '../services/subscriptionService';
+import { subscriptionService, couponGrantLabel, type BillingConfig, type SubscriptionStatus } from '../services/subscriptionService';
 
 const FEATURES = [
   "Diana's recipes, portioned to your targets",
@@ -38,7 +38,7 @@ export function Resubscribe() {
     setBusy(true);
     try {
       const g = await subscriptionService.redeemCoupon(code.trim(), 'paywall');
-      toast.success(`Coupon applied — free until ${fmtBillingDate(g.freeUntil)}.`);
+      toast.success(`Coupon applied — ${couponGrantLabel(g)}.`);
       navigate('/onboarding', { replace: true });
     } catch (err) { toast.error(err instanceof Error ? err.message : 'That coupon could not be redeemed.'); setBusy(false); }
   };

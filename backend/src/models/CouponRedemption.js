@@ -8,7 +8,8 @@ const schema = new mongoose.Schema({
   code: { type: String, required: true, uppercase: true }, // snapshot
   redeemedAt: { type: Date, required: true, default: Date.now },
   freeFrom: { type: Date, required: true },
-  freeUntil: { type: Date, required: true, index: true },
+  lifetime: { type: Boolean, default: false, index: true },
+  freeUntil: { type: Date, default: null, index: true }, // null only when lifetime
   source: { type: String, enum: ['registration', 'paywall', 'settings', 'api'], default: 'api' },
   // 1..perUserLimit claim slot; the unique index below makes the per-user
   // limit race-safe without a multi-document transaction.

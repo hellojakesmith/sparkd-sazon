@@ -5,7 +5,7 @@
  *
  * Access = paywall off (dev) OR coach OR any Stripe subscription that is
  * active/trialing with a currentPeriodEnd in the FUTURE (null end = no
- * access, never forever) OR an unexpired coupon grant. Everything else —
+ * access, never forever) OR an unexpired coupon grant (lifetime grants never expire). Everything else —
  * past_due, unpaid, paused, incomplete*, canceled — has NO access,
  * explicitly. "Any" matters: a canceled sub updated later than a live one
  * must not lock the user out (the old most-recently-updated bug).
@@ -28,8 +28,9 @@ function currentSubscription(subs = [], now = new Date()) {
 }
 
 const currentCouponGrant = (grants = [], now = new Date()) => grants
-  .filter((g) => future(g.freeUntil, now))
-  .sort((a, b) => new Date(b.freeUntil) - new Date(a.freeUntil))[0] || null;
+  .filter((g) => g.lifetime || future(g.freeUntil, now))
+  .sort((a, b) => (Boolean(b.lifetime) - Boolean(a.lifetime))
+    || (new Date(b.freeUntil || 0) - new Date(a.freeUntil || 0)))[0] || null;
 
 /** Pure core over already-loaded records (insights batches use this). */
 function entitlementFrom({ role, subscriptions = [], grants = [], now = new Date() } = {}) {

@@ -99,13 +99,18 @@ profile/settings/billing stay open.
   events return 503 so Stripe retries instead of losing them.
   `customer.deleted` cancels the rows and detaches the customer, keeping
   `trialUsed` and history.
-- **coupons** — **our DB, never Stripe promo codes, none seeded**: unique
-  code (3–40 chars), description, duration amount × days|months|years,
+- **coupons** — **our DB, never Stripe promo codes**: unique
+  code (3–40 chars), description, duration amount × days|months|years or
+  lifetime (amount null). One real code is ensured at boot ($setOnInsert, so
+  deactivation/edits stick): `TITILOVESJAKE`, lifetime, unlimited, 1/person.
+  SAMPLE codes for every use case live only in the dev seed
+  (`backend/scripts/sampleCoupons.js`), never production,
   `maxRedemptions` (null = unlimited), `perUserLimit`, valid window,
   `active`, `newUsersOnly`, `redemptionCount`, createdBy. Coach panel /
   `/api/v1/billing/coupons` / MCP coupon tools manage them.
 - **couponredemptions** — one free-access grant: user, coupon, code snapshot,
-  `freeFrom` / `freeUntil` (UTC calendar math, day clamped), source
+  `freeFrom` / `freeUntil` (UTC calendar math, day clamped; `lifetime:true`
+  with `freeUntil:null` for lifetime grants), source
   (registration|paywall|settings|api), claim `slot` with unique
   (coupon, user, slot) — race-safe per-user limit; the global cap is an
   atomic conditional increment. Coupons stack from the current free-until,

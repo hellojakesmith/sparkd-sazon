@@ -6,7 +6,7 @@ export interface SubscriptionStatus {
   provider: 'stripe' | null; plan: 'monthly' | 'yearly' | null;
   currentPeriodEnd: string | null; willCancelAtPeriodEnd: boolean;
   trialEnd: string | null; trialUsed: boolean; trialEligible: boolean; trialDays: number;
-  coupon: { code: string; freeUntil: string } | null;
+  coupon: { code: string; freeUntil: string | null; lifetime: boolean } | null;
   hasStripeCustomer: boolean;
 }
 export interface BillingConfig {
@@ -15,7 +15,7 @@ export interface BillingConfig {
 }
 export interface Coupon {
   id: string; code: string; description: string;
-  duration: { amount: number; unit: 'days' | 'months' | 'years' };
+  duration: { amount: number | null; unit: 'days' | 'months' | 'years' | 'lifetime' };
   maxRedemptions: number | null; perUserLimit: number;
   validFrom: string | null; validUntil: string | null;
   active: boolean; newUsersOnly: boolean; redemptionCount: number;
@@ -23,7 +23,7 @@ export interface Coupon {
 export interface CouponRedemption {
   id: string; couponId: string; code: string;
   user: { id: string; email: string; name: string | null } | null;
-  redeemedAt: string; freeFrom: string; freeUntil: string; source: string;
+  redeemedAt: string; freeFrom: string; freeUntil: string | null; lifetime: boolean; source: string;
 }
 async function data<T>(p: Promise<{ success: boolean; data?: T; message?: string }>): Promise<T> {
   const r = await p;
@@ -38,7 +38,7 @@ export const subscriptionService = {
   resync: () => data(apiClient.post<SubscriptionStatus>('/billing/resync')),
   /** Our in-app coupon (not a Stripe promo code): free time, no card. */
   redeemCoupon: (code: string, source: 'paywall' | 'settings') =>
-    data(apiClient.post<{ code: string; freeUntil: string }>('/billing/coupons/redeem', { code, source })),
+    data(apiClient.post<{ code: string; freeUntil: string | null; lifetime: boolean }>('/billing/coupons/redeem', { code, source })),
   // Coach panel
   listCoupons: async () => (await data(apiClient.get<{ coupons: Coupon[] }>('/billing/coupons'))).coupons,
   createCoupon: (body: Record<string, unknown>) => data(apiClient.post<Coupon>('/billing/coupons', body)),
@@ -49,3 +49,5 @@ export const subscriptionService = {
 };
 export const fmtBillingDate = (iso: string | null | undefined) => iso
   ? new Date(iso).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : null;
+export const couponGrantLabel = (g: { freeUntil: string | null; lifetime?: boolean }) =>
+  g.lifetime ? 'free for life' : `free until ${fmtBillingDate(g.freeUntil)}`;

@@ -3,7 +3,9 @@ const mongoose = require('mongoose');
 /**
  * OUR coupon (coach-created, in this database) — NOT a Stripe promotion
  * code. Redeeming one grants free access for `duration` with no card at all;
- * CouponRedemption is the grant. No code is ever seeded/hardcoded.
+ * CouponRedemption is the grant. TITILOVESJAKE (lifetime, Jake's code) is
+ * ensured once at boot; every other code is coach-created (samples are
+ * dev-seed only).
  * Deactivating a coupon stops new redemptions; it never revokes grants.
  */
 module.exports = mongoose.model('Coupon', new mongoose.Schema({
@@ -13,8 +15,9 @@ module.exports = mongoose.model('Coupon', new mongoose.Schema({
   },
   description: { type: String, trim: true, maxlength: 500, default: '' },
   duration: {
-    amount: { type: Number, required: true, min: 1, max: 120 },
-    unit: { type: String, enum: ['days', 'months', 'years'], required: true },
+    // amount is null for lifetime — a real duration type, not a huge year count
+    amount: { type: Number, default: null, min: 1, max: 120 },
+    unit: { type: String, enum: ['days', 'months', 'years', 'lifetime'], required: true },
   },
   maxRedemptions: { type: Number, default: null, min: 1 }, // null = unlimited
   perUserLimit: { type: Number, default: 1, min: 1, max: 100 },

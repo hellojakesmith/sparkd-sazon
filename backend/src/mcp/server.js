@@ -405,12 +405,12 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('create_coupon', 'write', {
     title: 'Create a coupon',
-    description: 'Create an in-app coupon worth N days/months/years free. Confirm code, duration and limits with Diana first. maxRedemptions omitted = unlimited; perUserLimit defaults to 1; newUsersOnly = no prior subscription or coupon.',
+    description: 'Create an in-app coupon worth N days/months/years, or a lifetime, free (durationAmount omitted for lifetime). Confirm code, duration and limits with Diana first. maxRedemptions omitted = unlimited; perUserLimit defaults to 1; newUsersOnly = no prior subscription or coupon.',
     inputSchema: {
       code: z.string().trim().min(3).max(40),
       description: z.string().max(500).optional(),
-      durationAmount: z.number().int().min(1).max(120),
-      durationUnit: z.enum(['days', 'months', 'years']),
+      durationAmount: z.number().int().min(1).max(120).optional(),
+      durationUnit: z.enum(['days', 'months', 'years', 'lifetime']),
       maxRedemptions: z.number().int().min(1).nullable().optional(),
       perUserLimit: z.number().int().min(1).max(100).optional(),
       validFrom: z.string().optional().describe('ISO date/time'),
@@ -427,7 +427,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
       couponId: id('Coupon id from list_coupons'),
       description: z.string().max(500).optional(),
       durationAmount: z.number().int().min(1).max(120).optional(),
-      durationUnit: z.enum(['days', 'months', 'years']).optional(),
+      durationUnit: z.enum(['days', 'months', 'years', 'lifetime']).optional(),
       maxRedemptions: z.number().int().min(1).nullable().optional(),
       perUserLimit: z.number().int().min(1).max(100).optional(),
       validFrom: z.string().nullable().optional(),
@@ -445,7 +445,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('list_coupon_redemptions', 'read', {
     title: 'Coupon redemptions',
-    description: 'Who redeemed coupons (one coupon, or all): client, code, when, free-until, source.',
+    description: 'Who redeemed coupons (one coupon, or all): client, code, when, free-until (or lifetime), source.',
     inputSchema: { couponId: id('Coupon id from list_coupons').optional() },
   }, async (a) => ({ redemptions: await coupons.listRedemptions(a.couponId) }));
 

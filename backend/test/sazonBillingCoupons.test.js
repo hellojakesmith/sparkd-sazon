@@ -330,3 +330,67 @@ maybe('paywall gates meals/foods/ai/legacy recipes; profile/settings/billing ope
     assert.ok(user);
   } finally { delete process.env.PAYWALL_ENABLED; }
 });
+
+maybe('lifetime: TITILOVESJAKE at registration, never expires, blocks coupons+checkout', async () => {
+  await coupons.ensureBuiltInCoupons();
+  await coupons.ensureBuiltInCoupons(); // idempotent
+  assert.equal(await Coupon.countDocuments({ code: 'TITILOVESJAKE' }), 1);
+  const reg = await call('POST', '/auth/register', { body: { email: 'titi@test.local',
+    password: 'test-pass-1', firstName: 'Titi', phoneNumber: '512-555-0148', couponCode: 'titilovesjake' } });
+  assert.equal(reg.status, 201, reg.text);
+  const user = await User.findOne({ email: 'titi@test.local' });
+  const s = await billing.status(user);
+  assert.equal(s.isActive, true); assert.equal(s.source, 'coupon');
+  assert.deepEqual(s.coupon, { code: 'TITILOVESJAKE', freeUntil: null, lifetime: true });
+  // Entitled in the far future, no fake date.
+  const { getEntitlement } = require('../src/services/entitlement');
+  assert.equal((await getEntitlement(user, { now: new Date('2126-01-01T00:00:00Z') })).billingActive, true);
+  // No more coupons (incl. the same one), no Stripe checkout.
+  await assert.rejects(async () => coupons.redeemCoupon(user, 'TITILOVESJAKE'), /free access for life/);
+  await assert.rejects(async () => billing.checkout(await fresh(user), 'monthly'), /free access for life/);
+  // Diana's MCP insights see lifetime.
+  const summary = await require('../src/mcp/insights').getClientSummary({ clientId: String(user._id) });
+  assert.equal(summary.subscription.coupon.lifetime, true);
+  assert.equal(summary.subscription.coupon.freeUntil, null);
+  // Deactivation keeps the grant and boot-ensure never resurrects it.
+  const titi = await Coupon.findOne({ code: 'TITILOVESJAKE' });
+  await coupons.deactivateCoupon(titi._id);
+  await coupons.ensureBuiltInCoupons();
+  assert.equal((await Coupon.findOne({ code: 'TITILOVESJAKE' }).lean()).active, false);
+  assert.equal((await billing.status(user)).coupon.lifetime, true);
+  // Coach can create another lifetime coupon; Stripe-active still blocks.
+  const made = await coupons.createCoupon(coach._id, { code: 'FOREVER', durationUnit: 'lifetime' });
+  assert.deepEqual(made.duration, { amount: null, unit: 'lifetime' });
+  const { user: paid } = await makeUser('paidlife');
+  await billing.syncSubscription(subObj(uniq('sub'), paid));
+  await assert.rejects(async () => coupons.redeemCoupon(await fresh(paid), 'FOREVER'), /already have an active subscription/);
+});
+
+maybe('sample coupons: every use case, dev-seed only, idempotent, failures fail', async () => {
+  const fs = require('fs'); const path = require('path');
+  const { seedSampleCoupons, sampleCoupons } = require('../scripts/sampleCoupons');
+  // Production boot never touches samples.
+  assert.ok(!fs.readFileSync(path.join(__dirname, '../src/config/database.js'), 'utf8').includes('sampleCoupons'));
+  const first = await seedSampleCoupons();
+  const again = await seedSampleCoupons();
+  assert.equal(first.length, sampleCoupons().length);
+  assert.equal(await Coupon.countDocuments({ code: /^SAMPLE/ }), first.length);
+  assert.deepEqual(again.map((c) => c.redemptionCount), first.map((c) => c.redemptionCount));
+  for (const [code, msg] of [['SAMPLEEXPIRED', /expired/], ['SAMPLEINACTIVE', /no longer active/],
+    ['SAMPLENOTSTARTED', /not active yet/], ['SAMPLEEXHAUSTED', /fully redeemed/]]) {
+    const { user } = await makeUser(`s${code.slice(6).toLowerCase()}`);
+    await assert.rejects(async () => coupons.redeemCoupon(user, code), msg, code);
+  }
+  // Stacking sample: 3x per person, 4th refused.
+  const { user: stacker } = await makeUser('stacker');
+  for (let i = 0; i < 3; i += 1) await coupons.redeemCoupon(stacker, 'SAMPLESTACK');
+  await assert.rejects(async () => coupons.redeemCoupon(stacker, 'SAMPLESTACK'), /already redeemed/);
+  // Single-use sample: second person refused.
+  const { user: a } = await makeUser('singlea'); const { user: b } = await makeUser('singleb');
+  await coupons.redeemCoupon(a, 'SAMPLESINGLEUSE');
+  await assert.rejects(async () => coupons.redeemCoupon(b, 'SAMPLESINGLEUSE'), /fully redeemed/);
+  // Welcome is new-users-only; lifetime sample is lifetime.
+  await assert.rejects(async () => coupons.redeemCoupon(stacker, 'SAMPLEWELCOME'), /new users only/);
+  const { user: life } = await makeUser('samplelife');
+  assert.equal((await coupons.redeemCoupon(life, 'SAMPLELIFETIME')).lifetime, true);
+});
