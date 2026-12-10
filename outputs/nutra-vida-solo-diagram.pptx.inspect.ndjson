@@ -1,0 +1,48 @@
+{"kind":"deck","id":"pr/zyfchi","name":"Deck"}
+{"kind":"layout","layoutId":"d7abf5eb-642d-43bf-adb1-e95725731fb4","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"4e18e2c5-29a5-4e1c-b6a0-ef73079c2271","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/60gdd3","slide":1,"title":"NUTRA VIDA TECH STACK","textShapes":27}
+{"kind":"shape","id":"sh/ex4jq1w3","slide":1,"bbox":[58,34,242,242]}
+{"kind":"shape","id":"sh/10vi1gvu","slide":1,"bbox":[992,24,210,210]}
+{"kind":"textbox","id":"sh/0zm1sbe9","slide":1,"text":"NUTRA VIDA TECH STACK","textPreview":"NUTRA VIDA TECH STACK","textChars":21,"textLines":1,"bbox":[72,48,260,18]}
+{"kind":"textbox","id":"sh/n2x03qd0","slide":1,"text":"How Nutra Vida works","textPreview":"How Nutra Vida works","textChars":20,"textLines":1,"bbox":[72,72,860,58]}
+{"kind":"textbox","id":"sh/m1ojulwf","slide":1,"text":"A clean view of the front end, app logic, AI and sync services, and MongoDB data that power the experience.","textPreview":"A clean view of the front end, app logic, AI and sync services, and MongoDB data that power the experience.","textChars":107,"textLines":1,"bbox":[72,136,910,38]}
+{"kind":"shape","id":"sh/9ofi50vq","slide":1,"name":"front-end-anchor","bbox":[66,246,246,210]}
+{"kind":"textbox","id":"sh/on61wvel","slide":1,"text":"Front-end layer","textPreview":"Front-end layer","textChars":15,"textLines":1,"bbox":[86,266,126,30]}
+{"kind":"textbox","id":"sh/36t0rmxg","slide":1,"text":"React + TypeScript","textPreview":"React + TypeScript","textChars":18,"textLines":1,"bbox":[86,314,180,56]}
+{"kind":"textbox","id":"sh/25kzihwb","slide":1,"text":"Fast mobile UI for onboarding, logging, progress, and community.","textPreview":"Fast mobile UI for onboarding, logging, progress, and community.","textChars":64,"textLines":1,"bbox":[86,370,182,58]}
+{"kind":"shape","id":"sh/o3qtsz25","slide":1,"bbox":[370,230,220,154]}
+{"kind":"textbox","id":"sh/p4jul4jq","slide":1,"text":"App logic layer","textPreview":"App logic layer","textChars":15,"textLines":1,"bbox":[388,248,118,28]}
+{"kind":"textbox","id":"sh/218bqpkz","slide":1,"text":"Node.js + Express","textPreview":"Node.js + Express","textChars":17,"textLines":1,"bbox":[388,290,182,40]}
+{"kind":"textbox","id":"sh/n2hcju1k","slide":1,"text":"Auth, meal CRUD, profile updates, progress endpoints.","textPreview":"Auth, meal CRUD, profile updates, progress endpoints.","textChars":53,"textLines":1,"bbox":[388,332,182,34]}
+{"kind":"textbox","id":"sh/c7atwzih","slide":1,"text":"REST API","textPreview":"REST API","textChars":8,"textLines":1,"bbox":[388,360,92,24]}
+{"kind":"shape","id":"sh/x8jup4j2","slide":1,"bbox":[618,230,220,154]}
+{"kind":"textbox","id":"sh/a5sbu90b","slide":1,"text":"AI + sync layer","textPreview":"AI + sync layer","textChars":15,"textLines":1,"bbox":[636,248,118,28]}
+{"kind":"textbox","id":"sh/b61cne1w","slide":1,"text":"OpenAI + HealthKit","textPreview":"OpenAI + HealthKit","textChars":18,"textLines":1,"bbox":[636,290,182,40]}
+{"kind":"textbox","id":"sh/sb6tkf2x","slide":1,"text":"Macro estimates, coaching prompts, weight, steps, and sleep sync.","textPreview":"Macro estimates, coaching prompts, weight, steps, and sleep sync.","textChars":65,"textLines":1,"bbox":[636,332,182,34]}
+{"kind":"textbox","id":"sh/tcfudkji","slide":1,"text":"AI coach","textPreview":"AI coach","textChars":8,"textLines":1,"bbox":[636,360,92,24]}
+{"kind":"shape","id":"sh/9g7i1c7a","slide":1,"bbox":[866,230,220,154]}
+{"kind":"textbox","id":"sh/8vy1s7qp","slide":1,"text":"Data layer","textPreview":"Data layer","textChars":10,"textLines":1,"bbox":[884,248,118,28]}
+{"kind":"textbox","id":"sh/7u50z2p4","slide":1,"text":"MongoDB","textPreview":"MongoDB","textChars":7,"textLines":1,"bbox":[884,290,182,40]}
+{"kind":"textbox","id":"sh/mtwjqx8j","slide":1,"text":"Users, meals, goals, streaks, comments, and history.","textPreview":"Users, meals, goals, streaks, comments, and history.","textChars":52,"textLines":1,"bbox":[884,332,182,34]}
+{"kind":"textbox","id":"sh/hk7i5w76","slide":1,"text":"Persisted","textPreview":"Persisted","textChars":9,"textLines":1,"bbox":[884,360,92,24]}
+{"kind":"shape","id":"sh/wjy1wrql","slide":1,"bbox":[370,488,220,122]}
+{"kind":"textbox","id":"sh/vip03mp0","slide":1,"text":"Fast logging","textPreview":"Fast logging","textChars":12,"textLines":1,"bbox":[388,506,108,28]}
+{"kind":"textbox","id":"sh/uhgjuh8v","slide":1,"text":"Food search and barcode scan keep entry friction low.","textPreview":"Food search and barcode scan keep entry friction low.","textChars":53,"textLines":1,"bbox":[388,548,182,40]}
+{"kind":"shape","id":"sh/5ori9w7i","slide":1,"bbox":[618,488,220,122]}
+{"kind":"textbox","id":"sh/4ni10rqx","slide":1,"text":"Personal coaching","textPreview":"Personal coaching","textChars":17,"textLines":1,"bbox":[636,506,108,28]}
+{"kind":"textbox","id":"sh/2tsfutof","slide":1,"text":"OpenAI turns today’s data into the next best suggestion.","textPreview":"OpenAI turns today’s data into the next best suggestion.","textChars":56,"textLines":1,"bbox":[636,548,182,40]}
+{"kind":"shape","id":"sh/nu1g3y50","slide":1,"bbox":[866,488,220,122]}
+{"kind":"textbox","id":"sh/ovaxw365","slide":1,"text":"Synced progress","textPreview":"Synced progress","textChars":15,"textLines":1,"bbox":[884,506,108,28]}
+{"kind":"textbox","id":"sh/pw3y58nq","slide":1,"text":"MongoDB stores history while HealthKit keeps the picture current.","textPreview":"MongoDB stores history while HealthKit keeps the picture current.","textChars":65,"textLines":1,"bbox":[884,548,182,40]}
+{"kind":"shape","id":"sh/axcfytob","slide":1,"bbox":[319,300,44,58]}
+{"kind":"shape","id":"sh/bylg7y5w","slide":1,"bbox":[443,176,44,306]}
+{"kind":"shape","id":"sh/czux036h","slide":1,"bbox":[567,52,44,554]}
+{"kind":"shape","id":"sh/x03y98n2","slide":1,"bbox":[480,384,0,104]}
+{"kind":"shape","id":"sh/y1cf2don","slide":1,"bbox":[728,384,0,104]}
+{"kind":"shape","id":"sh/zmlgbi5s","slide":1,"bbox":[976,384,0,104]}
+{"kind":"shape","id":"sh/7ihgfixc","slide":1,"name":"summary-strip","bbox":[72,648,1136,38]}
+{"kind":"textbox","id":"sh/6h8fmdgr","slide":1,"text":"Fast logging, personalized coaching, and synced progress in one simple loop.","textPreview":"Fast logging, personalized coaching, and synced progress in one simple loop.","textChars":76,"textLines":1,"bbox":[96,653,1088,24]}
+{"kind":"textbox","id":"sh/tkjyh8f2","slide":1,"text":"NUTRA VIDA","textPreview":"NUTRA VIDA","textChars":10,"textLines":1,"bbox":[72,692,120,14]}
+{"kind":"textbox","id":"sh/8jaxonyh","slide":1,"text":"1","textPreview":"1","textChars":1,"textLines":1,"bbox":[1186,692,48,14]}
+{"kind":"notes","id":"nt/60gdd3","slide":1,"text":""}

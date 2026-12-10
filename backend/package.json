@@ -1,0 +1,52 @@
+{
+  "name": "sparkd-sazon-backend",
+  "version": "1.0.0",
+  "description": "Spark'd Sazon recipe and macro mini app API",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "jest --coverage",
+    "seed:recipes": "node src/seeds/seedPresetRecipes.js",
+    "seed:4week:replace": "node scripts/replace4WeekExercises.js",
+    "migrate:usernames": "node scripts/backfillUsernames.js",
+    "migrate:default-follows": "node scripts/backfillDefaultFollows.js",
+    "export:foods": "node scripts/exportGetSparkdFoods.js",
+    "dump:foods": "node scripts/dumpGetSparkdFoods.js",
+    "import:foods": "node scripts/importGetSparkdFoods.js"
+  },
+  "keywords": [
+    "nutrition",
+    "tracking",
+    "api"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.69",
+    "@ai-sdk/google": "^3.0.63",
+    "@ai-sdk/openai": "^3.0.53",
+    "@anthropic-ai/sdk": "^0.80.0",
+    "@runtypelabs/sdk": "^1.13.3",
+    "@sentry/node": "^10.50.0",
+    "ai": "^6.0.162",
+    "bcryptjs": "^2.4.3",
+    "compression": "^1.7.4",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-validator": "^7.0.1",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mixpanel": "^0.21.0",
+    "mongoose": "^8.0.3",
+    "morgan": "^1.10.0",
+    "multer": "^1.4.5-lts.1",
+    "resend": "^6.12.0",
+    "stripe": "^20.4.1",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  }
+}

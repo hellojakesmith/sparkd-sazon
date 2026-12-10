@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment variables
+.env
+.env.local
+.env.development
+.env.test
+.env.production
+.env.*.local
+
+# Build output
+dist/
+build/
+.vite/
+
+# TypeScript
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test coverage
+coverage/
+
+# Cache
+.eslintcache
+.stylelintcache
+
+# Generated CSV exports (sample-*.csv is committed as a template)
+backend/scripts/*.csv
+!backend/scripts/sample-*.csv
+
+# Capacitor iOS build artifacts
+ios/App/Pods/
+ios/App/App.xcworkspace/
+ios/.DS_Store

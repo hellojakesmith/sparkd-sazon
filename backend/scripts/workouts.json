@@ -1,0 +1,69 @@
+[
+  {
+    "title": "Abductions (banded)",
+    "body_part": "Glutes",
+    "category": "Bodyweight",
+    "muscle_group": "Glutes",
+    "section": "warmup",
+    "sets": 3,
+    "reps": 15,
+    "video": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/videos-converted/e2e1c0ae-241f-445d-8552-ea5b21af0e23.mp4",
+    "thumbnail": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/thumbnails-converted/e2e1c0ae-241f-445d-8552-ea5b21af0e23thumbnail.0000000.jpg"
+  },
+  {
+    "title": "Hip thrust ( BW)",
+    "body_part": "Glutes",
+    "category": "Bodyweight",
+    "muscle_group": "Glutes",
+    "section": "warmup",
+    "sets": 3,
+    "reps": 12,
+    "video": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/videos-converted/9bfe83c7-808e-4890-bb65-33025764451b.mp4",
+    "thumbnail": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/thumbnails-converted/9bfe83c7-808e-4890-bb65-33025764451bthumbnail.0000000.jpg"
+  },
+  {
+    "title": "Sumo Squat (DB)",
+    "body_part": "Quadriceps",
+    "category": "Strength",
+    "muscle_group": "Quads",
+    "section": "strength",
+    "sets": 3,
+    "reps": 12,
+    "video": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/videos-converted/11176f39-9ec7-46f3-a410-813762953ffc.mp4",
+    "thumbnail": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/thumbnails-converted/11176f39-9ec7-46f3-a410-813762953ffcthumbnail.0000000.jpg"
+  },
+  {
+    "title": "Hip thrust + 1 Pulse DB",
+    "body_part": "Glutes",
+    "category": "Strength",
+    "muscle_group": "Glutes",
+    "section": "strength",
+    "sets": 3,
+    "reps": 10,
+    "video": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/videos-converted/2c98f611-aa14-4439-a39b-f80cf2cf9449.mp4",
+    "thumbnail": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/thumbnails-converted/2c98f611-aa14-4439-a39b-f80cf2cf9449thumbnail.0000000.jpg"
+  },
+  {
+    "title": "Reverse lunge to balance",
+    "body_part": "Quadriceps",
+    "category": "Strength",
+    "muscle_group": "Quads",
+    "section": "strength",
+    "sets": 3,
+    "reps": 10,
+    "reps_note": "each leg",
+    "video": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/videos-converted/57f1c3bb-129a-42ff-bad2-15ff2c3b14e1.mp4",
+    "thumbnail": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/thumbnails-converted/57f1c3bb-129a-42ff-bad2-15ff2c3b14e1thumbnail.0000000.jpg"
+  },
+  {
+    "title": "RDL Dumbbells",
+    "body_part": "Hamstrings",
+    "category": "Strength",
+    "muscle_group": "Hamstrings",
+    "section": "strength",
+    "sets": 3,
+    "reps": 12,
+    "video": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/videos-converted/b2fa59f2-fe22-4ee4-9734-7a44cd5c8b3d.mp4",
+    "thumbnail": "https://everfit-exercise-library-prod.s3-us-west-1.amazonaws.com/thumbnails-converted/b2fa59f2-fe22-4ee4-9734-7a44cd5c8b3dthumbnail.0000000.jpg"
+  }
+]

@@ -1,0 +1,7 @@
+gsId,name,brand,aliases,calories,protein,carbs,fat,fiber,sugar,sodium,servingSize,servingUnit,servingNote,source,barcode,barcodeIdentifiers,isActive
+gs-chicken-breast,Chicken Breast,Nutra Vida,chicken; chicken breast skinless,165,31,0,3.6,0,0,74,100,g,cooked weight,getsparkd,,,true
+gs-brown-rice,Brown Rice,Nutra Vida,rice; long grain brown rice,112,2.6,23.5,0.9,1.8,0.4,5,100,g,cooked,getsparkd,,,true
+gs-banana,Banana,Nutra Vida,nanner; ripe banana,89,1.1,22.8,0.3,2.6,12.2,1,100,g,raw,getsparkd,,,true
+gs-greek-yogurt-plain,"Greek Yogurt, Plain",Fage,fage 0%; nonfat greek yogurt,59,10.3,3.6,0.4,0,3.2,36,100,g,nonfat,getsparkd,818290010179,818290010179; 0818290010179,true
+gs-almond-butter,"Almond Butter, Natural",Nutra Vida,almond butter,614,21,19,55,10.3,4.4,7,100,g,unsalted,getsparkd,,,true
+gs-egg-large,"Egg, Large",Nutra Vida,whole egg; large egg,72,6.3,0.4,4.8,0,0.2,71,1,egg,raw or cooked,getsparkd,,,true

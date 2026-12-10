@@ -1,0 +1,25 @@
+# Generated media (large files — don't commit to git)
+videos/
+images/
+output/
+**/content/
+**/videos/
+**/images/
+
+# Dependencies
+node_modules/
+
+# Environment
+.env
+
+# Daily rotation state
+.daily-state.json
+**/.daily-state.json
+
+# Cached Sora character IDs
+**/.character-id
+
+# Keep directory structure
+!videos/.gitkeep
+!images/.gitkeep
+!output/.gitkeep

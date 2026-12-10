@@ -1,0 +1,32 @@
+{
+  "name": "getnutra-vida-marketing",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Nutra Vida marketing content generation CLI",
+  "scripts": {
+    "next": "tsx cli.ts next",
+    "next:diana": "tsx cli.ts next diana",
+    "next:jake": "tsx cli.ts next jake",
+    "daily": "tsx cli.ts daily",
+    "daily:diana": "tsx cli.ts daily diana",
+    "daily:jake": "tsx cli.ts daily jake",
+    "daily:brand": "tsx cli.ts daily brand",
+    "generate": "tsx cli.ts generate",
+    "list": "tsx cli.ts list",
+    "status": "tsx cli.ts status",
+    "clean": "tsx cli.ts clean",
+    "clean:all": "tsx cli.ts clean --all-dates"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.5",
+    "openai": "^4.73.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,186 @@
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+
+interface ApiResponse<T> {
+  success: boolean;
+  data?: T;
+  message?: string;
+  errors?: Array<{ field: string; message: string }>;
+}
+
+class ApiClient {
+  private baseURL: string;
+  private accessToken: string | null = null;
+
+  constructor(baseURL: string) {
+    this.baseURL = baseURL;
+    this.loadToken();
+  }
+
+  private loadToken() {
+    this.accessToken = localStorage.getItem('accessToken');
+  }
+
+  setToken(token: string) {
+    this.accessToken = token;
+    localStorage.setItem('accessToken', token);
+  }
+
+  clearToken() {
+    this.accessToken = null;
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<ApiResponse<T>> {
+    const headers: HeadersInit = {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    };
+
+    if (this.accessToken) {
+      headers['Authorization'] = `Bearer ${this.accessToken}`;
+    }
+
+    try {
+      const response = await fetch(`${this.baseURL}${endpoint}`, {
+        ...options,
+        headers,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        // Handle 401 Unauthorized - try to refresh token
+        if (response.status === 401 && this.accessToken) {
+          const refreshed = await this.refreshToken();
+          if (refreshed) {
+            // Retry the original request
+            return this.request<T>(endpoint, options);
+          }
+        }
+
+        throw new Error(data.message || 'An error occurred');
+      }
+
+      return data;
+    } catch (error) {
+      if (error instanceof Error) {
+        throw error;
+      }
+      throw new Error('Network error occurred');
+    }
+  }
+
+  private async refreshToken(): Promise<boolean> {
+    const refreshToken = localStorage.getItem('refreshToken');
+    if (!refreshToken) {
+      return false;
+    }
+
+    try {
+      const response = await fetch(`${this.baseURL}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (!response.ok) {
+        this.clearToken();
+        return false;
+      }
+
+      const data = await response.json();
+      this.setToken(data.data.accessToken);
+      return true;
+    } catch (error) {
+      this.clearToken();
+      return false;
+    }
+  }
+
+  async get<T>(endpoint: string): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, { method: 'GET' });
+  }
+
+  async post<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'POST',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  /** Upload a FormData payload (multipart/form-data).
+   *  Do NOT set Content-Type — the browser must set it with the multipart boundary. */
+  async postForm<T>(endpoint: string, form: FormData): Promise<ApiResponse<T>> {
+    const headers: HeadersInit = {};
+    if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
+    try {
+      const response = await fetch(`${this.baseURL}${endpoint}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if (response.status === 401 && this.accessToken) {
+          const refreshed = await this.refreshToken();
+          if (refreshed) return this.postForm<T>(endpoint, form);
+        }
+        throw new Error(data.message || 'Upload failed');
+      }
+      return data;
+    } catch (error) {
+      if (error instanceof Error) throw error;
+      throw new Error('Network error during upload');
+    }
+  }
+
+  async put<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'PUT',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  async patch<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'PATCH',
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  async patchForm<T>(endpoint: string, form: FormData): Promise<ApiResponse<T>> {
+    const headers: HeadersInit = {};
+    if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
+    try {
+      const response = await fetch(`${this.baseURL}${endpoint}`, {
+        method: 'PATCH',
+        headers,
+        body: form,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if (response.status === 401 && this.accessToken) {
+          const refreshed = await this.refreshToken();
+          if (refreshed) return this.patchForm<T>(endpoint, form);
+        }
+        throw new Error(data.message || 'Upload failed');
+      }
+      return data;
+    } catch (error) {
+      if (error instanceof Error) throw error;
+      throw new Error('Network error during upload');
+    }
+  }
+
+  async delete<T>(endpoint: string): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, { method: 'DELETE' });
+  }
+}
+
+export const apiClient = new ApiClient(API_BASE_URL);

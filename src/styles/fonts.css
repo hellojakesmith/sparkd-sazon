@@ -1,0 +1,24 @@
+/* Load Inter with full variable weight range for best rendering quality */
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700&display=swap');
+
+/*
+ * Font stack — Earth Performance / Nutra Vida
+ *
+ * On iPhone:  -apple-system resolves to SF Pro — native iOS feel at zero cost
+ * On Android: Roboto via BlinkMacSystemFont / system-ui
+ * On desktop: Inter (loaded above)
+ *
+ * -apple-system is first so iOS devices never download Inter unnecessarily.
+ */
+body {
+  font-family:
+    -apple-system,
+    'SF Pro Display',
+    'Inter',
+    'BlinkMacSystemFont',
+    'Segoe UI',
+    'Roboto',
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+}
