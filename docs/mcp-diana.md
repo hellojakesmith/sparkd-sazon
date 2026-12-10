@@ -58,9 +58,9 @@ never burns the 7-day trial):
 | Tool | What it does |
 | --- | --- |
 | `list_coupons` | Codes, free duration, limits, window, active, redemption count |
-| `create_coupon` | New code worth N days/months/years free; confirm with Diana first |
+| `create_coupon` | New code worth N days/months/years or a lifetime free; confirm with Diana first |
 | `update_coupon` / `deactivate_coupon` | Edit limits/window, or stop new redemptions (grants are never revoked) |
-| `list_coupon_redemptions` | Who redeemed what, free-until |
+| `list_coupon_redemptions` | Who redeemed what, free-until or lifetime |
 
 29 tools total. Plus server instructions, resources (`sazon://coach/guide`,
 `sazon://coach/schema`) and prompts (`update_the_menu`,

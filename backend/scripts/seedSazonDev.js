@@ -32,6 +32,8 @@ const GetSparkdFood = require('../src/models/GetSparkdFood');
 const CoachRecipe = require('../src/models/CoachRecipe');
 const { GETSPARKD_FOODS } = require('../src/data/getsparkdFoods');
 const { ensureUserHasReferralCode } = require('../src/services/referralService');
+const { ensureBuiltInCoupons } = require('../src/services/couponService');
+const { seedSampleCoupons } = require('./sampleCoupons');
 
 // Realistic staples the ported list lacks; macros per stated serving.
 const EXTRA_FOODS = [
@@ -213,6 +215,10 @@ async function main() {
       await doc.save();
     }
   }
+  await ensureBuiltInCoupons(); // TITILOVESJAKE, the one real coupon (also ensured at boot)
+  const samples = await seedSampleCoupons();
+  console.log('Coupons: TITILOVESJAKE = free for life (real). SAMPLE codes below are dev-only:');
+  for (const s of samples) console.log(`  ${s.code.padEnd(18)} ${s.description}`);
   console.log('Seeded dev accounts (passwords in this script header):');
   console.log(`  coach   diana@sazon.local   referral code: ${coach.referralCode}`);
   console.log(`  client  client@sazon.local  referral code: ${client.referralCode}  (1800/150/170/58, 1/1/1/2)`);

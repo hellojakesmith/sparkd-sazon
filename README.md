@@ -165,9 +165,12 @@ Demo logins: coach `diana@sazon.local` / `sazon-demo-coach`, client
 Registering a fresh account? **Leave the referral code blank** — it is
 optional. To test one, use a code `seed:sazon-dev` printed (re-run it to see
 them again), or any existing user's own code from their Profile; an unknown
-code is a clean 400 and no account. Coupons are separate: none are seeded —
-the coach creates them in the coach panel (Coupons section, or Diana's MCP),
-and a client redeems one at registration, the paywall, or Settings.
+code is a clean 400 and no account. Coupons are separate: `TITILOVESJAKE`
+(free for life) is the one real code, ensured at boot in any database, and
+`seed:sazon-dev` also prints dev-only SAMPLE codes for every use case
+(durations, limits, windows, codes that should fail — `scripts/sampleCoupons.js`;
+guessable samples never reach production). Diana creates the rest in the coach
+panel (Coupons section, or MCP); clients redeem at registration, paywall, or Settings.
 
 `seed:menu` is the production menu seed (not mock): Diana's 56 book recipes
 (55 published, Protein Pilones draft pending her serving call, 55 photos —
@@ -238,15 +241,20 @@ legacy `/recipes`; profile/settings/billing stay open.
 `users.subscription` is deprecated and unread — Subscription +
 CouponRedemption rows are the truth (docs/database.md).
 
-**Coupons are our database, never Stripe promo codes, and none are seeded.**
-Diana creates them in the coach panel Coupons section (or MCP
-`list_coupons` / `create_coupon` / …): code, free days/months/years, caps,
+**Coupons are our database, never Stripe promo codes.** The only real seeded
+code is `TITILOVESJAKE` (lifetime, unlimited redemptions, 1 per person;
+inserted once at boot — deactivating or capping it in the coach panel sticks).
+SAMPLE codes exist only in the dev seed. Diana creates the rest in the coach
+panel Coupons section (or MCP `list_coupons` / `create_coupon` / …): code,
+free days/months/years or lifetime, caps,
 window, new-users-only. `/api/v1/billing/coupons` is coach CRUD,
 `/coupons/redeem` the client side (also accepted at registration). A coupon
 grants free access with no card, stacks from the current free-until, is
 blocked while Stripe is active/trialing (free time would be silently
 wasted), deactivation never revokes a grant, and after coupon expiry the
-7-day trial is still available if they never subscribed.
+7-day trial is still available if they never subscribed. Lifetime is a real
+grant type (no fake date): a lifetime user cannot redeem more coupons and
+Stripe checkout is blocked, so they are never charged by mistake.
 
 Stripe dashboard setup (test mode first — same steps, test keys/prices):
 
@@ -331,7 +339,7 @@ Clean snapshot port of the Nutra Vida app (`hellojakesmith/GetSparkd-Eating`,
 `main` at `10a08e87a72007e002143898cde1c2496ad1cb3a`), created 2026-12-10.
 History was deliberately not copied; the original repo is untouched. The
 port was disconnected from production before the first commit: no production
-MongoDB URI/credentials, no production API URL, Nutra Vida payment/coupon material neutralized (Stripe and coupons here are new Sazon code, env-only keys, no seeded codes), Sentry/Mixpanel env-gated, no deploy linkage. Nutra
+MongoDB URI/credentials, no production API URL, Nutra Vida payment/coupon material neutralized (Stripe and coupons here are new Sazon code, env-only keys), Sentry/Mixpanel env-gated, no deploy linkage. Nutra
 Vida-only misc (ads, marketing, mockups, stale guides/scripts, dead UI and
 dependencies) was cleaned out 2026-12-10. Display name
 **Spark'd Sazon**.

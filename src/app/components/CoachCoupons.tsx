@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { CARD } from './sazon';
-import { subscriptionService, fmtBillingDate, type Coupon, type CouponRedemption } from '../services/subscriptionService';
+import { subscriptionService, fmtBillingDate, couponGrantLabel, type Coupon, type CouponRedemption } from '../services/subscriptionService';
 
 /**
  * Diana's coupons: OUR codes, worth free time in the app (not Stripe promo
@@ -31,7 +31,7 @@ export function CoachCoupons() {
   const save = async () => {
     setBusy(true);
     const body = { code: form.code, description: form.description,
-      durationAmount: Number(form.amount), durationUnit: form.unit,
+      durationAmount: form.unit === 'lifetime' ? undefined : Number(form.amount), durationUnit: form.unit,
       maxRedemptions: form.max ? Number(form.max) : null, perUserLimit: Number(form.perUser || 1),
       validFrom: form.validFrom ? new Date(form.validFrom).toISOString() : null,
       validUntil: form.validUntil ? new Date(`${form.validUntil}T23:59:59`).toISOString() : null,
@@ -46,7 +46,7 @@ export function CoachCoupons() {
   };
   const edit = (c: Coupon) => {
     setEditing(c.id);
-    setForm({ code: c.code, description: c.description, amount: String(c.duration.amount),
+    setForm({ code: c.code, description: c.description, amount: String(c.duration.amount ?? 14),
       unit: c.duration.unit, max: c.maxRedemptions ? String(c.maxRedemptions) : '',
       perUser: String(c.perUserLimit), validFrom: c.validFrom?.slice(0, 10) || '',
       validUntil: c.validUntil?.slice(0, 10) || '', newUsersOnly: c.newUsersOnly });
@@ -69,10 +69,11 @@ export function CoachCoupons() {
               onChange={(e) => set({ code: e.target.value.toUpperCase() })} placeholder="HOLA14" /></div>
           <div><label className={label}>Free for</label>
             <div className="flex gap-2">
-              <Input className={field} type="number" min={1} max={120} value={form.amount}
-                onChange={(e) => set({ amount: e.target.value })} />
+              {form.unit !== 'lifetime' && (
+                <Input className={field} type="number" min={1} max={120} value={form.amount}
+                  onChange={(e) => set({ amount: e.target.value })} />)}
               <select className={`${field} px-2 border`} value={form.unit} onChange={(e) => set({ unit: e.target.value })}>
-                <option value="days">days</option><option value="months">months</option><option value="years">years</option>
+                <option value="days">days</option><option value="months">months</option><option value="years">years</option><option value="lifetime">for life</option>
               </select>
             </div></div>
           <div><label className={label}>Description</label>
@@ -101,7 +102,7 @@ export function CoachCoupons() {
             <div className="flex flex-wrap items-center gap-2">
               <strong className="tracking-wide">{c.code}</strong>
               <span className="text-sm text-[var(--sazon-muted)]">
-                {c.duration.amount} {c.duration.unit} free · {c.redemptionCount}
+                {c.duration.unit === 'lifetime' ? 'free for life' : `${c.duration.amount} ${c.duration.unit} free`} · {c.redemptionCount}
                 {c.maxRedemptions ? ` / ${c.maxRedemptions}` : ''} redeemed · {c.perUserLimit} per person
                 {c.newUsersOnly ? ' · new users only' : ''}
                 {c.validUntil ? ` · until ${fmtBillingDate(c.validUntil)}` : ''}
@@ -125,7 +126,7 @@ export function CoachCoupons() {
               ? <p className="text-sm text-[var(--sazon-muted)]">No redemptions yet.</p>
               : reds.rows.map((r) => (
                 <p key={r.id} className="text-sm text-[var(--sazon-muted)]">
-                  {r.user?.name || r.user?.email || 'Deleted user'} · {fmtBillingDate(r.redeemedAt)} via {r.source} · free until {fmtBillingDate(r.freeUntil)}
+                  {r.user?.name || r.user?.email || 'Deleted user'} · {fmtBillingDate(r.redeemedAt)} via {r.source} · {couponGrantLabel(r)}
                 </p>)))}
           </div>
         ))}

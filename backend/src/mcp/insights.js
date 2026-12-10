@@ -211,7 +211,7 @@ async function subscriptionsByUser(clients) {
   const [subs, grants] = await Promise.all([
     Subscription.find({ userId: { $in: ids } })
       .select('userId status plan currentPeriodEnd willCancelAtPeriodEnd trialEnd updatedAt').lean(),
-    CouponRedemption.find({ userId: { $in: ids } }).select('userId code freeUntil').lean(),
+    CouponRedemption.find({ userId: { $in: ids } }).select('userId code freeUntil lifetime').lean(),
   ]);
   const by = (rows) => rows.reduce((m, r) => m.set(String(r.userId), [...(m.get(String(r.userId)) || []), r]), new Map());
   const [sBy, gBy] = [by(subs), by(grants)];
@@ -228,7 +228,7 @@ const subscriptionView = (client, ent) => ({
   trialUsed: Boolean(client.trialUsed),
   hasAccess: Boolean(ent?.billingActive),
   accessSource: ent?.stripeActive ? 'stripe' : ent?.coupon ? 'coupon' : null,
-  coupon: ent?.coupon ? { code: ent.coupon.code, freeUntil: ent.coupon.freeUntil } : null,
+  coupon: ent?.coupon ? { code: ent.coupon.code, freeUntil: ent.coupon.freeUntil, lifetime: Boolean(ent.coupon.lifetime) } : null,
 });
 
 /**
