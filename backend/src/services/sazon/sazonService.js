@@ -114,7 +114,7 @@ async function saveSetup(userId, tenantId, { targets, mealCounts, date } = {}) {
           // one, else derive it so fresh clients don't see a 0g fiber target.
           fiber: Number(existing?.macros?.fiber) > 0
             ? Number(existing.macros.fiber)
-            : calculateFiberTarget(cleanTargets.calories, existing?.dietaryPreference),
+            : calculateFiberTarget(cleanTargets.calories),
         },
         mealPreferences: {
           breakfast: cleanCounts.breakfast,

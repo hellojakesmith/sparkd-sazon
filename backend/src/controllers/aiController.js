@@ -1,4 +1,3 @@
-const profileService = require('../services/profileService');
 const aiService = require('../services/aiService');
 const Meal = require('../models/Meal');
 const mixpanel = require('../config/mixpanel');
@@ -65,12 +64,9 @@ const logChat = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid meal type' });
     }
 
-    const [profile, todayConsumed] = await Promise.all([
-      profileService.getUserProfile(req.user._id, req.tenantId),
-      getTodayConsumed(req.user._id, req.tenantId),
-    ]);
+    const todayConsumed = await getTodayConsumed(req.user._id, req.tenantId);
 
-    const result = await aiService.chatAndParseLog(message, history, mealType, profile, todayConsumed, images);
+    const result = await aiService.chatAndParseLog(message, history, mealType, todayConsumed, images);
 
     res.status(200).json({ success: true, data: result });
   } catch (error) {
@@ -99,12 +95,9 @@ const logPhoto = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid meal type' });
     }
 
-    const [profile, todayConsumed] = await Promise.all([
-      profileService.getUserProfile(req.user._id, req.tenantId),
-      getTodayConsumed(req.user._id, req.tenantId),
-    ]);
+    const todayConsumed = await getTodayConsumed(req.user._id, req.tenantId);
 
-    const result = await aiService.photoOnlyParseLog(mealType, profile, todayConsumed, images);
+    const result = await aiService.photoOnlyParseLog(mealType, todayConsumed, images);
 
     res.status(200).json({ success: true, data: result });
   } catch (error) {
@@ -128,8 +121,7 @@ const logFromDescription = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid meal type' });
     }
 
-    const profile = await profileService.getUserProfile(req.user._id, req.tenantId);
-    const items = await aiService.parseNaturalMealLog(description, profile);
+    const items = await aiService.parseNaturalMealLog(description);
 
     res.status(200).json({ success: true, data: { items } });
   } catch (error) {

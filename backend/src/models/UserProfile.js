@@ -30,20 +30,6 @@ const userProfileSchema = new mongoose.Schema(
     age: {
       type: Number,
     },
-    dietaryPreference: {
-      type: String,
-      enum: [
-        'no_restrictions',
-        'vegetarian',
-        'vegan',
-        'pescatarian',
-        'keto',
-        'dairy_free',
-        'gluten_free',
-        'high_protein',
-      ],
-      default: 'no_restrictions',
-    },
     mealPreferences: {
       breakfast: { type: Number, min: 0, max: 6, default: 1 },
       lunch: { type: Number, min: 0, max: 6, default: 1 },
@@ -94,6 +80,13 @@ const userProfileSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: {
+      transform: function (doc, ret) {
+        // Removed from the product; a legacy DB value must never resurface.
+        delete ret.dietaryPreference;
+        return ret;
+      },
+    },
   }
 );
 

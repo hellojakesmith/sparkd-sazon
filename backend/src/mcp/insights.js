@@ -2,7 +2,10 @@
  * Coach-only, READ-ONLY client insights for the MCP server: what Diana's
  * clients are actually doing, from the records the app really stores.
  *
- * Sources, and only these: User (role/status/dates), UserProfile (entered
+ * Sources, and only these: User (role/status/dates, plus the referral
+ * code/attribution and the Instagram handle + phone the client chose to
+ * share — coach-only here, no client endpoint exposes another client),
+ * UserProfile (entered
  * targets + meal counts), SazonDayPlan (recipe snapshots still on a day),
  * Meal (off-menu logger), SazonPlanner (grocery planner picks/checks),
  * Subscription (status + plan only, no payment
@@ -73,7 +76,7 @@ function clientFilter(extra = {}) {
 }
 
 // Explicit allowlist — a new sensitive User field can never leak by default.
-const CLIENT_FIELDS = '_id tenantId email firstName lastName isActive createdAt lastLogin lastDailyActiveDate subscription.status';
+const CLIENT_FIELDS = '_id tenantId email firstName lastName isActive createdAt lastLogin lastDailyActiveDate subscription.status referralCode referredBy socialLinks.instagram phoneNumber';
 
 const loadClients = (extra) => User.find(clientFilter(extra)).select(CLIENT_FIELDS).lean();
 
@@ -217,10 +220,40 @@ const subscriptionView = (client, sub) => sub
       currentPeriodEnd: client.subscription?.currentPeriodEnd || null,
     };
 
-const clientIdentity = (c) => ({
+/**
+ * Who referred these clients, by referrer id. The referrer may be the
+ * coach or a since-deactivated client, so this lookup is deliberately not
+ * clientFilter-scoped — but it selects identity fields only.
+ */
+async function referrersFor(clients) {
+  const ids = [...new Set(clients.map((c) => c.referredBy && String(c.referredBy)).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const referrers = await User.find({ _id: { $in: ids } })
+    .select('_id email firstName lastName role referralCode').lean();
+  return new Map(referrers.map((r) => [String(r._id), r]));
+}
+
+function referredByView(c, referrers) {
+  if (!c.referredBy) return null;
+  const r = referrers?.get(String(c.referredBy));
+  // Deleted referrer: keep the id so the attribution is not silently lost.
+  return r ? {
+    id: String(r._id),
+    name: [r.firstName, r.lastName].filter(Boolean).join(' ') || null,
+    email: r.email,
+    role: r.role,
+    referralCode: r.referralCode || null,
+  } : { id: String(c.referredBy), name: null, email: null, role: null, referralCode: null };
+}
+
+const clientIdentity = (c, referrers) => ({
   id: String(c._id),
   name: [c.firstName, c.lastName].filter(Boolean).join(' ') || null,
   email: c.email,
+  referralCode: c.referralCode || null,
+  referredBy: referredByView(c, referrers),
+  instagram: c.socialLinks?.instagram || null,
+  phoneNumber: c.phoneNumber || null,
   accountActive: c.isActive !== false,
   joinedAt: c.createdAt,
   lastAppActiveDate: c.lastDailyActiveDate || (c.lastLogin ? dateStr(new Date(c.lastLogin)) : null),
@@ -333,7 +366,8 @@ async function listClients(input = {}) {
   if (query) {
     const q = String(query).toLowerCase();
     clients = clients.filter((c) =>
-      [c.email, c.firstName, c.lastName].filter(Boolean).join(' ').toLowerCase().includes(q));
+      [c.email, c.firstName, c.lastName, c.referralCode, c.socialLinks?.instagram, c.phoneNumber]
+        .filter(Boolean).join(' ').toLowerCase().includes(q));
   }
   const [setups, daysByUser, subs] = await Promise.all([
     setupsFor(clients), loadDays(clients, range), subscriptionsByUser(clients),
@@ -345,6 +379,7 @@ async function listClients(input = {}) {
   clients.sort((a, b) => String(a.email).localeCompare(String(b.email)));
   const total = clients.length;
   const pageClients = clients.slice((page - 1) * pageSize, page * pageSize);
+  const referrers = await referrersFor(pageClients);
   return {
     range,
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
@@ -352,7 +387,7 @@ async function listClients(input = {}) {
       const setup = setups.get(String(c._id));
       const s = publicStats(dayStats(setup, daysByUser.get(String(c._id))));
       return {
-        ...clientIdentity(c),
+        ...clientIdentity(c, referrers),
         setupComplete: setup.configured,
         subscription: subscriptionView(c, subs.get(String(c._id))),
         recent: {
@@ -369,16 +404,16 @@ async function listClients(input = {}) {
 async function getClientSummary({ clientId, ...input }) {
   const range = resolveRange(input, 28);
   const client = await loadClient(clientId);
-  const [setup, daysByUser, subs, profile] = await Promise.all([
+  const [setup, daysByUser, subs, profile, referrers] = await Promise.all([
     sazon.getSetup(client._id, client.tenantId), loadDays([client], range),
     subscriptionsByUser([client]),
     UserProfile.findOne({ userId: client._id, tenantId: client.tenantId })
-      .select('dietaryPreference goal').lean(),
+      .select('goal').lean(),
+    referrersFor([client]),
   ]);
   return {
     range,
-    client: clientIdentity(client),
-    dietaryPreference: profile?.dietaryPreference || null,
+    client: clientIdentity(client, referrers),
     goal: profile?.goal || null,
     setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts },
     subscription: subscriptionView(client, subs.get(String(client._id))),
@@ -391,14 +426,14 @@ async function getClientSummary({ clientId, ...input }) {
 async function getClientDays({ clientId, ...input }) {
   const range = resolveRange(input, 7);
   const client = await loadClient(clientId);
-  const [setup, daysByUser] = await Promise.all([
-    sazon.getSetup(client._id, client.tenantId), loadDays([client], range),
+  const [setup, daysByUser, referrers] = await Promise.all([
+    sazon.getSetup(client._id, client.tenantId), loadDays([client], range), referrersFor([client]),
   ]);
   const days = [...(daysByUser.get(String(client._id))?.values() || [])]
     .sort((a, b) => a.date.localeCompare(b.date));
   return {
     range,
-    client: clientIdentity(client),
+    client: clientIdentity(client, referrers),
     setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts },
     days: days.map((d) => {
       const c = computeClientDay(setup, d);
@@ -443,8 +478,8 @@ async function getClientDays({ clientId, ...input }) {
 async function getClientProgress({ clientId, ...input }) {
   const range = resolveRange(input, 28);
   const client = await loadClient(clientId);
-  const [setup, daysByUser] = await Promise.all([
-    sazon.getSetup(client._id, client.tenantId), loadDays([client], range),
+  const [setup, daysByUser, referrers] = await Promise.all([
+    sazon.getSetup(client._id, client.tenantId), loadDays([client], range), referrersFor([client]),
   ]);
   const daysMap = daysByUser.get(String(client._id)) || new Map();
   const buckets = [];
@@ -463,7 +498,7 @@ async function getClientProgress({ clientId, ...input }) {
   }
   return {
     range,
-    client: clientIdentity(client),
+    client: clientIdentity(client, referrers),
     setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts },
     overall: publicStats(dayStats(setup, daysMap)),
     weeklyBuckets: buckets,
@@ -563,7 +598,7 @@ async function clientsNeedingAttention(input = {}) {
     variancePercent = 20, minVarianceDays = 2, limit = 50,
   } = input;
   const clients = (await loadClients()).filter((c) => c.isActive !== false);
-  const [setups, daysByUser] = await Promise.all([setupsFor(clients), loadDays(clients, range)]);
+  const [setups, daysByUser, referrers] = await Promise.all([setupsFor(clients), loadDays(clients, range), referrersFor(clients)]);
   const inactiveSince = dateStr(new Date(parseDate(range.endDate).getTime() - (inactiveDays - 1) * DAY_MS));
   const flagged = [];
   for (const c of clients) {
@@ -605,7 +640,7 @@ async function clientsNeedingAttention(input = {}) {
         });
       }
     }
-    if (flags.length) flagged.push({ client: clientIdentity(c), flags });
+    if (flags.length) flagged.push({ client: clientIdentity(c, referrers), flags });
   }
   return {
     range,

@@ -4,7 +4,23 @@ interface ApiResponse<T> {
   success: boolean;
   data?: T;
   message?: string;
-  errors?: Array<{ field: string; message: string }>;
+  errors?: Array<string | { field?: string; path?: string; message?: string; msg?: string }>;
+}
+
+/**
+ * Surface the useful message from an error body. Validation responses may
+ * carry an `errors` array alongside a generic `message` ("Validation
+ * failed") — the per-field messages are the ones worth showing.
+ */
+function apiErrorMessage(data: unknown, fallback: string): string {
+  const body = (data ?? {}) as { message?: string; errors?: unknown };
+  if (Array.isArray(body.errors)) {
+    const details = body.errors
+      .map((e) => (typeof e === 'string' ? e : (e as { message?: string; msg?: string })?.message || (e as { msg?: string })?.msg))
+      .filter((m): m is string => !!m);
+    if (details.length) return [...new Set(details)].join(' ');
+  }
+  return body.message || fallback;
 }
 
 class ApiClient {
@@ -62,7 +78,7 @@ class ApiClient {
           }
         }
 
-        throw new Error(data.message || 'An error occurred');
+        throw new Error(apiErrorMessage(data, 'An error occurred'));
       }
 
       return data;
@@ -131,7 +147,7 @@ class ApiClient {
           const refreshed = await this.refreshToken();
           if (refreshed) return this.postForm<T>(endpoint, form);
         }
-        throw new Error(data.message || 'Upload failed');
+        throw new Error(apiErrorMessage(data, 'Upload failed'));
       }
       return data;
     } catch (error) {
@@ -169,7 +185,7 @@ class ApiClient {
           const refreshed = await this.refreshToken();
           if (refreshed) return this.patchForm<T>(endpoint, form);
         }
-        throw new Error(data.message || 'Upload failed');
+        throw new Error(apiErrorMessage(data, 'Upload failed'));
       }
       return data;
     } catch (error) {

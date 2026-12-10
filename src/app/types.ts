@@ -36,7 +36,6 @@ export interface UserProfile {
   targetWeight?: number; // kg — optional ongoing goal
   gender: 'male' | 'female' | 'other';
   age: number;
-  dietaryPreference?: 'no_restrictions' | 'vegetarian' | 'vegan' | 'pescatarian' | 'keto' | 'dairy_free' | 'gluten_free' | 'high_protein';
   mealPreferences?: {
     breakfast: number;
     lunch: number;

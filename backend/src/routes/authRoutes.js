@@ -55,6 +55,10 @@ router.get('/streak', protect, async (req, res) => {
 });
 router.post('/logout', protect, authController.logout);
 router.put('/password', protect, validate(changePasswordValidation), authController.changePassword);
+// Own contact detail only — there is deliberately no route that reads
+// another client's referral, Instagram or phone (coach MCP insights aside).
+router.put('/contact', protect, authController.updateContact);
+router.put('/social-links', protect, authController.updateSocialLinks);
 router.post('/delete-account', protect, authController.deleteAccount);
 
 // PUT /api/v1/auth/username — update own username

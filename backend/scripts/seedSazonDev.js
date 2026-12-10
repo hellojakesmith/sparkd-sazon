@@ -28,6 +28,7 @@ const UserProfile = require('../src/models/UserProfile');
 const GetSparkdFood = require('../src/models/GetSparkdFood');
 const CoachRecipe = require('../src/models/CoachRecipe');
 const { GETSPARKD_FOODS } = require('../src/data/getsparkdFoods');
+const { ensureUserHasReferralCode } = require('../src/services/referralService');
 
 // Realistic staples the ported list lacks; macros per stated serving.
 const EXTRA_FOODS = [
@@ -122,6 +123,9 @@ async function ensureUser({ email, password, firstName, role, username }) {
     user.isDemoAccount = true; // coach insight tools exclude demo accounts
     await user.save();
   }
+  // Same stable server-generated code a real signup gets (printed below so
+  // the referral field can be tried in dev); never re-minted on re-seed.
+  await ensureUserHasReferralCode(user);
   return user;
 }
 
@@ -191,7 +195,7 @@ async function main() {
       await doc.save();
     }
   }
-  console.log(`Coach diana@sazon.local, client client@sazon.local (1800/150/170/58, 1/1/1/2), ${demoRecipes.length} demo recipes (real menu: npm run seed:menu)`);
+  console.log(`Coach diana@sazon.local (referral ${coach.referralCode}), client client@sazon.local (referral ${client.referralCode}, 1800/150/170/58, 1/1/1/2), ${demoRecipes.length} demo recipes (real menu: npm run seed:menu)`);
   await mongoose.connection.close();
 }
 
