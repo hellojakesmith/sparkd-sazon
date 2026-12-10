@@ -231,11 +231,20 @@ Stripe retries, out-of-order events ignored per subscription, access only
 while active/trialing (cancel-at-period-end keeps access to period end;
 **past_due = no access**), `customer.deleted` cancels rows and detaches the
 customer without resetting the trial, and `POST /api/v1/billing/resync`
-re-reads your own subscriptions after a missed webhook. Success page polls
-webhook-synced status; cancel returns to the paywall. No live Stripe
-resources were created. Unset/false `VITE_PAYWALL_ENABLED` +
-`PAYWALL_ENABLED` = open dev/demo; production sets both true, coach always
-bypasses, server returns 402 without access. Entitlement
+re-reads your own subscriptions after a missed webhook. **Registration includes payment** (like Nutra
+Vida's account -> subscribe): step 1 account (referral/coupon/phone/
+marketing), step 2 plan ($5/month or $50/year, 7 days free, card required,
+auto-renews) -> Stripe Checkout -> Set up my day. A coupon (incl. lifetime)
+skips Stripe; coach bypasses. Abandoned/canceled Checkout leaves the account
+locked to the finish-payment screen on login (resume, coupon, or sign out);
+registering the same email again directs to login. The success page has the
+server verify the Checkout Session with Stripe before polling, so a slow
+webhook never bounces anyone. No live Stripe resources were created.
+Backend `PAYWALL_ENABLED` is the ONLY switch — the frontend reads it from
+public `GET /billing/config`, there is no Vite flag to forget. false = open
+dev/demo (registration skips payment); **production/Vercel must set
+`PAYWALL_ENABLED=true`**; coach always bypasses, server returns 402 without
+access. Entitlement
 (`services/entitlement.js`) gates `/sazon`, `/meals`, `/foods`, `/ai` and
 legacy `/recipes`; profile/settings/billing stay open.
 `users.subscription` is deprecated and unread — Subscription +
@@ -322,7 +331,7 @@ Real menu architecture and Diana review flags: [docs/menu.md](docs/menu.md).
 
 ## Environment variables
 
-Frontend: `VITE_API_URL`, `VITE_PAYWALL_ENABLED`. Backend: see
+Frontend: `VITE_API_URL` only (paywall comes from the backend). Backend: see
 `backend/.env.example` — `MONGODB_URI`, JWT secrets, `CORS_ORIGIN`,
 `COACH_EMAILS`, `PAYWALL_ENABLED`, the Stripe variables above,
 `PUBLIC_API_BASE_URL` (origin only), `PUBLIC_WEB_URL`, plus optional AI/USDA/

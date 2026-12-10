@@ -26,11 +26,15 @@ const {
 } = require('../utils/marketingConsent');
 const { validateCouponForRegistration, redeemCoupon } = require('./couponService');
 
-function httpError(statusCode, message) {
+function httpError(statusCode, message, errorCode) {
   const err = new Error(message);
   err.statusCode = statusCode;
+  if (errorCode) err.errorCode = errorCode;
   return err;
 }
+const emailTaken = () => httpError(409,
+  'An account with this email already exists. Log in to finish setting up payment.',
+  'email_already_registered');
 
 // Generate access token
 const generateAccessToken = (userId) => {
@@ -46,10 +50,11 @@ const generateRefreshToken = (userId) => {
   });
 };
 
-// Register new user. Account creation never takes payment: Apple is the
-// only checkout (native register-iap / resubscribe), and when the paywall
-// is enabled entitlement is enforced separately on Sazon data routes, so a
-// plain web account has no client access until it subscribes in the app.
+// Register new user (step 1 of 2 when the paywall is on: account, then
+// plan + Stripe Checkout in the registration flow). Entitlement is enforced
+// on data routes, so an account that abandons Checkout has no client access
+// until it finishes payment or redeems a coupon; logging back in resumes
+// at the finish-payment screen, never a duplicate account.
 // Coach role (COACH_EMAILS) bypasses entitlement entirely.
 // Phone is REQUIRED; referral/Instagram are optional. All validated
 // BEFORE anything is created, so a missing/bad phone, bad referral code
@@ -73,7 +78,7 @@ const registerUser = async (userData, requestMeta) => {
   // BEFORE the account exists — invalid/expired/inactive/exhausted is a
   // clear 400 and no account. Redeemed (race-safely) right after creation.
   const coupon = await validateCouponForRegistration(userData.couponCode);
-  if (await User.findOne({ email })) throw httpError(409, 'User already exists with this email');
+  if (await User.findOne({ email })) throw emailTaken();
 
   // Unique indexes are the real guarantee; a generated-code (or username)
   // collision just mints another. The own code is also never the entered
@@ -93,7 +98,7 @@ const registerUser = async (userData, requestMeta) => {
         marketingConsent,
       });
     } catch (err) {
-      if (err?.code === 11000 && err.keyPattern?.email) throw httpError(409, 'User already exists with this email');
+      if (err?.code === 11000 && err.keyPattern?.email) throw emailTaken();
       if (err?.code !== 11000 || !(err.keyPattern?.referralCode || err.keyPattern?.username)) throw err;
       if (err.keyPattern?.username) username = await generateUniqueUsername(User);
       if (attempt === 9) throw err;

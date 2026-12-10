@@ -83,8 +83,10 @@ Required:
 - `CORS_ORIGIN` — same origin; same-origin browser calls do not need CORS,
   but set it so the allowlist is explicit
 - `COACH_EMAILS`
-- `PAYWALL_ENABLED=true` and `VITE_PAYWALL_ENABLED=true` for real use
-  (leave unset for a first smoke deploy if preferred)
+- `PAYWALL_ENABLED=true` — required for real use, and the ONLY paywall
+  switch: the frontend reads it from `GET /billing/config`, so there is no
+  Vite flag. Unset/false means registration skips payment entirely (only
+  for a deliberate open smoke deploy).
 
 Stripe (test mode first, see README): `STRIPE_SECRET_KEY`,
 `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`; price IDs can be pasted

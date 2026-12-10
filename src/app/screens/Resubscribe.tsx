@@ -15,8 +15,10 @@ const FEATURES = [
   'Full food logger for off-menu eating',
 ];
 
-/** Stripe Checkout paywall. Hosted by Stripe — no card data in this app. */
-export function Resubscribe() {
+/** Stripe Checkout plan/payment step. Hosted by Stripe — no card data in
+ *  this app. One screen, three arrivals: registration step 2, an abandoned
+ *  Checkout logging back in (finish setting up payment), and resubscribe. */
+export function Resubscribe({ registration = false }: { registration?: boolean }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { logout, user } = useAuth();
@@ -54,10 +56,17 @@ export function Resubscribe() {
       <div className="max-w-md mx-auto w-full space-y-5">
         <div className="text-center">
           <img src={logo} alt="Spark'd Sazon" className="w-36 h-auto mx-auto mb-4" />
-          <h1 className="sazon-display text-[32px] text-[var(--sazon-espresso)]">Spark'd Sazon</h1>
-          <p className="text-sm text-[var(--sazon-muted)] mt-1">Pick what sounds good. We'll take care of the portions.</p>
+          {registration && <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--sazon-muted)] mb-2">Step 2 of 2</p>}
+          <h1 className="sazon-display text-[32px] text-[var(--sazon-espresso)]">
+            {registration ? 'Choose your plan' : status && !status.hasSubscription ? 'Finish setting up payment' : "Spark'd Sazon"}
+          </h1>
+          <p className="text-sm text-[var(--sazon-muted)] mt-1">
+            {registration || (status && !status.hasSubscription)
+              ? 'Your account is created. Add payment to finish — or redeem a coupon below, no card needed.'
+              : "Pick what sounds good. We'll take care of the portions."}
+          </p>
           {trial && <p className="text-sm font-bold text-[var(--sazon-burgundy)] mt-3">First 7 days free — card required, then it auto-renews. Cancel anytime.</p>}
-          {params.get('canceled') && <p className="text-sm font-semibold text-amber-700 mt-3">Checkout canceled — nothing was charged.</p>}
+          {params.get('canceled') && <p className="text-sm font-semibold text-amber-700 mt-3">Checkout canceled — nothing was charged. Your account is saved; finish whenever you're ready.</p>}
           {config?.testMode && <p className="text-xs font-extrabold uppercase tracking-widest text-amber-700 mt-3">Stripe test mode</p>}
         </div>
         <div className="bg-white rounded-[24px] border border-[var(--sazon-border)] p-5 space-y-3 shadow-[0_10px_24px_rgba(17,17,16,0.05)]">
@@ -93,8 +102,9 @@ export function Resubscribe() {
             ) : "Subscriptions aren't available right now. Please try again soon."}
           </p>
         )}
-        <Button variant="exotic" className="w-full" size="lg" disabled={busy || !config?.configured}
-          onClick={() => void go(() => subscriptionService.checkout(selected))}>
+        <Button variant="exotic" className="w-full" size="lg"
+          disabled={busy || !config?.plans.find((p) => p.id === selected)?.price}
+          onClick={() => void go(() => subscriptionService.checkout(selected, registration ? 'registration' : undefined))}>
           {busy ? 'Opening Stripe…' : trial ? 'Start 7-day free trial' : 'Subscribe with Stripe'}
         </Button>
         <div className="bg-white rounded-[24px] border border-[var(--sazon-border)] p-5 space-y-2">
@@ -107,10 +117,12 @@ export function Resubscribe() {
             <Button onClick={() => void redeem()} disabled={busy || !code.trim()} className="h-11 rounded-[16px] font-semibold shrink-0">Redeem</Button>
           </div>
         </div>
-        <p className="text-center">
-          <button className="text-sm font-semibold text-[var(--sazon-burgundy)]" disabled={busy}
-            onClick={() => void go(() => subscriptionService.portal())}>Manage billing</button>
-        </p>
+        {status?.hasStripeCustomer && (
+          <p className="text-center">
+            <button className="text-sm font-semibold text-[var(--sazon-burgundy)]" disabled={busy}
+              onClick={() => void go(() => subscriptionService.portal())}>Manage billing</button>
+          </p>
+        )}
         <p className="text-[11px] text-gray-400 text-center leading-relaxed">
           Secure checkout and billing are handled by Stripe. {trial ? 'Your card is collected now; the first 7 days are free and you are charged only if you do not cancel before the trial ends. ' : ''}
           Subscriptions renew automatically until canceled in the Billing Portal. By subscribing you agree to our{' '}
@@ -125,13 +137,19 @@ export function Resubscribe() {
   );
 }
 
-/** Stripe success return: entitlement comes from the webhook, so poll status. */
+/** Stripe success return. The webhook may not have landed yet, so the
+ *  server verifies the Checkout Session with Stripe directly first, then
+ *  we poll briefly — never a bounce back to the paywall. */
 export function BillingSuccess() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [message, setMessage] = useState('Confirming your subscription…');
   useEffect(() => {
     let tries = 0;
-    subscriptionService.resync().catch(() => {}); // in case the webhook is slow
+    const sessionId = params.get('session_id');
+    (sessionId ? subscriptionService.verifySession(sessionId) : subscriptionService.resync())
+      .then((s) => { if (s.isActive) navigate('/onboarding', { replace: true }); })
+      .catch(() => subscriptionService.resync().catch(() => {}));
     const timer = setInterval(async () => {
       tries += 1;
       try {
@@ -141,7 +159,7 @@ export function BillingSuccess() {
       if (tries >= 10) { clearInterval(timer); setMessage('Payment received, but confirmation is taking a moment. Refresh in a few seconds.'); }
     }, 1500);
     return () => clearInterval(timer);
-  }, [navigate]);
+  }, [navigate, params]);
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] flex items-center justify-center px-6 text-center">
       <div>

@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { apiClient, redirectToPaymentIfRequired } from './api';
 import { Meal, FoodItem } from '../types';
 
 import { API_BASE_URL } from './apiBase';
@@ -70,6 +70,7 @@ export const mealService = {
       body: form,
     });
     const json = await response.json();
+    redirectToPaymentIfRequired(response.status, json?.code);
     if (!json.success) throw new Error(json.message ?? 'Upload failed');
     return toMeal(json.data);
   },

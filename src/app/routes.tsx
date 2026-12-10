@@ -60,6 +60,16 @@ export const router = createBrowserRouter([
     ),
   },
   {
+    // Registration step 2 (plan + Stripe Checkout). Authenticated, never
+    // subscription-guarded — payment is what this screen collects.
+    path: '/register/payment',
+    element: (
+      <ProtectedRoute>
+        <Resubscribe registration />
+      </ProtectedRoute>
+    ),
+  },
+  {
     path: '/resubscribe',
     element: (
       <ProtectedRoute>

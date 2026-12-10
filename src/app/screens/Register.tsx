@@ -10,7 +10,8 @@ import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
-import { PAYWALL_ENABLED } from '../lib/paywall';
+import { getPaywallEnabled, usePaywallEnabled } from '../lib/paywall';
+import { ApiError } from '../services/api';
 import {
   normalizeInstagramHandle, normalizeReferralCode, phoneNumberError,
   MARKETING_TEXTS_CONSENT,
@@ -408,11 +409,17 @@ function WebRegister() {
     setFormData((prev) => ({ ...prev, ...patch }));
 
   const [registering, setRegistering] = useState(false);
+  const [duplicateEmail, setDuplicateEmail] = useState(false);
+  // Paywall on + no coupon = registration has a payment step (like Nutra
+  // Vida's account -> subscribe). A coupon grants free access and skips
+  // Stripe; paywall off (local dev) registers straight into onboarding.
+  const PAYWALL_ENABLED = usePaywallEnabled() === true;
+  const paymentStep = PAYWALL_ENABLED && !formData.couponCode.trim();
   const handleFreeRegister = async () => {
     if (registering) return;
     setRegistering(true);
     try {
-      await register({
+      const user = await register({
         email: formData.email,
         password: formData.password,
         firstName: formData.firstName || undefined,
@@ -424,10 +431,17 @@ function WebRegister() {
         phoneNumber: formData.phoneNumber.trim(),
         marketingTextsConsent: formData.marketingTextsConsent,
       });
+      // Coupon (server-redeemed) and coach skip payment; everyone else with
+      // the paywall on continues to plan + Stripe Checkout — registration
+      // is not complete, and the guard lets nothing else in, until then.
+      // Re-read the backend truth at submit, not just render state.
+      if ((await getPaywallEnabled()) && !formData.couponCode.trim() && user.role !== 'coach') {
+        navigate('/register/payment'); return;
+      }
       toast.success(t('register.success'));
-      // A coupon was server-validated + redeemed: free time is already on.
-      navigate(PAYWALL_ENABLED && !formData.couponCode.trim() ? '/resubscribe' : '/onboarding');
+      navigate('/onboarding');
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'email_already_registered') setDuplicateEmail(true);
       toast.error(err instanceof Error ? err.message : 'Could not create your account. Please try again.');
     } finally {
       setRegistering(false);
@@ -461,12 +475,24 @@ function WebRegister() {
               />
             </div>
             <h1 className="sr-only">Spark'd Sazon</h1>
+            {PAYWALL_ENABLED && <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--sazon-muted)] mb-2">Step 1 of 2</p>}
             <p className="text-gray-500">
               {t('register.subtitle')}
             </p>
+            {paymentStep && (
+              <p className="text-xs text-gray-500 mt-2">Next: choose $5/month or $50/year — first 7 days free, card required, auto-renews unless canceled. A coupon below skips payment.</p>
+            )}
           </motion.div>
 
-          <AccountStep formData={formData} onChange={handleChange} onNext={() => void handleFreeRegister()} />
+          <AccountStep formData={formData} onChange={handleChange} onNext={() => void handleFreeRegister()} paymentStep={paymentStep} />
+          {duplicateEmail && (
+            <motion.div variants={fadeUp} className="mt-5 rounded-[20px] border border-[var(--sazon-border)] bg-white p-5 text-center">
+              <p className="text-sm text-gray-700">That email already has an account — no need to register again.</p>
+              <Link to="/login" className="inline-block mt-2 text-sm font-bold text-[var(--sazon-burgundy)] underline">
+                Log in to finish setting up payment
+              </Link>
+            </motion.div>
+          )}
 
           {(
             <motion.div variants={fadeUp} className="mt-6 text-center">

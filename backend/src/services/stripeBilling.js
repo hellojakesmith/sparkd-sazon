@@ -238,7 +238,9 @@ async function config() {
   }
   return { configured: (await configured(prices)) && plans.every((p) => p.price),
     testMode: isTestMode(),
-    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null, trialDays: TRIAL_DAYS, plans };
+    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null, trialDays: TRIAL_DAYS, plans,
+    // THE source of truth: the frontend reads this, no Vite flag to forget.
+    paywallEnabled: isPaywallEnabled() };
 }
 
 /** Once per user: trialUsed (webhook-stamped) or ANY prior Stripe
@@ -278,7 +280,7 @@ async function customerFor(user) {
   return customer.id;
 }
 
-async function checkout(user, plan) {
+async function checkout(user, plan, flow) {
   if (!PLANS[plan]) throw err('plan must be monthly or yearly', 400);
   // Per-plan: a set monthly price checks out even if yearly is still missing.
   // Client-clean message either way; the coach settings endpoint says which
@@ -308,7 +310,9 @@ async function checkout(user, plan) {
       ...(trial ? { trial_period_days: TRIAL_DAYS } : {}),
     },
     success_url: `${webUrl()}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${webUrl()}/resubscribe?canceled=1`,
+    // Cancel returns to the screen they came from: registration step 2 or
+    // the finish-payment screen. Enum only, never a caller-supplied URL.
+    cancel_url: `${webUrl()}${flow === 'registration' ? '/register/payment' : '/resubscribe'}?canceled=1`,
   });
   return { url: session.url, trialDays: trial ? TRIAL_DAYS : 0 };
 }
@@ -475,8 +479,28 @@ async function resync(user) {
   return status(await User.findById(user._id).lean() || user);
 }
 
+/** Success return before the webhook: verify the Checkout Session with
+ *  Stripe server-side (never trust the redirect), confirm it belongs to
+ *  THIS user, and sync its subscription as current truth. The webhook
+ *  landing later applies the same state idempotently — no bounce loop. */
+async function verifySession(user, sessionId) {
+  if (!/^cs_[A-Za-z0-9_]+$/.test(String(sessionId || ''))) throw err('A valid Checkout session id is required.', 400);
+  if (!stripeUsable()) throw err('Subscription setup is incomplete, so checkout is not available yet. Please try again later.', 503);
+  let session;
+  try { session = await stripe().checkout.sessions.retrieve(sessionId, { expand: ['subscription'] }); }
+  catch { throw err('That Checkout session could not be verified.', 404); }
+  const owner = session.client_reference_id || session.metadata?.userId;
+  if (String(owner || '') !== String(user._id)) throw err('That Checkout session belongs to a different account.', 403);
+  if (session.status === 'complete' && session.subscription) {
+    const sub = typeof session.subscription === 'string'
+      ? await stripe().subscriptions.retrieve(session.subscription) : session.subscription;
+    await syncSubscription(sub, user._id, { force: true });
+  }
+  return status(await User.findById(user._id).lean() || user);
+}
+
 module.exports = {
-  config, status, checkout, portal, webhook, resync, isActive, configured,
+  config, status, checkout, portal, webhook, resync, verifySession, isActive, configured,
   syncSubscription, handleEvent, setStripeClient, trialEligible, TRIAL_DAYS,
   effectivePrices, stripeSettings, updateStripeSettings, testStripeSettings,
 };

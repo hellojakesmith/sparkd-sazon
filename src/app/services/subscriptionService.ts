@@ -10,7 +10,7 @@ export interface SubscriptionStatus {
   hasStripeCustomer: boolean;
 }
 export interface BillingConfig {
-  configured: boolean; testMode: boolean; publishableKey: string | null; trialDays: number;
+  configured: boolean; testMode: boolean; publishableKey: string | null; trialDays: number; paywallEnabled: boolean;
   plans: Array<{ id: 'monthly' | 'yearly'; label: string; period: string; intended: string; price: string | null }>;
 }
 export interface Coupon {
@@ -67,7 +67,9 @@ function settingsWithVerification(
 export const subscriptionService = {
   getStatus: () => data(apiClient.get<SubscriptionStatus>('/billing/status')),
   getConfig: () => data(apiClient.get<BillingConfig>('/billing/config')),
-  checkout: (plan: 'monthly' | 'yearly') => data(apiClient.post<{ url: string }>('/billing/checkout', { plan })),
+  checkout: (plan: 'monthly' | 'yearly', flow?: 'registration') =>
+    data(apiClient.post<{ url: string }>('/billing/checkout', { plan, flow })),
+  verifySession: (sessionId: string) => data(apiClient.post<SubscriptionStatus>('/billing/verify-session', { sessionId })),
   portal: () => data(apiClient.post<{ url: string }>('/billing/portal')),
   resync: () => data(apiClient.post<SubscriptionStatus>('/billing/resync')),
   /** Our in-app coupon (not a Stripe promo code): free time, no card. */
