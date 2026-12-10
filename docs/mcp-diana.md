@@ -45,8 +45,8 @@ Clients, **read-only** (demo/dev accounts always excluded):
 | Tool | What it does |
 | --- | --- |
 | `get_user_overview` | Total/new/active/inactive, setup completion, days planned/completed, menu vs off-menu, adherence, consistency, planner usage |
-| `list_clients` | Searchable (name/email/referral code/Instagram/phone), paginated; own referral code, who referred them, Instagram + phone if shared, setup, subscription status/plan, recent adherence |
-| `get_client_summary` | One client: referral code/attribution, Instagram + phone if shared, targets, subscription, planner, adherence |
+| `list_clients` | Searchable (name/email/referral code/Instagram/phone), paginated; own referral code, who referred them, required phone, Instagram if shared, setup, subscription status/plan, recent adherence |
+| `get_client_summary` | One client: referral code/attribution, required phone, Instagram if shared, targets, subscription, planner, adherence |
 | `get_client_days` | Day-by-day slots, recipe snapshots, off-menu logs, actual vs target |
 | `get_client_progress` | Adherence in 7-day buckets + planner usage |
 | `get_menu_analytics` | Real picks by tab/category, most/least, unique/repeat clients, off-menu by slot |
@@ -68,8 +68,10 @@ Plus server instructions, resources (`sazon://coach/guide`,
 - Client tools cannot change targets, plans, logs, subscriptions or
   accounts. Ranges are capped at 92 days; lists are paginated.
 - Referral codes are attribution only (who brought whom, entered optionally
-  at signup; no rewards or coupons anywhere). Instagram handle and phone
-  appear only when the client chose to share them, and only in these
+  at signup; no rewards or coupons anywhere). Phone is required at signup
+  (legacy accounts may still lack one); Instagram appears only when the
+  client chose to share it. Marketing text opt-in and email opt-out status
+  is shown too — only opted-in clients may get marketing texts. Both appear only in these
   coach tools — no client endpoint exposes another client, and a client's
   own auth response never names their referrer.
 - Never exposed: passwords/hashes, auth or push tokens, Stripe customer /
@@ -211,7 +213,7 @@ Clients:
 ## Privacy note before launch
 
 These tools disclose client names, emails, referral attribution, any
-Instagram handle / phone number the client shared, targets, meal plans, logs,
+phone number and any Instagram handle the client shared, targets, meal plans, logs,
 planner and subscription status to Diana **through Claude/Anthropic**. The
 app's privacy/onboarding copy should say plainly that her coach can see this
 data, including through the AI tools she uses to run the program, before

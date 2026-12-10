@@ -112,15 +112,16 @@ const RECIPES = [
   },
 ];
 
-async function ensureUser({ email, password, firstName, role, username }) {
+async function ensureUser({ email, password, firstName, role, username, phoneNumber }) {
   let user = await User.findOne({ email });
   if (!user) {
     user = await User.create({
-      tenantId: crypto.randomUUID(), email, password, firstName, role, username, isDemoAccount: true,
+      tenantId: crypto.randomUUID(), email, password, firstName, role, username, phoneNumber, isDemoAccount: true,
     });
-  } else if (user.role !== role || !user.isDemoAccount) {
+  } else if (user.role !== role || !user.isDemoAccount || !user.phoneNumber) {
     user.role = role;
     user.isDemoAccount = true; // coach insight tools exclude demo accounts
+    user.phoneNumber = user.phoneNumber || phoneNumber; // demo number, phone is required now
     await user.save();
   }
   // Same stable server-generated code a real signup gets (printed below so
@@ -149,10 +150,10 @@ async function main() {
   console.log(`Foods: ${inserted} inserted, ${foods.length - inserted} already present`);
 
   const coach = await ensureUser({
-    email: 'diana@sazon.local', password: 'sazon-demo-coach', firstName: 'Diana', role: 'coach', username: 'diana-sazon',
+    email: 'diana@sazon.local', password: 'sazon-demo-coach', firstName: 'Diana', role: 'coach', username: 'diana-sazon', phoneNumber: '+15125550100',
   });
   const client = await ensureUser({
-    email: 'client@sazon.local', password: 'sazon-demo-client', firstName: 'Demo', role: 'client', username: 'demo-client',
+    email: 'client@sazon.local', password: 'sazon-demo-client', firstName: 'Demo', role: 'client', username: 'demo-client', phoneNumber: '+15125550101',
   });
   await UserProfile.findOneAndUpdate(
     { userId: client._id, tenantId: client.tenantId },

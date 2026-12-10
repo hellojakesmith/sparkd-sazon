@@ -18,6 +18,10 @@ export interface User {
   /** This user's own stable referral code, to share with friends. */
   referralCode?: string;
   phoneNumber?: string | null;
+  marketingConsent?: {
+    texts?: { optedIn?: boolean; phoneNumber?: string | null };
+    emailOptedOut?: boolean;
+  } | null;
   profilePhotoUrl?: string | null;
   socialLinks?: SocialLinks | null;
   createdAt: string;
@@ -38,19 +42,24 @@ export interface RegisterData {
   /** Optional code of the person who referred them (not their own code). */
   referralCode?: string;
   instagramHandle?: string;
-  phoneNumber?: string;
+  /** Required at registration. */
+  phoneNumber: string;
+  marketingTextsConsent?: boolean;
 }
 
 export interface ContactUpdate {
   /** '' or null clears the stored handle. */
   instagramHandle?: string | null;
-  /** '' or null clears the stored number. */
-  phoneNumber?: string | null;
+  /** Editable, but required — it cannot be blanked. */
+  phoneNumber?: string;
+  marketingTextsConsent?: boolean;
+  marketingEmailOptedOut?: boolean;
 }
 
 export interface ContactInfo {
   socialLinks: SocialLinks;
   phoneNumber: string | null;
+  marketingConsent?: User['marketingConsent'];
 }
 
 export interface LoginData {
@@ -116,7 +125,7 @@ export const authService = {
     return response.data.socialLinks;
   },
 
-  /** Instagram handle + phone. ''/null clears a field. */
+  /** Instagram handle (''/null clears) + required phone (cannot be blanked). */
   async updateContact(contact: ContactUpdate): Promise<ContactInfo> {
     const response = await apiClient.put<ContactInfo>('/auth/contact', contact);
     if (!response.success || !response.data) {

@@ -3,8 +3,7 @@
  * clients are actually doing, from the records the app really stores.
  *
  * Sources, and only these: User (role/status/dates, plus the referral
- * code/attribution and the Instagram handle + phone the client chose to
- * share — coach-only here, no client endpoint exposes another client),
+ * code/attribution and the required phone + optional Instagram handle — coach-only here, no client endpoint exposes another client),
  * UserProfile (entered
  * targets + meal counts), SazonDayPlan (recipe snapshots still on a day),
  * Meal (off-menu logger), SazonPlanner (grocery planner picks/checks),
@@ -76,7 +75,7 @@ function clientFilter(extra = {}) {
 }
 
 // Explicit allowlist — a new sensitive User field can never leak by default.
-const CLIENT_FIELDS = '_id tenantId email firstName lastName isActive createdAt lastLogin lastDailyActiveDate subscription.status referralCode referredBy socialLinks.instagram phoneNumber';
+const CLIENT_FIELDS = '_id tenantId email firstName lastName isActive createdAt lastLogin lastDailyActiveDate subscription.status referralCode referredBy socialLinks.instagram phoneNumber marketingConsent.texts.optedIn marketingConsent.texts.phoneNumber marketingConsent.emailOptedOut';
 
 const loadClients = (extra) => User.find(clientFilter(extra)).select(CLIENT_FIELDS).lean();
 
@@ -254,6 +253,10 @@ const clientIdentity = (c, referrers) => ({
   referredBy: referredByView(c, referrers),
   instagram: c.socialLinks?.instagram || null,
   phoneNumber: c.phoneNumber || null,
+  // Only opted-in clients may get marketing texts/emails.
+  marketingTextsOptedIn: !!c.marketingConsent?.texts?.optedIn,
+  marketingTextsPhone: c.marketingConsent?.texts?.optedIn ? c.marketingConsent.texts.phoneNumber : null,
+  marketingEmailOptedOut: !!c.marketingConsent?.emailOptedOut,
   accountActive: c.isActive !== false,
   joinedAt: c.createdAt,
   lastAppActiveDate: c.lastDailyActiveDate || (c.lastLogin ? dateStr(new Date(c.lastLogin)) : null),

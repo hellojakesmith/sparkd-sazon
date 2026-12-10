@@ -75,8 +75,8 @@ export function PrivacyPolicy() {
         <Section title="2. Information We Collect">
           <SubHeading>2.1 Information You Provide Directly</SubHeading>
           <ul style={listStyle}>
-            <li><strong>Account data:</strong> name, email address, and hashed password when you register.</li>
-            <li><strong>Optional contact details:</strong> a phone number and Instagram handle (and any other social handles you add in Settings), if you choose to provide them. You can edit or clear them at any time in Settings.</li>
+            <li><strong>Account data:</strong> name, email address, phone number, and hashed password when you register. A phone number is required so Diana can reach you; you can update it in Settings.</li>
+            <li><strong>Optional contact details:</strong> an Instagram handle (and any other social handles you add in Settings), if you choose to provide them. You can edit or clear them at any time in Settings.</li>
             <li><strong>Referral attribution:</strong> your own referral code, and the referral code you entered when you registered, if any, so we know who referred you.</li>
             <li><strong>Targets & setup:</strong> the daily macro targets and meals per day you enter.</li>
             <li><strong>Food & nutrition logs:</strong> meals, food items, portion sizes, and nutritional information you log manually, via barcode scan, or through food search.</li>
@@ -104,7 +104,7 @@ export function PrivacyPolicy() {
           <P>
             Spark'd Sazon is Diana's coaching app. Diana (your coach) has read-only access to your
             app activity: your targets and meal setup, recipes you choose, food you log,
-            daily totals, adherence and planner use, along with the optional phone number,
+            daily totals, adherence and planner use, along with the phone number,
             Instagram handle and referral attribution described above, so she can reach you.
             Those contact details are visible only to you and Diana — never to other clients
             and never public. She uses this only to coach you and
@@ -131,6 +131,8 @@ export function PrivacyPolicy() {
             <li>To display your logged food and plans back to you.</li>
             <li>To process payments and manage subscriptions.</li>
             <li>To send transactional communications (account verification, password reset, billing receipts).</li>
+            <li><strong>To contact you:</strong> Spark'd Sazon and Diana (your coach) may use your email address, phone number, and Instagram handle (if you provide it) to contact you about your account, subscription and billing, coaching and check-ins, support, and app and menu updates. Your contact details are visible to Diana, are never shown to other clients, and are never sold.</li>
+            <li><strong>Marketing, only if you opt in:</strong> see Section 3.1.</li>
             <li>To diagnose technical issues and improve the performance and features of the Service.</li>
             <li>To detect and prevent fraud, abuse, and security incidents.</li>
             <li>To comply with applicable legal obligations.</li>
@@ -139,6 +141,36 @@ export function PrivacyPolicy() {
             <strong>We do not sell, rent, or trade your personal data to third parties for their marketing
             purposes.</strong> We do not use your health or nutrition data for advertising or profiling unrelated
             to the Service.
+          </P>
+
+          <SubHeading>3.1 Marketing Texts, Email &amp; Instagram</SubHeading>
+          <P>
+            <strong>Marketing texts are opt-in only:</strong> registration has one optional,
+            unchecked checkbox for them, and consent is <strong>not a condition of registration
+            or purchase</strong>. Marketing email and Instagram are covered below.
+          </P>
+          <P>
+            <strong>Texts:</strong> if you check the text box, Spark'd Sazon / Diana may text offers
+            and updates to the number you consented for, including by automated text. Message
+            frequency varies. Message and data rates may apply. Reply <strong>STOP</strong> to opt
+            out at any time, <strong>HELP</strong> for help, or turn marketing texts off in Settings.
+            If you change your phone number, text consent does not carry to the new number — you
+            would need to opt in again. We keep a consent record (the number, the exact wording
+            and version you agreed to, timestamp, and source).
+          </P>
+          <P>
+            <strong>No mobile information will be shared with third parties or affiliates for
+            marketing or promotional purposes. Text messaging originator opt-in data and consent
+            will not be shared with any third parties.</strong>
+          </P>
+          <P>
+            <strong>Email &amp; Instagram:</strong> we may send offers, new menus, and coaching
+            promos by email, and Diana may message you on Instagram about coaching and offers if
+            you provided your handle (clearing your handle in Settings removes that route).
+            Marketing emails will include an unsubscribe link, and you can opt out of marketing
+            email in Settings at any time. Transactional and coaching contact about your own
+            account is separate from marketing. We do not sell your contact details or share them
+            for third-party marketing.
           </P>
         </Section>
 

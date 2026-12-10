@@ -50,7 +50,10 @@ import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib
 import { caloriesFromMacros } from '../lib/macros';
 import { subscriptionService } from '../services/subscriptionService';
 import { PAYWALL_ENABLED } from '../lib/paywall';
-import { normalizeInstagramHandle } from '../lib/contact';
+import {
+  normalizeInstagramHandle, phoneNumberError,
+  MARKETING_TEXTS_CONSENT,
+} from '../lib/contact';
 
 const staggerContainer = staggerContainerFactory(0.06);
 
@@ -206,6 +209,8 @@ export function Settings() {
     phone:     user?.phoneNumber ?? '',
     tiktok:    user?.socialLinks?.tiktok    ?? '',
     facebook:  user?.socialLinks?.facebook  ?? '',
+    marketingTexts: !!user?.marketingConsent?.texts?.optedIn,
+    marketingEmailOptedOut: !!user?.marketingConsent?.emailOptedOut,
   });
   const [savingContact, setSavingContact] = useState(false);
   const [copiedReferral, setCopiedReferral] = useState(false);
@@ -216,8 +221,10 @@ export function Settings() {
       phone:     user?.phoneNumber ?? '',
       tiktok:    user?.socialLinks?.tiktok    ?? '',
       facebook:  user?.socialLinks?.facebook  ?? '',
+      marketingTexts: !!user?.marketingConsent?.texts?.optedIn,
+      marketingEmailOptedOut: !!user?.marketingConsent?.emailOptedOut,
     });
-  }, [user?.socialLinks?.instagram, user?.socialLinks?.tiktok, user?.socialLinks?.facebook, user?.phoneNumber]);
+  }, [user?.socialLinks?.instagram, user?.socialLinks?.tiktok, user?.socialLinks?.facebook, user?.phoneNumber, user?.marketingConsent?.texts?.optedIn, user?.marketingConsent?.emailOptedOut]);
 
   useEffect(() => {
     userSettingsService
@@ -456,12 +463,16 @@ export function Settings() {
   };
 
   const handleSaveContact = async () => {
+    const phoneError = phoneNumberError(contactDraft.phone);
+    if (phoneError) { toast.error(phoneError); return; }
     setSavingContact(true);
     try {
-      // Instagram + phone first: '' clears a field (see PUT /auth/contact).
+      // Instagram + phone first: Instagram '' clears; phone is required.
       const contact = await authService.updateContact({
         instagramHandle: normalizeInstagramHandle(contactDraft.instagram),
         phoneNumber: contactDraft.phone.trim(),
+        marketingTextsConsent: contactDraft.marketingTexts,
+        marketingEmailOptedOut: contactDraft.marketingEmailOptedOut,
       });
       try {
         // TikTok/Facebook live on social-links; send the server-confirmed
@@ -471,9 +482,9 @@ export function Settings() {
           tiktok:    contactDraft.tiktok.trim()    || null,
           facebook:  contactDraft.facebook.trim()  || null,
         });
-        updateUser({ socialLinks: links, phoneNumber: contact.phoneNumber });
+        updateUser({ socialLinks: links, phoneNumber: contact.phoneNumber, marketingConsent: contact.marketingConsent });
       } catch (err) {
-        updateUser({ socialLinks: contact.socialLinks, phoneNumber: contact.phoneNumber });
+        updateUser({ socialLinks: contact.socialLinks, phoneNumber: contact.phoneNumber, marketingConsent: contact.marketingConsent });
         toast.error(
           `Instagram and phone saved, but TikTok/Facebook could not be: ${err instanceof Error ? err.message : 'please try again'}`,
         );
@@ -651,8 +662,9 @@ export function Settings() {
           <SettingsCard>
             <div className="p-5 space-y-4">
               <p className="text-sm text-gray-600 leading-relaxed">
-                Optional, so Diana can reach you. Only you and Diana can see this —
-                never other clients. Clear a field and save to remove it.
+                So Diana can reach you. Only you and Diana can see this — never
+                other clients. Your phone number is required; Instagram is optional.
+                {!user?.phoneNumber && ' Please add your phone number.'}
               </p>
               <div>
                 <label htmlFor="settings-instagram" className="text-xs text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1.5">
@@ -676,18 +688,34 @@ export function Settings() {
               </div>
               <div>
                 <label htmlFor="settings-phone" className="text-xs text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5" /> Phone number
+                  <Phone className="w-3.5 h-3.5" /> Phone number *
                 </label>
                 <Input
                   id="settings-phone"
                   type="tel"
                   value={contactDraft.phone}
-                  onChange={(e) => setContactDraft((d) => ({ ...d, phone: e.target.value }))}
+                  onChange={(e) => setContactDraft((d) => ({ ...d, phone: e.target.value, marketingTexts: e.target.value.trim() === (user?.phoneNumber ?? '') ? d.marketingTexts : false }))}
                   autoComplete="tel"
                   inputMode="tel"
+                  required
                   placeholder="(555) 555-5555"
                   className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                 />
+              </div>
+              <div className="space-y-3">
+                <label className="flex items-start gap-3 cursor-pointer select-none">
+                  <input type="checkbox" checked={contactDraft.marketingTexts}
+                    onChange={(e) => setContactDraft((d) => ({ ...d, marketingTexts: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 flex-shrink-0 accent-[var(--sazon-burgundy)]" />
+                  <span className="text-xs text-gray-600 leading-relaxed">{MARKETING_TEXTS_CONSENT}</span>
+                </label>
+                <label className="flex items-start gap-3 cursor-pointer select-none">
+                  <input type="checkbox" checked={contactDraft.marketingEmailOptedOut}
+                    onChange={(e) => setContactDraft((d) => ({ ...d, marketingEmailOptedOut: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 flex-shrink-0 accent-[var(--sazon-burgundy)]" />
+                  <span className="text-xs text-gray-600 leading-relaxed">Opt out of marketing emails (offers, new menus, coaching promos). Account and coaching email still reaches you.</span>
+                </label>
+                <p className="text-xs text-gray-500">Changing your phone number turns marketing texts off — re-check the box to opt the new number in.</p>
               </div>
               <div className="grid grid-cols-1 gap-4 border-t border-[var(--sazon-border)] pt-4">
                 <div>

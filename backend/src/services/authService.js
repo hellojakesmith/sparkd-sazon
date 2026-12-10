@@ -19,8 +19,11 @@ const {
   resolveReferrer, generateReferralCodeExcept, ensureUserHasReferralCode,
 } = require('./referralService');
 const {
-  normalizeInstagramHandle, normalizePhoneNumber, normalizeSocialText, socialLinksView,
+  normalizeInstagramHandle, requirePhoneNumber, normalizeSocialText, socialLinksView,
 } = require('../utils/contactFields');
+const {
+  initialMarketingConsent, applyMarketingConsent, marketingConsentView,
+} = require('../utils/marketingConsent');
 
 // Generate access token
 const generateAccessToken = (userId) => {
@@ -41,18 +44,24 @@ const generateRefreshToken = (userId) => {
 // is enabled entitlement is enforced separately on Sazon data routes, so a
 // plain web account has no client access until it subscribes in the app.
 // Coach role (COACH_EMAILS) bypasses entitlement entirely.
-// Optional signup detail, all validated BEFORE anything is created, so a
-// bad referral code / handle / phone never leaves a half-made account:
+// Phone is REQUIRED; referral/Instagram are optional. All validated
+// BEFORE anything is created, so a missing/bad phone, bad referral code
+// or bad handle never leaves a half-made account:
 //   referralCode    the code they were given (case/spaces/hyphens forgiven);
 //                   unknown -> 400, known -> referredBy attribution only
 //   instagramHandle "@name", "name" or an instagram.com URL -> bare handle
 //   phoneNumber     US or +international -> E.164
 // The new user always gets their OWN fresh referralCode in the response.
-const registerUser = async (userData) => {
+const registerUser = async (userData, requestMeta) => {
   const { email, password, firstName, lastName } = userData;
   const { code: enteredCode, referrer } = await resolveReferrer(userData.referralCode);
   const instagram = normalizeInstagramHandle(userData.instagramHandle);
-  const phoneNumber = normalizePhoneNumber(userData.phoneNumber);
+  const phoneNumber = requirePhoneNumber(userData.phoneNumber);
+  // Optional marketing consent, unchecked by default; never gates signup.
+  const marketingConsent = initialMarketingConsent({
+    texts: userData.marketingTextsConsent,
+    phoneNumber, requestMeta,
+  });
   if (await User.findOne({ email })) throw new Error('User already exists with this email');
 
   // Unique indexes are the real guarantee; a generated-code (or username)
@@ -70,6 +79,7 @@ const registerUser = async (userData) => {
         referredBy: referrer?._id || null,
         socialLinks: { instagram },
         phoneNumber,
+        marketingConsent,
       });
     } catch (err) {
       if (err?.code !== 11000 || !(err.keyPattern?.referralCode || err.keyPattern?.username)) throw err;
@@ -290,19 +300,30 @@ const deleteAccount = async (userId) => {
 
 /**
  * PUT /auth/contact — the client's own Instagram handle / phone. Either
- * key may be sent alone; '' or null clears that field, an absent key is
- * left alone. Both are validated before either is saved.
+ * key may be sent alone; Instagram ''/null clears, phone is required and
+ * cannot be blanked, an absent key is left alone (so a legacy account
+ * without a phone is never locked out — Settings prompts them to add one).
+ * Both are validated before either is saved.
  */
-const updateContact = async (userId, body = {}) => {
+const updateContact = async (userId, body = {}, requestMeta) => {
   const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
   const instagram = has('instagramHandle') ? normalizeInstagramHandle(body.instagramHandle) : undefined;
-  const phoneNumber = has('phoneNumber') ? normalizePhoneNumber(body.phoneNumber) : undefined;
+  const phoneNumber = has('phoneNumber') ? requirePhoneNumber(body.phoneNumber) : undefined;
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
+  const phoneChanged = phoneNumber !== undefined && phoneNumber !== (user.phoneNumber ?? null);
   if (instagram !== undefined) user.socialLinks.instagram = instagram;
   if (phoneNumber !== undefined) user.phoneNumber = phoneNumber;
+  applyMarketingConsent(user, {
+    texts: has('marketingTextsConsent') ? body.marketingTextsConsent : undefined,
+    emailOptedOut: has('marketingEmailOptedOut') ? body.marketingEmailOptedOut : undefined,
+    effectivePhone: user.phoneNumber ?? null, phoneChanged, requestMeta,
+  });
   await user.save();
-  return { socialLinks: socialLinksView(user), phoneNumber: user.phoneNumber ?? null };
+  return {
+    socialLinks: socialLinksView(user), phoneNumber: user.phoneNumber ?? null,
+    marketingConsent: marketingConsentView(user),
+  };
 };
 
 /**

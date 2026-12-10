@@ -17,9 +17,11 @@ const buildResetUrl = (token) => {
 // @desc    Register new user
 // @route   POST /api/v1/auth/register
 // @access  Public
+const requestMeta = (req) => ({ ip: req.ip, userAgent: req.get('user-agent') });
+
 const register = async (req, res, next) => {
   try {
-    const { user, accessToken, refreshToken } = await authService.registerUser(req.body);
+    const { user, accessToken, refreshToken } = await authService.registerUser(req.body, requestMeta(req));
 
     mixpanel.trackRegistered(user, 'email');
 
@@ -274,12 +276,12 @@ const resetPassword = async (req, res, next) => {
   }
 };
 
-// @desc    Update own Instagram handle and/or phone number (''/null clears)
+// @desc    Update own Instagram (''/null clears) and/or required phone (cannot blank)
 // @route   PUT /api/v1/auth/contact
 // @access  Private
 const updateContact = async (req, res, next) => {
   try {
-    const data = await authService.updateContact(req.user._id, req.body || {});
+    const data = await authService.updateContact(req.user._id, req.body || {}, requestMeta(req));
     res.status(200).json({ success: true, data });
   } catch (error) {
     next(error);
