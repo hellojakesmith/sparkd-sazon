@@ -1,5 +1,3 @@
-const fs = require('fs');
-const path = require('path');
 const mongoose = require('mongoose');
 
 // Models whose indexes we want auto-reconciled on startup. Mongoose only
@@ -11,10 +9,26 @@ const mongoose = require('mongoose');
 const MODELS_TO_SYNC_INDEXES = ['Subscription'];
 
 function loadModels() {
-  const dir = path.join(__dirname, '..', 'models');
-  for (const file of fs.readdirSync(dir)) {
-    if (file.endsWith('.js')) require(path.join(dir, file));
-  }
+  // Explicit requires, never fs.readdirSync + dynamic require: serverless
+  // bundlers (Vercel Node file tracing) can only include files they can see
+  // statically, and a directory scan would silently ship without models.
+  require('../models/AppSettings');
+  require('../models/CoachRecipe');
+  require('../models/Coupon');
+  require('../models/CouponRedemption');
+  require('../models/DailyFoodDataset');
+  require('../models/GetSparkdFood');
+  require('../models/IngredientCatalog');
+  require('../models/Meal');
+  require('../models/Recipe');
+  require('../models/SazonDayPlan');
+  require('../models/SazonPlanner');
+  require('../models/Streak');
+  require('../models/StripeWebhookEvent');
+  require('../models/Subscription');
+  require('../models/User');
+  require('../models/UserProfile');
+  require('../models/UserSettings');
   require('../mcp/CoachApiToken');
   return Object.values(mongoose.models);
 }
@@ -64,36 +78,68 @@ async function ensureIndexes() {
   await users.createIndex({ passwordResetTokenHash: 1 }, { sparse: true });
 }
 
-const connectDB = async () => {
+let connectPromise = null;
+let listenersAttached = false;
+
+async function connectAndInitialize() {
   if (!process.env.MONGODB_URI) {
     throw new Error('MONGODB_URI is not set (see backend/.env.example).');
   }
-  const conn = await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false });
-  console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
-
+  if (mongoose.connection.readyState !== 1) {
+    // Small pool: many concurrent serverless instances each holding the
+    // driver default (100) would exhaust Atlas connection limits.
+    await mongoose.connect(process.env.MONGODB_URI, {
+      autoIndex: false,
+      maxPoolSize: process.env.VERCEL ? 5 : 100,
+      serverSelectionTimeoutMS: 10000,
+    });
+    console.log(`✅ MongoDB Connected: ${mongoose.connection.host}`);
+  }
+  // All idempotent under concurrent cold starts: $unset backfill, Mongo
+  // createIndexes (same definitions), $setOnInsert coupon (duplicate-key
+  // race swallowed in couponService).
   await backfillLegacyUsers();
   await ensureIndexes();
   // Real lifetime coupon TITILOVESJAKE, once, any database (local or prod).
   // Sample coupons are NOT here — dev seed only.
   await require('../services/couponService').ensureBuiltInCoupons();
 
-  mongoose.connection.on('error', (err) => {
-    console.error('❌ MongoDB connection error:', err);
-  });
-  mongoose.connection.on('disconnected', () => {
-    console.warn('⚠️  MongoDB disconnected');
-  });
+  if (!listenersAttached) {
+    listenersAttached = true;
+    mongoose.connection.on('error', (err) => {
+      console.error('❌ MongoDB connection error:', err);
+    });
+    mongoose.connection.on('disconnected', () => {
+      console.warn('⚠️  MongoDB disconnected');
+      connectPromise = null; // next request reconnects instead of reusing a dead pool
+    });
+    if (!process.env.VERCEL) {
+      process.on('SIGINT', async () => {
+        await mongoose.connection.close();
+        console.log('MongoDB connection closed through app termination');
+        process.exit(0);
+      });
+    }
+  }
+  return mongoose.connection;
+}
 
-  // Graceful shutdown
-  process.on('SIGINT', async () => {
-    await mongoose.connection.close();
-    console.log('MongoDB connection closed through app termination');
-    process.exit(0);
-  });
-
-  return conn;
-};
-
+/**
+ * One cached connection+init promise per process. Locally start() awaits it
+ * before listening; on Vercel the first request in a warm instance awaits
+ * it and every later request reuses the same pool — never a connect (or
+ * index build) per request. A failed init clears the cache so the next
+ * request can retry after a transient Atlas/network failure.
+ */
+function connectDB() {
+  if (!connectPromise) {
+    connectPromise = connectAndInitialize().catch((err) => {
+      connectPromise = null;
+      throw err;
+    });
+  }
+  return connectPromise;
+}
 module.exports = connectDB;
 module.exports.backfillLegacyUsers = backfillLegacyUsers;
 module.exports.ensureIndexes = ensureIndexes;

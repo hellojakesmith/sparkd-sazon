@@ -3,6 +3,7 @@ const authService = require('../services/authService');
 const emailService = require('../services/emailService');
 const User = require('../models/User');
 const mixpanel = require('../config/mixpanel');
+const { publicWebUrl } = require('../config/env');
 
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -10,7 +11,7 @@ const hashResetToken = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
 
 const buildResetUrl = (token) => {
-  const base = (process.env.PUBLIC_WEB_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const base = publicWebUrl();
   return `${base}/reset-password?token=${encodeURIComponent(token)}`;
 };
 

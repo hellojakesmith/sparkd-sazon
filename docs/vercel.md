@@ -1,0 +1,149 @@
+# Vercel deployment (Services, beta)
+
+One Vercel project, two services, one domain. **Not deployed yet** — this
+configuration is prepared in `vercel.json` and must be confirmed before the
+first deploy. Vercel Services is in beta on all plans
+(https://vercel.com/docs/services).
+
+## Services and public paths
+
+| Service | Root | Framework | Public paths |
+| --- | --- | --- | --- |
+| `app` | `.` | `vite` | Everything not claimed by the backend (`/(.*)`, last) |
+| `backend` | `backend` | `express`, entrypoint `src/server.js` | `/api`, `/api/(.*)`, `/mcp`, `/mcp/(.*)`, `/health` |
+
+Top-level rewrites are the only public ingress and are evaluated in order,
+most specific first. A service receives the **original** path (Vercel does
+not strip `/api`), which is what this Express app already expects:
+`/api/v1/*` (including the Stripe webhook `POST /api/v1/billing/webhook` and
+all GridFS photo routes), stateless coach MCP at `POST /mcp`, and `GET
+/health`. There are no backend static/upload paths outside `/api` — uploads
+are multer memory storage into Mongo GridFS.
+
+The Vite SPA has a service-scoped `/(.*)` → `/index.html` rewrite so deep
+links (`/coach`, `/reset-password`, …) resolve; real static assets are
+served before rewrites.
+
+## No bindings, deliberately
+
+Bindings inject an internal service URL into a calling service's
+**server-side function code** at runtime. Nothing here can use one:
+
+- `app` is a static Vite SPA. API calls happen in the client's **browser**,
+  which cannot reach an internal binding and never sees build-time binding
+  variables. The browser calls same-origin `/api/v1`, routed publicly to
+  `backend`.
+- `backend` never calls `app` (no SSR, no server-to-server calls between
+  the services; its outbound calls are Stripe, AI providers, USDA/Open Food
+  Facts, Resend).
+
+So both services are public on their paths above and there are no
+`bindings`. Diana's Claude and Stripe also need `/mcp` and the webhook
+public anyway; both are authenticated in the app (coach token, Stripe
+signature).
+
+## How the code adapts
+
+- Frontend API base is one place (`src/app/services/apiBase.ts`): default
+  same-origin `/api/v1`; `VITE_API_URL` overrides. Locally the Vite dev
+  proxy forwards `/api`, `/mcp`, `/health` to `localhost:8000`, so
+  `npm run dev` + backend on 8000 works unchanged.
+- Express exports the app (`module.exports = app`); `listen` only runs when
+  `src/server.js` is the main module. On Vercel (`VERCEL` env) the first
+  request in an instance validates env and awaits one cached Mongo
+  connection + init; warm requests reuse the pool (`maxPoolSize: 5` per
+  instance). Backfill, index creation and the built-in coupon are idempotent
+  under concurrent cold starts. One caveat: `Subscription.syncIndexes()`
+  also runs per cold start — a no-op when indexes match, but after a
+  future Subscription index change, concurrent cold starts could race
+  the drop/rebuild; deploy such a change with a quiet window or run the
+  sync once from a local machine first.
+- Models are required explicitly, never by directory scan, so Vercel's Node
+  file tracing bundles them; `src/data/**` is in `includeFiles`. Recipe
+  photos in `backend/assets/` are seed-time only (seeded into GridFS), not
+  read at runtime.
+- `trust proxy` on Vercel, so `req.ip`/`req.protocol` are the client's.
+- `PUBLIC_WEB_URL` wins for password-reset/Stripe return URLs; unset on
+  Vercel falls back to `VERCEL_PROJECT_PRODUCTION_URL`, then `VERCEL_URL`.
+- Backend function: 1024 MB, `maxDuration` 60s (AI food logging and MCP
+  insights are the slow paths; raise in `vercel.json` if the plan allows
+  and real calls need it).
+
+## Environment variables (Vercel dashboard, names only)
+
+Required:
+
+- `MONGODB_URI` — **Atlas** (or another hosted Mongo); localhost cannot
+  work. Vercel functions have no fixed egress IPs on most plans, so the
+  Atlas IP allowlist generally needs `0.0.0.0/0` with a strong database
+  user password (or Vercel/Atlas private networking if the plan has it).
+- `JWT_SECRET`, `JWT_REFRESH_SECRET`
+- `PUBLIC_WEB_URL` — the production origin, e.g. `https://<domain>`
+  (recommended even though a Vercel fallback exists)
+- `CORS_ORIGIN` — same origin; same-origin browser calls do not need CORS,
+  but set it so the allowlist is explicit
+- `COACH_EMAILS`
+- `PAYWALL_ENABLED=true` and `VITE_PAYWALL_ENABLED=true` for real use
+  (leave unset for a first smoke deploy if preferred)
+
+Stripe (test mode first, see README): `STRIPE_SECRET_KEY`,
+`STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`; price IDs can be pasted
+in the coach panel instead of `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_YEARLY`.
+Webhook URL becomes `https://<domain>/api/v1/billing/webhook`.
+
+Optional: `AI_PROVIDER` + one of `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` /
+`GOOGLE_GENERATIVE_AI_API_KEY`, `USDA_FDC_API_KEY` (and `FDC_API_KEY` for
+barcode USDA lookups), `RESEND_API_KEY`, `EMAIL_FROM`, `INTERNAL_API_KEY`,
+`SENTRY_DSN`, `MIXPANEL_TOKEN`, `MCP_ALLOWED_HOSTS`,
+`MCP_RATE_LIMIT_PER_MINUTE`, `MCP_EXCLUDED_CLIENT_EMAILS`,
+`PUBLIC_API_BASE_URL` (normally unset same-origin), `JWT_EXPIRE`,
+`JWT_REFRESH_EXPIRE`, `API_VERSION` (leave `v1`/unset).
+
+Do **not** set `VITE_API_URL` on Vercel (same-origin default), `PORT`, or
+any binding variable (there are none). `VITE_*` values are baked in at build
+time; everything else is read at runtime. Preview deployments share
+whatever env scope you give them — point previews at a separate database
+and Stripe test mode, never production.
+
+## Database setup
+
+Seeds run from a local machine against Atlas, not on Vercel:
+
+```bash
+cd backend
+MONGODB_URI='<atlas uri>' npm run seed:menu
+MONGODB_URI='<atlas uri>' npm run seed:foods
+```
+
+`seed:sazon-dev` refuses a non-local database unless `ALLOW_DEV_SEED=true` —
+that guard is deliberate; demo users and SAMPLE coupons must not reach
+production. Coach promotion via `COACH_EMAILS`, MCP token via
+`npm run mcp:token` against the same database.
+
+## Serverless risks / limits
+
+- **Request body cap:** Vercel functions cap request bodies at 4.5 MB, below
+  this app's multer 20 MB/file and 10 MB JSON limits. Large photo uploads
+  will 413 at Vercel before Express sees them. Phone photos often exceed
+  this; client-side downscaling is the real fix and is not in this change.
+- **Cold starts:** first request per instance pays Mongo connect + index
+  check. Fluid compute keeps instances warm under load, but an idle app's
+  first hit will be slower.
+- **MCP/AI timeout:** 60s `maxDuration`. Stateless MCP fits serverless (no
+  sessions/SSE), but a very large insights call or slow AI provider can
+  time out; the in-memory MCP rate limiter is per instance, so the effective
+  limit multiplies with instances (abuse protection only, token is the
+  boundary).
+- **Atlas connections:** 5 per instance; many concurrent instances still add
+  up against the Atlas tier's connection limit.
+- No cron, websockets, or background jobs exist in this codebase, so nothing
+  needs Daemons. Stripe trial reminders are Stripe's own emails.
+- Services is **beta**; `app` root is the repo root (which contains
+  `backend/`), exactly as Vercel's auto-detection suggested — confirm the
+  first build does not try to build the backend inside the Vite service.
+
+## Local checks
+
+`vercel dev --local` runs both services together without Vercel auth (needs
+the Vercel CLI and a local Mongo + env). Ordinary split dev
+(`backend: npm start`, root: `npm run dev`) keeps working via the Vite proxy.

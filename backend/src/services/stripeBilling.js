@@ -20,6 +20,7 @@
  * call Stripe.
  */
 const Stripe = require('stripe');
+const { publicWebUrl } = require('../config/env');
 const User = require('../models/User');
 const Subscription = require('../models/Subscription');
 const StripeWebhookEvent = require('../models/StripeWebhookEvent');
@@ -51,7 +52,7 @@ function stripe() {
   client = client || new Stripe(process.env.STRIPE_SECRET_KEY);
   return client;
 }
-const webUrl = () => (process.env.PUBLIC_WEB_URL || 'http://localhost:5173').replace(/\/$/, '');
+const webUrl = () => publicWebUrl();
 // Back-compat name; the decision itself lives in services/entitlement.
 const isActive = (sub) => isStripeEntitled(sub);
 

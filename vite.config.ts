@@ -19,4 +19,14 @@ export default defineConfig({
 
   // File types to support raw imports. Never add .css, .tsx, or .ts files to this.
   assetsInclude: ['**/*.svg', '**/*.csv'],
+  server: {
+    // Local split dev only: the app calls same-origin /api/v1 (apiBase.ts),
+    // exactly as on Vercel, and Vite forwards backend paths to :8000.
+    // Set VITE_API_URL to point somewhere else.
+    proxy: {
+      '/api': 'http://localhost:8000',
+      '/mcp': 'http://localhost:8000',
+      '/health': 'http://localhost:8000',
+    },
+  },
 })

@@ -148,7 +148,7 @@ npm start              # connects, backfills, builds indexes, then listens
 
 # 3. Frontend on 5173 (separate terminal, repo root)
 npm install
-npm run dev            # defaults to http://localhost:8000/api/v1
+npm run dev            # same-origin /api/v1; Vite proxy forwards to :8000
 ```
 
 Check it: `curl localhost:8000/health` → `database:"up"` with
@@ -299,8 +299,10 @@ Stripe dashboard setup (test mode first — same steps, test keys/prices):
 Mobile-first responsive web, installable PWA manifest + real-logo icons
 (no offline data claims), iPhone viewport/safe areas, desktop coach panel.
 Web auth (JWT); barcode via browser BarcodeDetector with zxing fallback and
-search/quick-add if camera is denied. Production must set `VITE_API_URL` to
-the public HTTPS API including `/api/v1` (camera requires HTTPS).
+search/quick-add if camera is denied. On Vercel the API is same-origin
+(`/api/v1` rewrites to the backend service — docs/vercel.md); only split
+hosting sets `VITE_API_URL` to the public HTTPS API including `/api/v1`
+(camera requires HTTPS).
 
 ## Coach privacy
 
@@ -328,7 +330,8 @@ Resend/Sentry/Mixpanel keys. New Spark'd Sazon values only, never Nutra Vida's.
 
 ## Needed before real use
 
-- Hosting (backend HTTPS + coach web with SPA fallback), a new MongoDB
+- Hosting: Vercel Services config is prepared (docs/vercel.md, not yet
+  deployed/confirmed), a new MongoDB
   database, fresh secrets, food DB seeded/imported (the Daily Food Dataset
   CSV is not in the repo: `DAILY_FOOD_CSV=... node src/seeds/seedDailyFoodDataset.js`).
 - Stripe dashboard setup above (test, then live), high-resolution
