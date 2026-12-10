@@ -1,221 +1,125 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { CheckCircle2, ExternalLink } from 'lucide-react';
-import { Capacitor } from '@capacitor/core';
-import logo from '../../assets/logo.png';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2 } from 'lucide-react';
+import { toast } from 'sonner';
+import logo from '../../assets/sparkd-sazon-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
-import { toast } from 'sonner';
-import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
-import { iapService } from '../services/iapService';
-import { subscriptionService } from '../services/subscriptionService';
+import { subscriptionService, type BillingConfig } from '../services/subscriptionService';
 
-const staggerContainer = staggerContainerFactory(0.08);
+const FEATURES = [
+  "Diana's recipes, portioned to your targets",
+  'Your day rebalances around every meal',
+  'Grocery Planner for a day, week or month',
+  'Full food logger for off-menu eating',
+];
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 12 },
-  visible: { opacity: 1, y: 0, transition: spring.snappy },
-};
-
-/**
- * Shown to logged-in users whose subscription has expired/cancelled.
- * On iOS: triggers a native IAP purchase via StoreKit, then tells backend to reactivate.
- * On web: redirects to Stripe checkout page on getsparkd.life.
- */
+/** Stripe Checkout paywall. Hosted by Stripe — no card data in this app. */
 export function Resubscribe() {
   const navigate = useNavigate();
-  const { refreshUser, logout } = useAuth();
-  const isNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios';
+  const [params] = useSearchParams();
+  const { logout } = useAuth();
+  const [config, setConfig] = useState<BillingConfig | null>(null);
+  const [selected, setSelected] = useState<'monthly' | 'yearly'>('monthly');
+  const [busy, setBusy] = useState(false);
 
-  const [iapPrice, setIapPrice] = useState<string | null>(null);
-  const [loadingProduct, setLoadingProduct] = useState(true);
-  const [processing, setProcessing] = useState(false);
-
-  // If the user somehow landed here with an already-active subscription
-  // (e.g. they resubscribed on another device), bounce them into the app.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const status = await subscriptionService.getStatus();
-        if (!cancelled && status.isActive) {
-          navigate('/', { replace: true });
-        }
-      } catch (err) {
-        // Stay on /resubscribe if we can't verify — fail-closed.
-        console.error('[Resubscribe] Failed to verify status on mount:', err);
-      }
-    })();
-    return () => { cancelled = true; };
+    subscriptionService.getConfig().then(setConfig).catch(() => setConfig(null));
+    subscriptionService.getStatus()
+      .then((s) => { if (s.isActive) navigate('/', { replace: true }); }).catch(() => {});
   }, [navigate]);
 
-  useEffect(() => {
-    if (!isNative) {
-      setLoadingProduct(false);
-      return;
-    }
-    (async () => {
-      try {
-        const product = await iapService.getSubscriptionProduct();
-        if (product) setIapPrice(product.priceString);
-      } catch (err) {
-        console.error('[Resubscribe] Failed to load IAP product:', err);
-      } finally {
-        setLoadingProduct(false);
-      }
-    })();
-  }, [isNative]);
-
-  const handleResubscribeNative = async () => {
-    setProcessing(true);
-    try {
-      const purchase = await iapService.purchaseSubscription();
-      await subscriptionService.resubscribeWithApple({
-        receipt: purchase.receipt,
-        jwsRepresentation: purchase.jwsRepresentation,
-        productIdentifier: purchase.productIdentifier,
-        transactionId: purchase.transactionId,
-        environment: purchase.environment,
-      });
-      await refreshUser();
-      toast.success('Welcome back! Your subscription is active.');
-      navigate('/');
-    } catch (err: unknown) {
-      console.error('[Resubscribe] Error:', err);
-      const msg = err instanceof Error ? err.message : 'Failed to resubscribe';
-      const code = (err as any)?.code;
-      if (code === 'USER_CANCELLED' || msg.toLowerCase().includes('cancel')) {
-        return;
-      }
-      toast.error(msg);
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  const handleResubscribeWeb = () => {
-    window.open('https://getsparkd.life/register', '_blank');
-  };
-
-  const handleSignOut = async () => {
-    await logout();
-    navigate('/login');
+  const go = async (fn: () => Promise<{ url: string }>) => {
+    setBusy(true);
+    try { window.location.assign((await fn()).url); }
+    catch (err) { toast.error(err instanceof Error ? err.message : 'Billing is unavailable'); setBusy(false); }
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 18 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={spring.snappy}
-      className="min-h-screen bg-white text-gray-900 flex flex-col"
-    >
-      <div className="flex-1 max-w-md mx-auto w-full px-6 py-8 flex flex-col justify-center">
-        <motion.div variants={staggerContainer} initial="hidden" animate="visible">
-          <motion.div variants={fadeUp} className="mb-8 text-center">
-            <motion.img
-              src={logo}
-              alt="Nutra Vida"
-              className="w-20 h-20 rounded-2xl shadow-[0_12px_28px_rgba(26,26,26,0.10)] mx-auto mb-4"
-            />
-            <h1 className="text-3xl font-bold mb-2">Welcome Back</h1>
-            <p className="text-gray-500 text-sm">
-              Your subscription has ended. Resubscribe to pick up where you left off.
-            </p>
-          </motion.div>
-
-          <motion.div
-            variants={fadeUp}
-            className="bg-white rounded-[20px] border border-[#EDE6DF] p-5 mb-6 space-y-3 shadow-[0_10px_24px_rgba(26,26,26,0.05)]"
-          >
-            {[
-              'AI-generated meal plans',
-              'Macro tracking & food logging',
-              'USDA food database (900k+ foods)',
-              'Community & recipe sharing',
-              'AI chatbot',
-            ].map((feature) => (
-              <div key={feature} className="flex items-center gap-3">
-                <CheckCircle2 className="w-4 h-4 text-[#2F5D50] flex-shrink-0" />
-                <span className="text-sm text-gray-700">{feature}</span>
-              </div>
-            ))}
-          </motion.div>
-
-          {isNative ? (
-            <>
-              <motion.div variants={fadeUp} className="text-center mb-4">
-                <div className="flex items-baseline justify-center gap-1 min-h-[48px]">
-                  {loadingProduct ? (
-                    <svg className="animate-spin w-6 h-6 text-[#2F5D50]" viewBox="0 0 24 24" fill="none">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                    </svg>
-                  ) : iapPrice ? (
-                    <>
-                      <span className="text-4xl font-bold text-gray-900">{iapPrice}</span>
-                      <span className="text-gray-500 text-sm">/month</span>
-                    </>
-                  ) : (
-                    <p className="text-sm text-amber-700 font-semibold">
-                      Subscription unavailable. Please try again later.
-                    </p>
-                  )}
-                </div>
-                {iapPrice && <p className="text-xs text-gray-400 mt-1">Cancel anytime · No hidden fees</p>}
-              </motion.div>
-
-              <motion.div variants={fadeUp}>
-                <motion.div whileTap={tap.button} transition={spring.snappy}>
-                  <Button
-                    onClick={handleResubscribeNative}
-                    disabled={processing || loadingProduct || !iapPrice}
-                    className="w-full h-14 bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold text-lg rounded-[20px] flex items-center justify-center gap-2 shadow-[0_12px_24px_rgba(47,93,80,0.24)]"
-                  >
-                    {processing ? 'Processing...' : 'Resubscribe'}
-                  </Button>
-                </motion.div>
-              </motion.div>
-
-              <motion.p variants={fadeUp} className="text-[10px] text-gray-400 text-center leading-relaxed mt-4">
-                Payment is charged to your Apple ID. <strong>Nutra Vida Premium</strong> is a <strong>monthly auto-renewing subscription</strong> priced at <strong>{iapPrice ?? 'the listed amount'}/month</strong>. Subscription auto-renews unless canceled at least 24 hours before the end of the period. Manage in Settings on the App Store.
-              </motion.p>
-
-              <motion.p variants={fadeUp} className="text-[10px] text-gray-400 text-center leading-relaxed mt-2">
-                By resubscribing, you agree to our{' '}
-                <a href="/eula" target="_blank" rel="noopener noreferrer" className="text-[#2F5D50] underline font-medium">
-                  Terms of Use (EULA)
-                </a>
-                {' '}and{' '}
-                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-[#2F5D50] underline font-medium">
-                  Privacy Policy
-                </a>.
-              </motion.p>
-            </>
-          ) : (
-            <motion.div variants={fadeUp}>
-              <motion.div whileTap={tap.button} transition={spring.snappy}>
-                <Button
-                  onClick={handleResubscribeWeb}
-                  className="w-full h-14 bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold text-lg rounded-[20px] flex items-center justify-center gap-2 shadow-[0_12px_24px_rgba(47,93,80,0.24)]"
-                >
-                  <ExternalLink className="w-5 h-5" />
-                  Resubscribe on Web
-                </Button>
-              </motion.div>
-            </motion.div>
-          )}
-
-          <motion.div variants={fadeUp} className="mt-6 text-center">
-            <button
-              onClick={handleSignOut}
-              className="text-sm text-gray-500 hover:text-gray-700 underline"
-            >
-              Sign out
+    <div className="min-h-screen bg-[var(--sazon-cream)] px-6 py-8 flex flex-col justify-center"
+      style={{ paddingTop: 'max(2rem, env(safe-area-inset-top))', paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
+      <div className="max-w-md mx-auto w-full space-y-5">
+        <div className="text-center">
+          <img src={logo} alt="Spark'd Sazon" className="w-36 h-auto mx-auto mb-4" />
+          <h1 className="sazon-display text-[32px] text-[var(--sazon-espresso)]">Spark'd Sazon</h1>
+          <p className="text-sm text-[var(--sazon-muted)] mt-1">Pick what sounds good. We'll take care of the portions.</p>
+          {params.get('canceled') && <p className="text-sm font-semibold text-amber-700 mt-3">Checkout canceled — nothing was charged.</p>}
+          {config?.testMode && <p className="text-xs font-extrabold uppercase tracking-widest text-amber-700 mt-3">Stripe test mode</p>}
+        </div>
+        <div className="bg-white rounded-[24px] border border-[var(--sazon-border)] p-5 space-y-3 shadow-[0_10px_24px_rgba(17,17,16,0.05)]">
+          {FEATURES.map((f) => (
+            <div key={f} className="flex items-center gap-3">
+              <CheckCircle2 className="w-4 h-4 text-[var(--sazon-burgundy)] flex-shrink-0" />
+              <span className="text-sm text-gray-700">{f}</span>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          {(config?.plans ?? [
+            { id: 'monthly' as const, label: 'Monthly', period: '/month', intended: '$5', price: null },
+            { id: 'yearly' as const, label: 'Yearly', period: '/year', intended: '$50', price: null },
+          ]).map((plan) => (
+            <button key={plan.id} type="button" onClick={() => setSelected(plan.id)} aria-pressed={selected === plan.id}
+              className={`rounded-[20px] border bg-white p-4 text-left ${selected === plan.id ? 'border-[var(--sazon-espresso)] shadow-[0_10px_24px_rgba(17,17,16,0.08)]' : 'border-[var(--sazon-border)]'}`}>
+              <p className="text-[11px] font-extrabold uppercase tracking-widest text-[var(--sazon-muted)]">{plan.label}</p>
+              <p className="text-[26px] font-extrabold text-[var(--sazon-espresso)] mt-1">
+                {plan.price ?? plan.intended}
+                <span className="text-[12px] font-semibold text-[var(--sazon-muted)]">{plan.period}</span>
+              </p>
+              <p className="text-[11px] text-[var(--sazon-faint)] mt-1">Auto-renewing</p>
             </button>
-          </motion.div>
-        </motion.div>
+          ))}
+        </div>
+        {!config?.configured && (
+          <p className="text-center text-[12px] font-semibold text-amber-700">
+            Stripe checkout is not configured here — intended pricing shown for development.
+          </p>
+        )}
+        <Button variant="exotic" className="w-full" size="lg" disabled={busy || !config?.configured}
+          onClick={() => void go(() => subscriptionService.checkout(selected))}>
+          {busy ? 'Opening Stripe…' : 'Subscribe with Stripe'}
+        </Button>
+        <p className="text-center">
+          <button className="text-sm font-semibold text-[var(--sazon-burgundy)]" disabled={busy}
+            onClick={() => void go(() => subscriptionService.portal())}>Manage billing</button>
+        </p>
+        <p className="text-[11px] text-gray-400 text-center leading-relaxed">
+          Secure checkout and billing are handled by Stripe. Subscriptions renew automatically
+          until canceled in the Billing Portal. By subscribing you agree to our{' '}
+          <Link to="/terms" className="underline text-[var(--sazon-burgundy)]">Terms</Link> and{' '}
+          <Link to="/privacy" className="underline text-[var(--sazon-burgundy)]">Privacy Policy</Link>.
+        </p>
+        <p className="text-center">
+          <button className="text-sm text-gray-500 underline" onClick={async () => { await logout(); navigate('/login'); }}>Sign out</button>
+        </p>
       </div>
-    </motion.div>
+    </div>
+  );
+}
+
+/** Stripe success return: entitlement comes from the webhook, so poll status. */
+export function BillingSuccess() {
+  const navigate = useNavigate();
+  const [message, setMessage] = useState('Confirming your subscription…');
+  useEffect(() => {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      try {
+        const s = await subscriptionService.getStatus();
+        if (s.isActive) { clearInterval(timer); navigate('/onboarding', { replace: true }); return; }
+      } catch { /* retry */ }
+      if (tries >= 10) { clearInterval(timer); setMessage('Payment received, but confirmation is taking a moment. Refresh in a few seconds.'); }
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [navigate]);
+  return (
+    <div className="min-h-screen bg-[var(--sazon-cream)] flex items-center justify-center px-6 text-center">
+      <div>
+        <img src={logo} alt="Spark'd Sazon" className="w-32 mx-auto mb-5" />
+        <h1 className="sazon-display text-[30px]">You're in.</h1>
+        <p className="text-sm text-[var(--sazon-muted)] mt-2">{message}</p>
+      </div>
+    </div>
   );
 }

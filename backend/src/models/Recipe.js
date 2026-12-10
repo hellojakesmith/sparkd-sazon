@@ -5,13 +5,13 @@ const recipeSchema = new mongoose.Schema(
   {
     tenantId: {
       type: String,
-      required: function () { return !this.isPreset; },
+      required: true,
       index: true,
     },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: function () { return !this.isPreset; },
+      required: true,
     },
     name: {
       type: String,
@@ -25,11 +25,7 @@ const recipeSchema = new mongoose.Schema(
     ingredients: [foodLineItemSchema],
     totalNutrition: nutritionSchema,
     perServingNutrition: nutritionSchema,
-    // Preset / cookbook fields
-    isPreset: { type: Boolean, default: false, index: true },
-    sourceCommunityPostId: { type: mongoose.Schema.Types.ObjectId, ref: 'CommunityPost', default: null },
-    source: { type: String },       // "Protein Girl Summer" | "Strong con Sazón"
-    category: { type: String },     // breakfast | lunch_dinner | cocktails | desserts
+    category: { type: String },
     cookingInstructions: [{ type: String }],
     description: { type: String },
     tags: [{ type: String }],
@@ -43,6 +39,5 @@ const recipeSchema = new mongoose.Schema(
 );
 
 recipeSchema.index({ tenantId: 1, userId: 1 });
-recipeSchema.index({ isPreset: 1, category: 1 });
 
 module.exports = mongoose.model('Recipe', recipeSchema);

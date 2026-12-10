@@ -1,5 +1,5 @@
 import { apiClient } from './api';
-import { Meal, FoodItem } from '../data/mockData';
+import { Meal, FoodItem } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
@@ -11,6 +11,8 @@ interface BackendMeal {
   timestamp: string;
   photoFileIds?: string[];
   photoUrls?: string[];
+  sazonDate?: string;
+  sazonSlotId?: string;
 }
 
 const toMeal = (m: BackendMeal): Meal => ({
@@ -22,6 +24,8 @@ const toMeal = (m: BackendMeal): Meal => ({
   photoUrls: m.photoUrls ?? (m.photoFileIds?.map((_, idx) =>
     `${API_BASE_URL}/meals/${m._id}/photos/${idx}`
   ) ?? []),
+  sazonDate: m.sazonDate,
+  sazonSlotId: m.sazonSlotId,
 });
 
 export const mealService = {
@@ -38,6 +42,9 @@ export const mealService = {
       foodItem: meal.foodItem,
       quantity: meal.quantity,
       timestamp: meal.timestamp,
+      // Off-menu logging: when present, this meal fills that day's Sazon slot.
+      ...(meal.sazonDate ? { sazonDate: meal.sazonDate } : {}),
+      ...(meal.sazonSlotId ? { sazonSlotId: meal.sazonSlotId } : {}),
     });
     return toMeal(response.data!);
   },

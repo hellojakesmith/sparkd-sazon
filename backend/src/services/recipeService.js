@@ -66,19 +66,10 @@ const deleteRecipe = async (recipeId, userId, tenantId) => {
   return recipe;
 };
 
-// Get all preset (cookbook) recipes, optionally filtered by category or source
-const getPresetRecipes = async ({ category, source } = {}) => {
-  const query = { isPreset: true };
-  if (category) query.category = category;
-  if (source) query.source = source;
-  return Recipe.find(query).sort({ source: 1, category: 1, name: 1 });
-};
-
 module.exports = {
   createRecipe,
   getRecipes,
   getRecipeById,
   updateRecipe,
   deleteRecipe,
-  getPresetRecipes,
 };

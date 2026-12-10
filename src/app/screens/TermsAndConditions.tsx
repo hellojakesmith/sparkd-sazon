@@ -5,7 +5,7 @@ import React from 'react';
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 36 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 700, color: '#1a5c35', margin: '0 0 12px', borderBottom: '2px solid #e5e7eb', paddingBottom: 8 }}>
+      <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--sazon-burgundy)', margin: '0 0 12px', borderBottom: '2px solid var(--sazon-border)', paddingBottom: 8 }}>
         {title}
       </h2>
       {children}
@@ -14,12 +14,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function P({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
-  return <p style={{ color: '#374151', fontSize: 15, lineHeight: 1.75, margin: '0 0 14px', ...style }}>{children}</p>;
+  return <p style={{ color: 'var(--sazon-cocoa)', fontSize: 15, lineHeight: 1.75, margin: '0 0 14px', ...style }}>{children}</p>;
 }
 
 function UL({ items }: { items: React.ReactNode[] }) {
   return (
-    <ul style={{ margin: '0 0 14px', paddingLeft: 22, color: '#374151', fontSize: 15, lineHeight: 1.75 }}>
+    <ul style={{ margin: '0 0 14px', paddingLeft: 22, color: 'var(--sazon-cocoa)', fontSize: 15, lineHeight: 1.75 }}>
       {items.map((item, i) => <li key={i} style={{ marginBottom: 6 }}>{item}</li>)}
     </ul>
   );
@@ -29,16 +29,16 @@ function UL({ items }: { items: React.ReactNode[] }) {
 
 export function TermsAndConditions() {
   return (
-    <div style={{ minHeight: '100vh', background: '#f9f7f2', padding: '0 0 80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--sazon-cream)', padding: '0 0 80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
 
       {/* Header */}
-      <div style={{ background: '#1a5c35', padding: '32px 24px 28px' }}>
+      <div style={{ background: 'var(--sazon-burgundy)', padding: '32px 24px 28px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-              <path d="M22 4L10 16h6l-4 12 12-16h-6L22 4z" fill="#c17a34" />
+              <path d="M22 4L10 16h6l-4 12 12-16h-6L22 4z" fill="#96682F" />
             </svg>
-            <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: 0.5 }}>NUTRA VIDA</span>
+            <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: 0.5 }}>SPARK'D SAZON</span>
           </div>
           <h1 style={{ color: '#fff', fontSize: 30, fontWeight: 800, margin: '0 0 6px' }}>Terms &amp; Conditions</h1>
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, margin: 0 }}>
@@ -50,7 +50,7 @@ export function TermsAndConditions() {
       {/* Important notice */}
       <div style={{ background: '#fef3c7', borderBottom: '1px solid #f59e0b', padding: '14px 24px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto', fontSize: 13, color: '#92400e', lineHeight: 1.6 }}>
-          <strong>⚠️ Not Medical or Nutritional Advice.</strong> Nutra Vida is a general wellness and nutrition-tracking tool.
+          <strong>⚠️ Not Medical or Nutritional Advice.</strong> Spark'd Sazon is a general wellness and nutrition-tracking tool.
           Nothing in this app constitutes medical, dietary, or health advice. Always consult a qualified healthcare professional
           before changing your diet, exercise routine, or health regimen.
         </div>
@@ -59,28 +59,28 @@ export function TermsAndConditions() {
       <div style={{ maxWidth: 760, margin: '0 auto', padding: '36px 24px' }}>
 
         {/* Intro */}
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
+        <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
           <P>
-            These Terms &amp; Conditions ("Terms") govern your access to and use of the Nutra Vida mobile application,
-            website at <a href="https://getsparkd.life" style={{ color: '#1a5c35' }}>getsparkd.life</a>, and all
-            associated services (collectively, the <strong>"Service"</strong>), operated by Nutra Vida
+            These Terms &amp; Conditions ("Terms") govern your access to and use of the Spark'd Sazon mobile application,
+            website at <a href="https://this app" style={{ color: 'var(--sazon-burgundy)' }}>this app</a>, and all
+            associated services (collectively, the <strong>"Service"</strong>), operated by Spark'd Sazon
             ("we," "our," or "us").
           </P>
           <P style={{ margin: 0 }}>
             <strong>By creating an account or using the Service, you confirm that you have read, understood, and agree
             to be bound by these Terms.</strong> If you do not agree, you must stop using the Service immediately.
             These Terms should be read alongside our{' '}
-            <a href="/privacy" style={{ color: '#1a5c35' }}>Privacy Policy</a> and{' '}
-            <a href="/cookies" style={{ color: '#1a5c35' }}>Cookie &amp; Storage Policy</a>.
+            <a href="/privacy" style={{ color: 'var(--sazon-burgundy)' }}>Privacy Policy</a> and{' '}
+            <a href="/cookies" style={{ color: 'var(--sazon-burgundy)' }}>Cookie &amp; Storage Policy</a>.
           </P>
         </div>
 
         {/* Contents */}
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
-          <p style={{ fontWeight: 700, color: '#1a5c35', margin: '0 0 10px', fontSize: 15 }}>Contents</p>
-          <ol style={{ margin: 0, paddingLeft: 20, color: '#374151', lineHeight: 2, fontSize: 14 }}>
+        <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', margin: '0 0 10px', fontSize: 15 }}>Contents</p>
+          <ol style={{ margin: 0, paddingLeft: 20, color: 'var(--sazon-cocoa)', lineHeight: 2, fontSize: 14 }}>
             {[
-              'About Nutra Vida',
+              "About Spark'd Sazon",
               'Eligibility',
               'Account Registration',
               'Subscription, Billing & Payments',
@@ -104,24 +104,18 @@ export function TermsAndConditions() {
         </div>
 
         {/* ── 1 ── */}
-        <Section title="1. About Nutra Vida">
+        <Section title="1. About Spark'd Sazon">
           <P>
-            Nutra Vida is an AI-powered nutrition coaching and wellness-tracking application available on iOS,
-            Android, and web. The Service includes:
+            Spark'd Sazon is a mobile web recipe and nutrition app built around your coach's menu. The Service includes:
           </P>
           <UL items={[
             'Food logging via search, barcode scan, and AI-assisted description',
-            'Personalised macro and calorie targets based on your profile',
-            'AI coaching chat for nutrition guidance and meal planning',
-            'Recipe and meal plan suggestions',
-            'Workout programs (30-Min Express, Beginner Shred, and other structured programs)',
-            'Progress tracking and analytics',
+            'Coach recipes portioned to the daily targets you enter',
+                        'A daily ledger that rebalances remaining meals',
+                        'A grocery planner portioned to your targets',
           ]} />
           <P>
-            Nutra Vida is currently available to users in the <strong>United States only</strong>.
-          </P>
-          <P>
-            Nutra Vida does <strong>not</strong> offer individually tailored medical, dietary, or clinical nutrition
+            Spark'd Sazon does <strong>not</strong> offer individually tailored medical, dietary, or clinical nutrition
             advice. All content is general and informational in nature.
           </P>
         </Section>
@@ -150,7 +144,7 @@ export function TermsAndConditions() {
           <UL items={[
             'Provide accurate, current, and complete information.',
             'Keep your login credentials confidential and not share them with anyone.',
-            'Notify us immediately at support@getsparkd.life if you suspect unauthorised access to your account.',
+            'Notify us immediately at support@example.com if you suspect unauthorised access to your account.',
             'Take responsibility for all activity that occurs under your account.',
           ]} />
           <P>
@@ -161,38 +155,15 @@ export function TermsAndConditions() {
         {/* ── 4 ── */}
         <Section title="4. Subscription, Billing & Payments">
 
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>4.1 Subscription Plans</p>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>4.1 Subscription Plans</p>
           <P>
-            Access to the full Nutra Vida Service requires an active monthly subscription at{' '}
-            <strong>$25 USD/month</strong>. Pricing is confirmed at checkout and is subject to change
-            with advance notice to subscribers.
+            Spark'd Sazon is offered as an auto-renewing Stripe subscription at
+            <strong> $5 USD/month or $50 USD/year</strong>. The price shown at Stripe Checkout applies.
           </P>
-
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>4.2 Billing</p>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>4.2 Billing</p>
           <P>
-            Payments are processed securely by <strong>Stripe</strong>. By providing your payment details
-            you authorise us to charge your payment method on a recurring monthly basis until you cancel.
-            You are responsible for ensuring your payment details remain valid and up to date.
-          </P>
-
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>4.3 Workout Programs</p>
-          <P>
-            Individual workout programs (such as the 30-Min Express or Beginner Shred) may be purchased
-            as separate one-time purchases or included within your subscription. Specific pricing and
-            access terms are displayed at the point of purchase.
-          </P>
-
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>4.4 Coupon Codes</p>
-          <P>
-            Promotional coupon codes may grant free or discounted access. Codes are non-transferable,
-            cannot be combined with other offers, and are limited to one use per user unless otherwise
-            stated. We reserve the right to invalidate fraudulently obtained codes.
-          </P>
-
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>4.5 Taxes</p>
-          <P>
-            All prices are in USD. You are responsible for any applicable taxes, including sales tax,
-            where required by law.
+            Payment is processed by Stripe; we never receive your card number. Subscriptions renew
+            automatically until canceled in the Stripe Billing Portal (Settings → Manage Subscription).
           </P>
         </Section>
 
@@ -208,7 +179,7 @@ export function TermsAndConditions() {
             accidental purchases, or change of mind, except where required by applicable law (including
             consumer protection laws). If you believe you are entitled to a refund under applicable law,
             please contact us at{' '}
-            <a href="mailto:support@getsparkd.life" style={{ color: '#1a5c35' }}>support@getsparkd.life</a>.
+            <a href="mailto:support@example.com" style={{ color: 'var(--sazon-burgundy)' }}>support@example.com</a>.
           </P>
           <P>
             If you are diagnosed with a medical condition that prevents you from using the Service, please
@@ -237,9 +208,9 @@ export function TermsAndConditions() {
         {/* ── 7 ── */}
         <Section title="7. Health & Medical Disclaimer">
           <P>
-            <strong>Nutra Vida is not a medical service and does not provide medical, clinical, or
+            <strong>Spark'd Sazon is not a medical service and does not provide medical, clinical, or
             individually tailored health advice.</strong> All nutrition information, macro targets,
-            meal suggestions, AI coaching responses, and workout programs are general and
+            recipes, portions, and food estimates are general and
             informational only.
           </P>
           <P>
@@ -260,7 +231,7 @@ export function TermsAndConditions() {
             health decisions.
           </P>
           <P>
-            <strong>Nutra Vida does not guarantee any specific result</strong> — including weight
+            <strong>Spark'd Sazon does not guarantee any specific result</strong> — including weight
             loss, muscle gain, or any other health outcome — from use of the Service.
           </P>
           <P>
@@ -272,9 +243,9 @@ export function TermsAndConditions() {
         {/* ── 8 ── */}
         <Section title="8. Intellectual Property">
           <P>
-            All content within the Service — including but not limited to the Nutra Vida name and logo,
-            app design, workout programs, AI coaching content, recipes, written guides, and source code —
-            is owned by or licensed to Nutra Vida and is protected by United States and international
+            All content within the Service — including but not limited to the Spark'd Sazon name and logo,
+            app design, recipes, written content, and source code —
+            is owned by or licensed to Spark'd Sazon and is protected by United States and international
             intellectual property laws.
           </P>
           <P>
@@ -283,7 +254,7 @@ export function TermsAndConditions() {
           </P>
           <UL items={[
             'Copy, reproduce, or distribute any content from the Service without our prior written consent.',
-            'Use the Nutra Vida name, logo, or trademarks without authorisation.',
+            "Use the Spark'd Sazon name, logo, or trademarks without authorisation.",
             'Create derivative works based on any content from the Service.',
           ]} />
         </Section>
@@ -292,9 +263,9 @@ export function TermsAndConditions() {
         <Section title="9. Privacy">
           <P>
             Your use of the Service is also governed by our{' '}
-            <a href="/privacy" style={{ color: '#1a5c35' }}>Privacy Policy</a>, which describes how we
+            <a href="/privacy" style={{ color: 'var(--sazon-burgundy)' }}>Privacy Policy</a>, which describes how we
             collect, use, and protect your personal information, and our{' '}
-            <a href="/cookies" style={{ color: '#1a5c35' }}>Cookie &amp; Storage Policy</a>.
+            <a href="/cookies" style={{ color: 'var(--sazon-burgundy)' }}>Cookie &amp; Storage Policy</a>.
             By using the Service you consent to our data practices as described in those documents.
           </P>
         </Section>
@@ -305,10 +276,9 @@ export function TermsAndConditions() {
             The Service integrates with third-party services including:
           </P>
           <UL items={[
-            <><strong>Stripe</strong> — payment processing. Subject to Stripe's <a href="https://stripe.com/ssa" target="_blank" rel="noopener noreferrer" style={{ color: '#1a5c35' }}>terms of service</a>.</>,
+            <><strong>Stripe</strong> — subscription checkout and billing.</>,
             <><strong>Open Food Facts</strong> — open-source food nutrition database (CC BY-SA licence).</>,
             <><strong>USDA FoodData Central</strong> — US government nutrition data.</>,
-            <><strong>Vercel</strong> — web hosting and API infrastructure.</>,
           ]} />
           <P>
             We are not responsible for the practices, content, or availability of any third-party service.
@@ -333,7 +303,7 @@ export function TermsAndConditions() {
         {/* ── 12 ── */}
         <Section title="12. Limitation of Liability">
           <P>
-            TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, NUTRA VIDA AND ITS OFFICERS, DIRECTORS,
+            TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, SPARK'D SAZON AND ITS OFFICERS, DIRECTORS,
             EMPLOYEES, AND AGENTS SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL,
             OR PUNITIVE DAMAGES — INCLUDING LOSS OF PROFITS, DATA, GOODWILL, OR HEALTH OUTCOMES — ARISING
             FROM OR IN CONNECTION WITH YOUR USE OF THE SERVICE, EVEN IF WE HAVE BEEN ADVISED OF THE
@@ -353,7 +323,7 @@ export function TermsAndConditions() {
         {/* ── 13 ── */}
         <Section title="13. Indemnification">
           <P>
-            You agree to defend, indemnify, and hold harmless Nutra Vida and its officers, directors,
+            You agree to defend, indemnify, and hold harmless Spark'd Sazon and its officers, directors,
             employees, and agents from and against any claims, damages, losses, liabilities, costs, and
             expenses (including reasonable legal fees) arising out of or relating to:
           </P>
@@ -392,7 +362,7 @@ export function TermsAndConditions() {
           </P>
           <P>
             You may delete your account at any time by contacting us at{' '}
-            <a href="mailto:support@getsparkd.life" style={{ color: '#1a5c35' }}>support@getsparkd.life</a>.
+            <a href="mailto:support@example.com" style={{ color: 'var(--sazon-burgundy)' }}>support@example.com</a>.
             Deleting your account does not entitle you to a refund of any subscription fees paid.
           </P>
         </Section>
@@ -405,7 +375,7 @@ export function TermsAndConditions() {
           </P>
           <P>
             <strong>Informal Resolution:</strong> Before filing a formal dispute, you agree to contact us
-            at <a href="mailto:support@getsparkd.life" style={{ color: '#1a5c35' }}>support@getsparkd.life</a> and
+            at <a href="mailto:support@example.com" style={{ color: 'var(--sazon-burgundy)' }}>support@example.com</a> and
             attempt to resolve the matter informally for at least 30 days.
           </P>
           <P>
@@ -425,17 +395,17 @@ export function TermsAndConditions() {
           <P>
             For questions about these Terms, billing, or your account, please contact us:
           </P>
-          <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px' }}>
-            <p style={{ margin: '0 0 6px', fontWeight: 700, color: '#1a5c35', fontSize: 15 }}>Nutra Vida</p>
-            <p style={{ margin: '0 0 4px', color: '#374151', fontSize: 14 }}>
+          <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px' }}>
+            <p style={{ margin: '0 0 6px', fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15 }}>Spark'd Sazon</p>
+            <p style={{ margin: '0 0 4px', color: 'var(--sazon-cocoa)', fontSize: 14 }}>
               📧 General &amp; billing:{' '}
-              <a href="mailto:support@getsparkd.life" style={{ color: '#1a5c35' }}>support@getsparkd.life</a>
+              <a href="mailto:support@example.com" style={{ color: 'var(--sazon-burgundy)' }}>support@example.com</a>
             </p>
-            <p style={{ margin: '0 0 4px', color: '#374151', fontSize: 14 }}>
+            <p style={{ margin: '0 0 4px', color: 'var(--sazon-cocoa)', fontSize: 14 }}>
               🔒 Privacy:{' '}
-              <a href="mailto:privacy@getsparkd.life" style={{ color: '#1a5c35' }}>privacy@getsparkd.life</a>
+              <a href="mailto:privacy@example.com" style={{ color: 'var(--sazon-burgundy)' }}>privacy@example.com</a>
             </p>
-            <p style={{ margin: 0, color: '#6b7280', fontSize: 13 }}>
+            <p style={{ margin: 0, color: 'var(--sazon-muted)', fontSize: 13 }}>
               We aim to respond to all enquiries within 5 business days.
             </p>
           </div>

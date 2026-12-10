@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Eye, Loader2, Pencil, Trash2 } from 'lucide-react';
-import { Meal } from '../../data/mockData';
+import { Meal } from '../../types';
 import { motion } from 'motion/react';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 
@@ -52,17 +52,17 @@ export function LoggedMealRow({
         type="checkbox"
         checked={isSelected}
         onChange={(e) => onToggleSelected(e.target.checked)}
-        className="w-4 h-4 mt-1 rounded-[4px] border-[#EDE6DF] text-[#2F5D50] focus:ring-[#2F5D50]/30 flex-shrink-0 accent-[#2F5D50]"
+        className="w-4 h-4 mt-1 rounded-[4px] border-[var(--sazon-border)] text-[var(--sazon-burgundy)] focus:ring-[var(--sazon-burgundy)]/30 flex-shrink-0 accent-[var(--sazon-burgundy)]"
       />
 
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-bold text-[#1A1A1A] leading-tight line-clamp-1">
+            <p className="text-[15px] font-bold text-[var(--sazon-espresso)] leading-tight line-clamp-1">
               {meal.foodItem.name}
             </p>
             {meal.foodItem.brand && (
-              <p className="text-[11px] text-[#6B7280] mt-0.5 font-medium truncate">
+              <p className="text-[11px] text-[var(--sazon-muted)] mt-0.5 font-medium truncate">
                 {meal.foodItem.brand}
               </p>
             )}
@@ -73,29 +73,29 @@ export function LoggedMealRow({
             transition={{ duration: 0.28 }}
             className="flex-shrink-0 text-right"
           >
-            <p className="text-[17px] font-black text-[#1A1A1A] leading-none">{mealCalories}</p>
-            <p className="text-[9px] uppercase tracking-widest text-[#6B7280] mt-0.5 font-bold">cal</p>
+            <p className="text-[17px] font-black text-[var(--sazon-espresso)] leading-none">{mealCalories}</p>
+            <p className="text-[9px] uppercase tracking-widest text-[var(--sazon-muted)] mt-0.5 font-bold">cal</p>
           </motion.div>
         </div>
 
         <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-          <span className="text-[11px] font-semibold text-[#6B7280] bg-[#F0EDE9] rounded-full px-2.5 py-0.5">
+          <span className="text-[11px] font-semibold text-[var(--sazon-muted)] bg-[#F0EDE9] rounded-full px-2.5 py-0.5">
             {quantityLabel}
           </span>
 
-          <span className="flex items-center gap-1 bg-[#EDF4F2] rounded-full px-2.5 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
-            <span className="text-[11px] font-black text-[#2F5D50]">{mealProtein}g</span>
-            <span className="text-[9px] font-bold text-[#2F5D50]/60">P</span>
+          <span className="flex items-center gap-1 bg-[var(--sazon-taupe-soft)] rounded-full px-2.5 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
+            <span className="text-[11px] font-black text-[var(--sazon-burgundy)]">{mealProtein}g</span>
+            <span className="text-[9px] font-bold text-[var(--sazon-burgundy)]/60">P</span>
           </span>
 
-          <span className="flex items-center gap-1 bg-[#FDF1EC] rounded-full px-2.5 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
-            <span className="text-[11px] font-black text-[#B06A4E]">{mealCarbs}g</span>
-            <span className="text-[9px] font-bold text-[#B06A4E]/60">C</span>
+          <span className="flex items-center gap-1 bg-[var(--sazon-blush)] rounded-full px-2.5 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
+            <span className="text-[11px] font-black text-[var(--sazon-gold)]">{mealCarbs}g</span>
+            <span className="text-[9px] font-bold text-[var(--sazon-gold)]/60">C</span>
           </span>
 
-          <span className="flex items-center gap-1 bg-[#EEF4E8] rounded-full px-2.5 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
-            <span className="text-[11px] font-black text-[#8A9A5B]">{mealFat}g</span>
-            <span className="text-[9px] font-bold text-[#8A9A5B]/60">F</span>
+          <span className="flex items-center gap-1 bg-[var(--sazon-taupe-soft)] rounded-full px-2.5 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]">
+            <span className="text-[11px] font-black text-[var(--sazon-tan)]">{mealFat}g</span>
+            <span className="text-[9px] font-bold text-[var(--sazon-tan)]/60">F</span>
           </span>
         </div>
 
@@ -106,7 +106,7 @@ export function LoggedMealRow({
             transition={SPRING}
             onClick={onView}
             disabled={isRemoving || isUpdating}
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#F5F5F5] text-[#6B7280] text-[11px] font-semibold disabled:opacity-40 shadow-[0_2px_6px_rgba(26,26,26,0.04)]"
+            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[var(--sazon-surface)] text-[var(--sazon-muted)] text-[11px] font-semibold disabled:opacity-40 shadow-[0_2px_6px_rgba(26,26,26,0.04)]"
             title="View"
           >
             <Eye className="w-3 h-3" />
@@ -119,7 +119,7 @@ export function LoggedMealRow({
             transition={SPRING}
             onClick={onEdit}
             disabled={isRemoving || isUpdating}
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#F5F5F5] text-[#6B7280] text-[11px] font-semibold disabled:opacity-40 shadow-[0_2px_6px_rgba(26,26,26,0.04)]"
+            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[var(--sazon-surface)] text-[var(--sazon-muted)] text-[11px] font-semibold disabled:opacity-40 shadow-[0_2px_6px_rgba(26,26,26,0.04)]"
             title="Edit"
           >
             {isUpdating ? (
@@ -136,7 +136,7 @@ export function LoggedMealRow({
             transition={SPRING}
             onClick={() => setConfirmRemove(true)}
             disabled={isRemoving || isUpdating}
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#FDF1EC] text-[#B06A4E] text-[11px] font-semibold disabled:opacity-40 shadow-[0_2px_6px_rgba(176,106,78,0.08)]"
+            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[var(--sazon-blush)] text-[var(--sazon-gold)] text-[11px] font-semibold disabled:opacity-40 shadow-[0_2px_6px_rgb(var(--sazon-gold-rgb)/0.08)]"
             title="Remove"
           >
             {isRemoving ? (

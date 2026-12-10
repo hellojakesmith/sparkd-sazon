@@ -35,10 +35,8 @@ async function uploadToGridFS({ buffer, filename, contentType, metadata }) {
 // ─── Public routes ─────────────────────────────────────────────────────────────
 
 router.post('/register', validate(registerValidation), authController.register);
-router.post('/register-iap', authController.registerWithIAP);
 router.post('/login', validate(loginValidation), authController.login);
 router.post('/refresh', authController.refresh);
-router.post('/validate-coupon', authController.validateCoupon);
 router.post('/forgot-password', authController.forgotPassword);
 router.post('/reset-password', authController.resetPassword);
 
@@ -151,33 +149,6 @@ router.get('/avatar/:userId', async (req, res) => {
       res.status(err?.code === 'ENOENT' ? 404 : 500).json({ success: false, message: 'Profile photo unavailable.' });
     });
     stream.pipe(res);
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-});
-
-// PUT /api/v1/auth/social-links — update Instagram / TikTok / Facebook handles
-function normaliseHandle(value) {
-  if (value === null || value === undefined) return null;
-  const trimmed = String(value).trim();
-  if (!trimmed) return null;
-  if (trimmed.length > 200) return trimmed.slice(0, 200);
-  return trimmed;
-}
-
-router.put('/social-links', protect, async (req, res) => {
-  try {
-    const { instagram, tiktok, facebook } = req.body || {};
-    const user = await User.findById(req.user._id);
-    if (!user) return res.status(404).json({ success: false, message: 'User not found.' });
-
-    if (!user.socialLinks) user.socialLinks = { instagram: null, tiktok: null, facebook: null };
-    if (instagram !== undefined) user.socialLinks.instagram = normaliseHandle(instagram);
-    if (tiktok    !== undefined) user.socialLinks.tiktok    = normaliseHandle(tiktok);
-    if (facebook  !== undefined) user.socialLinks.facebook  = normaliseHandle(facebook);
-
-    await user.save();
-    res.json({ success: true, data: { socialLinks: user.socialLinks } });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

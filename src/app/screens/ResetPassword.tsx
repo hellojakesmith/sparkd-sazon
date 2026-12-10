@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Eye, EyeOff, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
-import logo from '../../assets/logo.png';
+import logo from '../../assets/sparkd-sazon-logo.png';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -61,15 +61,15 @@ export function ResetPassword() {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={spring.snappy}
-      className="min-h-screen bg-white text-gray-900 flex flex-col"
+      className="min-h-screen bg-[var(--sazon-cream)] text-gray-900 flex flex-col"
     >
       <div className="flex-1 max-w-sm md:max-w-[640px] mx-auto w-full px-6 py-8 flex flex-col justify-center">
         <motion.div variants={staggerContainer} initial="hidden" animate="visible">
           <motion.div variants={fadeUp} className="mb-10 text-center">
             <motion.img
               src={logo}
-              alt="Nutra Vida"
-              className="w-20 h-20 rounded-2xl shadow-[0_12px_28px_rgba(26,26,26,0.10)] mx-auto mb-4"
+              alt="Spark'd Sazon"
+              className="w-40 h-auto mx-auto mb-5"
             />
             <h1 className="text-3xl font-bold mb-2">
               {done ? 'Password updated' : 'Choose a new password'}
@@ -99,7 +99,7 @@ export function ResetPassword() {
               <motion.div whileTap={tap.button} transition={spring.snappy}>
                 <Button
                   onClick={() => navigate('/login')}
-                  className="w-full h-14 bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold text-lg rounded-[20px] shadow-[0_12px_24px_rgba(47,93,80,0.24)]"
+                  className="w-full h-14 bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-bold text-lg rounded-[20px] shadow-[0_12px_24px_rgb(var(--sazon-burgundy-rgb)/0.24)]"
                 >
                   Go to Sign In
                 </Button>
@@ -134,7 +134,7 @@ export function ResetPassword() {
                       setPassword(e.target.value);
                       if (error) setError(null);
                     }}
-                    className="bg-white border-[#EDE6DF] text-gray-900 text-lg h-14 rounded-[16px] pr-12 focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                    className="bg-white border-[var(--sazon-border)] text-gray-900 text-lg h-14 rounded-[16px] pr-12 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                     placeholder="••••••••"
                     autoComplete="new-password"
                     required
@@ -162,7 +162,7 @@ export function ResetPassword() {
                     setConfirm(e.target.value);
                     if (error) setError(null);
                   }}
-                  className="bg-white border-[#EDE6DF] text-gray-900 text-lg h-14 rounded-[16px] focus:border-[#2F5D50] focus:ring-2 focus:ring-[#2F5D50]/20 transition-all"
+                  className="bg-white border-[var(--sazon-border)] text-gray-900 text-lg h-14 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
                   placeholder="••••••••"
                   autoComplete="new-password"
                   required
@@ -173,7 +173,7 @@ export function ResetPassword() {
                 <Button
                   type="submit"
                   disabled={submitting}
-                  className="w-full h-14 bg-[#2F5D50] hover:bg-[#1F3D35] text-white font-bold text-lg rounded-[20px] disabled:opacity-50 shadow-[0_12px_24px_rgba(47,93,80,0.24)]"
+                  className="w-full h-14 bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-bold text-lg rounded-[20px] disabled:opacity-50 shadow-[0_12px_24px_rgb(var(--sazon-burgundy-rgb)/0.24)]"
                 >
                   {submitting ? 'Updating…' : 'Update password'}
                 </Button>
@@ -182,7 +182,7 @@ export function ResetPassword() {
               <div className="text-center">
                 <Link
                   to="/login"
-                  className="inline-flex items-center gap-1 text-sm text-[#2F5D50] font-semibold hover:underline"
+                  className="inline-flex items-center gap-1 text-sm text-[var(--sazon-burgundy)] font-semibold hover:underline"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   Back to sign in

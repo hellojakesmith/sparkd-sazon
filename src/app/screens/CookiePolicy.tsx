@@ -5,7 +5,7 @@ import React from 'react';
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 36 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 700, color: '#1a5c35', margin: '0 0 12px', borderBottom: '2px solid #e5e7eb', paddingBottom: 8 }}>
+      <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--sazon-burgundy)', margin: '0 0 12px', borderBottom: '2px solid var(--sazon-border)', paddingBottom: 8 }}>
         {title}
       </h2>
       {children}
@@ -14,12 +14,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function P({ children }: { children: React.ReactNode }) {
-  return <p style={{ color: '#374151', fontSize: 15, lineHeight: 1.75, margin: '0 0 14px' }}>{children}</p>;
+  return <p style={{ color: 'var(--sazon-cocoa)', fontSize: 15, lineHeight: 1.75, margin: '0 0 14px' }}>{children}</p>;
 }
 
 function UL({ items }: { items: React.ReactNode[] }) {
   return (
-    <ul style={{ margin: '0 0 14px', paddingLeft: 22, color: '#374151', fontSize: 15, lineHeight: 1.75 }}>
+    <ul style={{ margin: '0 0 14px', paddingLeft: 22, color: 'var(--sazon-cocoa)', fontSize: 15, lineHeight: 1.75 }}>
       {items.map((item, i) => <li key={i} style={{ marginBottom: 6 }}>{item}</li>)}
     </ul>
   );
@@ -29,16 +29,16 @@ function UL({ items }: { items: React.ReactNode[] }) {
 
 export function CookiePolicy() {
   return (
-    <div style={{ minHeight: '100vh', background: '#f9f7f2', padding: '0 0 80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--sazon-cream)', padding: '0 0 80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
 
       {/* Header */}
-      <div style={{ background: '#1a5c35', padding: '32px 24px 28px' }}>
+      <div style={{ background: 'var(--sazon-burgundy)', padding: '32px 24px 28px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-              <path d="M22 4L10 16h6l-4 12 12-16h-6L22 4z" fill="#c17a34" />
+              <path d="M22 4L10 16h6l-4 12 12-16h-6L22 4z" fill="#96682F" />
             </svg>
-            <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: 0.5 }}>NUTRA VIDA</span>
+            <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: 0.5 }}>SPARK'D SAZON</span>
           </div>
           <h1 style={{ color: '#fff', fontSize: 30, fontWeight: 800, margin: '0 0 6px' }}>Cookie &amp; Storage Policy</h1>
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, margin: 0 }}>
@@ -50,12 +50,12 @@ export function CookiePolicy() {
       <div style={{ maxWidth: 760, margin: '0 auto', padding: '36px 24px' }}>
 
         {/* Intro */}
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
+        <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
           <P>
-            This Cookie &amp; Storage Policy explains how Nutra Vida ("we," "our," or "us") uses cookies,
+            This Cookie &amp; Storage Policy explains how Spark'd Sazon ("we," "our," or "us") uses cookies,
             local storage, and similar technologies when you use our mobile application and website
             (collectively, the <strong>"Service"</strong>). It should be read together with our{' '}
-            <a href="/privacy" style={{ color: '#1a5c35', fontWeight: 600 }}>Privacy Policy</a>.
+            <a href="/privacy" style={{ color: 'var(--sazon-burgundy)', fontWeight: 600 }}>Privacy Policy</a>.
           </P>
           <P style={{ margin: 0 }}>
             By continuing to use the Service, you consent to our use of these technologies as described
@@ -64,12 +64,12 @@ export function CookiePolicy() {
         </div>
 
         {/* Contents */}
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
-          <p style={{ fontWeight: 700, color: '#1a5c35', margin: '0 0 10px', fontSize: 15 }}>Contents</p>
-          <ol style={{ margin: 0, paddingLeft: 20, color: '#374151', lineHeight: 2, fontSize: 14 }}>
+        <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', margin: '0 0 10px', fontSize: 15 }}>Contents</p>
+          <ol style={{ margin: 0, paddingLeft: 20, color: 'var(--sazon-cocoa)', lineHeight: 2, fontSize: 14 }}>
             {[
               'What are cookies and local storage?',
-              'How Nutra Vida uses storage technologies',
+              "How Spark'd Sazon uses storage technologies",
               'Types of storage we use and why',
               'Third-party services',
               'Your authentication session',
@@ -97,17 +97,16 @@ export function CookiePolicy() {
             our servers; it stays on your device until the app reads it explicitly.
           </P>
           <P>
-            Nutra Vida is primarily a <strong>mobile application</strong> (iOS and Android via
-            Capacitor). As such, we rely more heavily on device-based local storage than on
+            Spark'd Sazon is a <strong>mobile web app</strong>. We rely more heavily on browser local storage than on
             traditional browser cookies. The principles and your rights are the same regardless of
             the technology used.
           </P>
         </Section>
 
         {/* ── 2 ── */}
-        <Section title="2. How Nutra Vida Uses Storage Technologies">
+        <Section title="2. How Spark'd Sazon Uses Storage Technologies">
           <P>
-            When you use the Nutra Vida app or visit our website, we may store small pieces of
+            When you use the Spark'd Sazon app or visit our website, we may store small pieces of
             information on your device to:
           </P>
           <UL items={[
@@ -126,17 +125,17 @@ export function CookiePolicy() {
         {/* ── 3 ── */}
         <Section title="3. Types of Storage We Use and Why">
 
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>
             3.1 Strictly Necessary Storage
           </p>
           <P>
             These items are essential for the Service to function and cannot be disabled. Without
             them, core features such as logging in and saving your nutrition data would not work.
           </P>
-          <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
+          <div style={{ background: 'var(--sazon-cream)', border: '1px solid var(--sazon-border)', borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
               <thead>
-                <tr style={{ background: '#1a5c35', color: '#fff' }}>
+                <tr style={{ background: 'var(--sazon-burgundy)', color: '#fff' }}>
                   <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600 }}>Name / Key</th>
                   <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600 }}>Purpose</th>
                   <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600 }}>Duration</th>
@@ -148,27 +147,27 @@ export function CookiePolicy() {
                   ['user_id', 'Identifies your account locally to route API requests correctly.', 'Until you sign out'],
                   ['onboarding_complete', 'Remembers whether you have completed the initial setup flow.', 'Persistent'],
                 ].map(([name, purpose, duration], i) => (
-                  <tr key={i} style={{ borderTop: '1px solid #e5e7eb', background: i % 2 === 0 ? '#fff' : '#f9fafb' }}>
-                    <td style={{ padding: '10px 16px', fontFamily: 'monospace', color: '#1a5c35', fontWeight: 600 }}>{name}</td>
-                    <td style={{ padding: '10px 16px', color: '#374151' }}>{purpose}</td>
-                    <td style={{ padding: '10px 16px', color: '#6b7280' }}>{duration}</td>
+                  <tr key={i} style={{ borderTop: '1px solid var(--sazon-border)', background: i % 2 === 0 ? '#fff' : 'var(--sazon-cream)' }}>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace', color: 'var(--sazon-burgundy)', fontWeight: 600 }}>{name}</td>
+                    <td style={{ padding: '10px 16px', color: 'var(--sazon-cocoa)' }}>{purpose}</td>
+                    <td style={{ padding: '10px 16px', color: 'var(--sazon-muted)' }}>{duration}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>
             3.2 Functional Storage (Preference &amp; UX)
           </p>
           <P>
             These items remember your choices and personalise your experience. Disabling them may
             reduce convenience but will not prevent you from using the app.
           </P>
-          <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
+          <div style={{ background: 'var(--sazon-cream)', border: '1px solid var(--sazon-border)', borderRadius: 10, overflow: 'hidden', marginBottom: 20 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
               <thead>
-                <tr style={{ background: '#1a5c35', color: '#fff' }}>
+                <tr style={{ background: 'var(--sazon-burgundy)', color: '#fff' }}>
                   <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600 }}>Name / Key</th>
                   <th style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600 }}>Purpose</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600, textAlign: 'left' }}>Duration</th>
@@ -181,39 +180,25 @@ export function CookiePolicy() {
                   ['sparkd_macro_targets', 'Caches your daily calorie and macro targets so the home screen loads instantly.', 'Refreshed on login / settings change'],
                   ['i18n_language', 'Remembers your chosen display language.', 'Persistent'],
                 ].map(([name, purpose, duration], i) => (
-                  <tr key={i} style={{ borderTop: '1px solid #e5e7eb', background: i % 2 === 0 ? '#fff' : '#f9fafb' }}>
-                    <td style={{ padding: '10px 16px', fontFamily: 'monospace', color: '#1a5c35', fontWeight: 600 }}>{name}</td>
-                    <td style={{ padding: '10px 16px', color: '#374151' }}>{purpose}</td>
-                    <td style={{ padding: '10px 16px', color: '#6b7280' }}>{duration}</td>
+                  <tr key={i} style={{ borderTop: '1px solid var(--sazon-border)', background: i % 2 === 0 ? '#fff' : 'var(--sazon-cream)' }}>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace', color: 'var(--sazon-burgundy)', fontWeight: 600 }}>{name}</td>
+                    <td style={{ padding: '10px 16px', color: 'var(--sazon-cocoa)' }}>{purpose}</td>
+                    <td style={{ padding: '10px 16px', color: 'var(--sazon-muted)' }}>{duration}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <p style={{ fontWeight: 700, color: '#1a5c35', fontSize: 15, margin: '0 0 8px' }}>
-            3.3 Payment Processing (Stripe)
-          </p>
-          <P>
-            When you make a purchase through Nutra Vida, our payment processor Stripe may set
-            cookies on your device for fraud prevention and to support secure checkout. These cookies
-            are governed by{' '}
-            <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer" style={{ color: '#1a5c35' }}>
-              Stripe's Privacy Policy
-            </a>
-            . We do not have access to the data stored in these cookies.
-          </P>
         </Section>
 
         {/* ── 4 ── */}
         <Section title="4. Third-Party Services">
           <P>
-            Nutra Vida uses a limited number of third-party services that may interact with storage
+            Spark'd Sazon uses a limited number of third-party services that may interact with storage
             on your device:
           </P>
           <UL items={[
-            <><strong>Stripe</strong> — payment processing. May set cookies for fraud prevention during checkout. See <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer" style={{ color: '#1a5c35' }}>Stripe's Privacy Policy</a>.</>,
-            <><strong>Vercel</strong> — our web hosting provider. May set technical cookies for routing and edge network optimisation. See <a href="https://vercel.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" style={{ color: '#1a5c35' }}>Vercel's Privacy Policy</a>.</>,
             <><strong>Open Food Facts &amp; USDA FoodData Central</strong> — food databases used for nutrition data lookups. These are read-only API calls; no cookies are set on your device by these services through our app.</>,
           ]} />
           <P>
@@ -225,14 +210,14 @@ export function CookiePolicy() {
         {/* ── 5 ── */}
         <Section title="5. Your Authentication Session">
           <P>
-            When you sign in to Nutra Vida, we issue a JSON Web Token (JWT) that is stored
+            When you sign in to Spark'd Sazon, we issue a JSON Web Token (JWT) that is stored
             securely on your device. This token:
           </P>
           <UL items={[
             'Expires automatically after a set period, requiring you to sign in again.',
             'Is invalidated immediately when you tap "Sign Out."',
             'Is never shared with advertisers or analytics providers.',
-            'Is transmitted only to our own servers (getsparkd.life) over encrypted HTTPS connections.',
+            'Is transmitted only to our own servers (this app) over encrypted HTTPS connections.',
           ]} />
         </Section>
 
@@ -259,15 +244,15 @@ export function CookiePolicy() {
           </P>
           <UL items={[
             <><strong>Clear recent foods</strong> — tap the "Clear" button next to "Most Recent" on the food log screen to remove your locally cached food history.</>,
-            <><strong>Sign out</strong> — signing out of Nutra Vida invalidates your session token and clears your locally cached session data.</>,
-            <><strong>Clear app data</strong> — on your device, go to Settings → Apps → Nutra Vida → Clear Storage/Data. Note: this will sign you out and reset your local preferences.</>,
-            <><strong>Uninstall the app</strong> — removes all locally stored data associated with Nutra Vida from your device.</>,
-            <><strong>Browser cookies (web)</strong> — if you use Nutra Vida via a web browser, you can configure your browser to block or delete cookies. Note that blocking strictly necessary cookies will prevent you from staying signed in.</>,
+            <><strong>Sign out</strong> — signing out of Spark'd Sazon invalidates your session token and clears your locally cached session data.</>,
+            <><strong>Clear app data</strong> — on your device, go to Settings → Apps → Spark'd Sazon → Clear Storage/Data. Note: this will sign you out and reset your local preferences.</>,
+            <><strong>Uninstall the app</strong> — removes all locally stored data associated with Spark'd Sazon from your device.</>,
+            <><strong>Browser cookies (web)</strong> — if you use Spark'd Sazon via a web browser, you can configure your browser to block or delete cookies. Note that blocking strictly necessary cookies will prevent you from staying signed in.</>,
           ]} />
           <P>
             To request deletion of the personal data we hold about you on our servers (not just
             local device storage), please contact us at{' '}
-            <a href="mailto:privacy@getsparkd.life" style={{ color: '#1a5c35' }}>privacy@getsparkd.life</a>.
+            <a href="mailto:privacy@example.com" style={{ color: 'var(--sazon-burgundy)' }}>privacy@example.com</a>.
           </P>
         </Section>
 
@@ -291,12 +276,12 @@ export function CookiePolicy() {
             If you have any questions about this Cookie &amp; Storage Policy or our data practices,
             please contact us:
           </P>
-          <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px' }}>
-            <p style={{ margin: '0 0 6px', fontWeight: 700, color: '#1a5c35', fontSize: 15 }}>Nutra Vida</p>
-            <p style={{ margin: '0 0 4px', color: '#374151', fontSize: 14 }}>
-              📧 <a href="mailto:privacy@getsparkd.life" style={{ color: '#1a5c35' }}>privacy@getsparkd.life</a>
+          <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px' }}>
+            <p style={{ margin: '0 0 6px', fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15 }}>Spark'd Sazon</p>
+            <p style={{ margin: '0 0 4px', color: 'var(--sazon-cocoa)', fontSize: 14 }}>
+              📧 <a href="mailto:privacy@example.com" style={{ color: 'var(--sazon-burgundy)' }}>privacy@example.com</a>
             </p>
-            <p style={{ margin: 0, color: '#6b7280', fontSize: 13 }}>
+            <p style={{ margin: 0, color: 'var(--sazon-muted)', fontSize: 13 }}>
               We aim to respond to all privacy-related enquiries within 30 days.
             </p>
           </div>

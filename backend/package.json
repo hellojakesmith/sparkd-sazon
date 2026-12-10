@@ -1,24 +1,22 @@
 {
   "name": "sparkd-sazon-backend",
   "version": "1.0.0",
-  "description": "Spark'd Sazon recipe and macro mini app API",
+  "description": "Spark'd Sazon API: coach recipes portioned to entered targets, food logger, progress",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "jest --coverage",
-    "seed:recipes": "node src/seeds/seedPresetRecipes.js",
-    "seed:4week:replace": "node scripts/replace4WeekExercises.js",
-    "migrate:usernames": "node scripts/backfillUsernames.js",
-    "migrate:default-follows": "node scripts/backfillDefaultFollows.js",
-    "export:foods": "node scripts/exportGetSparkdFoods.js",
-    "dump:foods": "node scripts/dumpGetSparkdFoods.js",
-    "import:foods": "node scripts/importGetSparkdFoods.js"
+    "test": "node --test \"test/*.test.js\"",
+    "seed:sazon-dev": "node scripts/seedSazonDev.js",
+    "seed:foods": "node src/seeds/seedGetSparkdFoods.js",
+    "import:foods": "node scripts/importGetSparkdFoods.js",
+    "mcp:token": "node scripts/coachMcpToken.js",
+    "mcp:stdio": "node src/mcp/stdio.js"
   },
   "keywords": [
+    "sparkd-sazon",
     "nutrition",
-    "tracking",
-    "api"
+    "recipes"
   ],
   "author": "",
   "license": "MIT",
@@ -26,8 +24,7 @@
     "@ai-sdk/anthropic": "^3.0.69",
     "@ai-sdk/google": "^3.0.63",
     "@ai-sdk/openai": "^3.0.53",
-    "@anthropic-ai/sdk": "^0.80.0",
-    "@runtypelabs/sdk": "^1.13.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@sentry/node": "^10.50.0",
     "ai": "^6.0.162",
     "bcryptjs": "^2.4.3",
@@ -43,7 +40,7 @@
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
     "resend": "^6.12.0",
-    "stripe": "^20.4.1",
+    "stripe": "^23.3.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

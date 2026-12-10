@@ -13,6 +13,7 @@ export interface User {
   lastName?: string;
   username?: string;       // auto-generated handle e.g. "clever-poincare"
   tenantId: string;
+  role?: 'client' | 'coach';
   isActive: boolean;
   dietaryPreference?: string;
   profilePhotoUrl?: string | null;
@@ -32,8 +33,6 @@ export interface RegisterData {
   password: string;
   firstName?: string;
   lastName?: string;
-  stripeSubscriptionId?: string;
-  couponCode?: string;
   dietaryPreference?: string;
 }
 
@@ -73,24 +72,6 @@ export const authService = {
     throw new Error(response.message || 'Login failed');
   },
 
-  /**
-   * Exchange a refresh token (e.g. one retrieved from the biometric-protected
-   * Keychain entry) for a fresh session. Used by "Sign in with Face ID".
-   */
-  async loginWithRefreshToken(refreshToken: string): Promise<User> {
-    const response = await apiClient.post<{ accessToken: string; user: User }>(
-      '/auth/refresh',
-      { refreshToken },
-    );
-    if (!response.success || !response.data) {
-      throw new Error(response.message || 'Biometric sign-in failed');
-    }
-    localStorage.setItem('accessToken', response.data.accessToken);
-    localStorage.setItem('refreshToken', refreshToken);
-    apiClient.setToken(response.data.accessToken);
-    return response.data.user;
-  },
-
   async getMe(): Promise<User> {
     const response = await apiClient.get<User>('/auth/me');
     
@@ -116,6 +97,19 @@ export const authService = {
       throw new Error(response.message || 'Failed to update social links');
     }
     return response.data.socialLinks;
+  },
+
+  /** Profile photo (moved here from the removed community service). */
+  async uploadAvatar(file: File): Promise<string> {
+    const photoBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read that photo'));
+      reader.readAsDataURL(file);
+    });
+    const res = await apiClient.post<{ profilePhotoUrl: string }>('/auth/avatar', { photoBase64 });
+    if (!res.data?.profilePhotoUrl) throw new Error(res.message ?? 'Failed to upload photo');
+    return res.data.profilePhotoUrl;
   },
 
   async logout(): Promise<void> {

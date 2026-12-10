@@ -36,7 +36,7 @@ const sendPasswordResetEmail = async ({ to, firstName, resetUrl }) => {
   }
 
   const name = firstName ? firstName : 'there';
-  const subject = 'Reset your Nutra Vida password';
+  const subject = 'Reset your Spark\'d Sazon password';
 
   const html = `<!doctype html>
 <html>
@@ -48,7 +48,7 @@ const sendPasswordResetEmail = async ({ to, firstName, resetUrl }) => {
             <h1 style="margin:0;font-size:22px;font-weight:700;color:#1A1A1A;">Reset your password</h1>
           </td></tr>
           <tr><td style="padding-bottom:20px;font-size:15px;line-height:1.5;color:#333;">
-            Hi ${escapeHtml(name)}, we received a request to reset the password on your Nutra Vida account.
+            Hi ${escapeHtml(name)}, we received a request to reset the password on your Spark'd Sazon account.
             Tap the button below to choose a new one. This link expires in <strong>1 hour</strong>.
           </td></tr>
           <tr><td align="center" style="padding:8px 0 24px 0;">
@@ -72,14 +72,14 @@ const sendPasswordResetEmail = async ({ to, firstName, resetUrl }) => {
 
   const text = `Hi ${name},
 
-We received a request to reset the password on your Nutra Vida account.
+We received a request to reset the password on your Spark'd Sazon account.
 Open this link to choose a new password (it expires in 1 hour):
 
 ${resetUrl}
 
 If you didn't request this, you can safely ignore this email — your password won't change.
 
-— Nutra Vida`;
+— Spark'd Sazon`;
 
   try {
     const res = await getClient().emails.send({

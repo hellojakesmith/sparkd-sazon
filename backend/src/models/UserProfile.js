@@ -1,5 +1,10 @@
 const mongoose = require('mongoose');
 
+// Spark'd Sazon: dailyCalories + macros are the client's ENTERED targets
+// (PUT /sazon/setup writes them here so the logger/planner share one
+// ledger) and mealPreferences holds the slot counts. Body stats are
+// optional profile detail — nothing calculates targets from them.
+
 const userProfileSchema = new mongoose.Schema(
   {
     tenantId: {
@@ -14,11 +19,9 @@ const userProfileSchema = new mongoose.Schema(
     },
     height: {
       type: Number,
-      required: true,
     },
     weight: {
       type: Number,
-      required: true,
     },
     targetWeight: {
       type: Number,
@@ -26,7 +29,6 @@ const userProfileSchema = new mongoose.Schema(
     },
     age: {
       type: Number,
-      required: true,
     },
     dietaryPreference: {
       type: String,
@@ -46,32 +48,28 @@ const userProfileSchema = new mongoose.Schema(
       breakfast: { type: Number, min: 0, max: 6, default: 1 },
       lunch: { type: Number, min: 0, max: 6, default: 1 },
       dinner: { type: Number, min: 0, max: 6, default: 1 },
-      snacks: { type: Number, min: 0, max: 6, default: 1 },
+      snacks: { type: Number, min: 0, max: 6, default: 2 },
     },
     gender: {
       type: String,
       enum: ['male', 'female', 'other'],
-      required: true,
     },
     activityLevel: {
       type: String,
       enum: ['sedentary', 'light', 'moderate', 'active', 'very-active'],
-      required: true,
     },
     goal: {
       type: String,
       enum: ['lose', 'maintain', 'build'],
-      required: true,
     },
     dailyCalories: {
       type: Number,
-      required: true,
     },
     macros: {
-      protein: { type: Number, required: true },
-      carbs: { type: Number, required: true },
-      fat: { type: Number, required: true },
-      fiber: { type: Number, required: true, default: 0 },
+      protein: { type: Number, default: 0 },
+      carbs: { type: Number, default: 0 },
+      fat: { type: Number, default: 0 },
+      fiber: { type: Number, default: 0 },
     },
     // Daily activity targets — defaulted from activityLevel client-side
     // and persisted here once the user changes them.

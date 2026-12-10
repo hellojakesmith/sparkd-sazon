@@ -1,0 +1,42 @@
+const mongoose = require('mongoose');
+
+/**
+ * One client's recipe selections for one calendar date (YYYY-MM-DD string,
+ * the client's date — never a server timestamp).
+ *
+ * Selections are SNAPSHOTS: the scaled ingredients, macros, name and photo
+ * reference as chosen. Editing or unpublishing a coach recipe never rewrites
+ * a day that already happened. Logged (off-menu) food is not copied here —
+ * Meal records stay the source of truth and are matched by sazonDate/slot.
+ */
+const macrosSchema = new mongoose.Schema(
+  { calories: Number, protein: Number, carbs: Number, fat: Number },
+  { _id: false }
+);
+
+const sazonDayPlanSchema = new mongoose.Schema(
+  {
+    tenantId: { type: String, required: true, index: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    date: { type: String, required: true, match: [/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'] },
+    selections: [
+      {
+        _id: false,
+        slotId: { type: String, required: true },
+        recipeId: { type: mongoose.Schema.Types.ObjectId, ref: 'CoachRecipe', default: null },
+        name: { type: String, required: true },
+        photoUrl: { type: String, default: null },
+        macros: { type: macrosSchema, required: true },
+        // Scaled ingredient snapshot, exactly as served to the client:
+        // [{foodId,name,amount,unit,baseAmount,tag,macros,servingNote}]
+        ingredients: { type: [mongoose.Schema.Types.Mixed], default: [] },
+        instructions: [{ type: String }],
+      },
+    ],
+  },
+  { timestamps: true }
+);
+
+sazonDayPlanSchema.index({ tenantId: 1, userId: 1, date: 1 }, { unique: true });
+
+module.exports = mongoose.model('SazonDayPlan', sazonDayPlanSchema);

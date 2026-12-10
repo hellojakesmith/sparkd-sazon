@@ -15,7 +15,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-chicken-breast',
     name: 'Chicken Breast',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 136, protein: 28, carbs: 0, fat: 2.7,
     fiber: 0, sugar: 0, sodium: 74,
     servingSize: 100, servingUnit: 'g',
@@ -25,7 +25,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-chicken-thigh',
     name: 'Chicken Thigh',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 138, protein: 19, carbs: 0, fat: 7,
     fiber: 0, sugar: 0, sodium: 95,
     servingSize: 100, servingUnit: 'g',
@@ -35,7 +35,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-ground-turkey-99',
     name: 'Ground Turkey Breast (99% lean)',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 139, protein: 30, carbs: 0, fat: 2,
     fiber: 0, sugar: 0, sodium: 80,
     servingSize: 100, servingUnit: 'g',
@@ -45,7 +45,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-lean-ground-beef',
     name: 'Lean Ground Beef (93/7)',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 176, protein: 26, carbs: 0, fat: 8,
     fiber: 0, sugar: 0, sodium: 83,
     servingSize: 100, servingUnit: 'g',
@@ -55,7 +55,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-lean-ground-pork',
     name: 'Lean Ground Pork',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 205, protein: 22, carbs: 0, fat: 13,
     fiber: 0, sugar: 0, sodium: 70,
     servingSize: 100, servingUnit: 'g',
@@ -65,7 +65,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-steak',
     name: 'Steak',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 163, protein: 26, carbs: 0, fat: 6.5,
     fiber: 0, sugar: 0, sodium: 55,
     servingSize: 100, servingUnit: 'g',
@@ -75,7 +75,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-top-sirloin',
     name: 'Top Sirloin',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 163, protein: 26, carbs: 0, fat: 6.5,
     fiber: 0, sugar: 0, sodium: 55,
     servingSize: 100, servingUnit: 'g',
@@ -85,7 +85,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-turkey-breast-deli',
     name: 'Turkey Breast (Deli Slices)',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 106, protein: 21, carbs: 2, fat: 1.5,
     fiber: 0, sugar: 1, sodium: 480,
     servingSize: 100, servingUnit: 'g',
@@ -95,7 +95,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-wild-salmon',
     name: 'Wild Salmon',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 175, protein: 25, carbs: 0, fat: 8.3,
     fiber: 0, sugar: 0, sodium: 59,
     servingSize: 100, servingUnit: 'g',
@@ -105,7 +105,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-tilapia',
     name: 'Tilapia',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 129, protein: 26, carbs: 0, fat: 2.7,
     fiber: 0, sugar: 0, sodium: 56,
     servingSize: 100, servingUnit: 'g',
@@ -115,7 +115,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-cod',
     name: 'Cod',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 113, protein: 25, carbs: 0, fat: 1.4,
     fiber: 0, sugar: 0, sodium: 78,
     servingSize: 100, servingUnit: 'g',
@@ -125,7 +125,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-shrimp',
     name: 'Shrimp',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 52, protein: 11, carbs: 0.5, fat: 0.6,
     fiber: 0, sugar: 0, sodium: 148,
     servingSize: 100, servingUnit: 'g',
@@ -135,7 +135,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-white-tuna-canned',
     name: 'White Tuna (Canned in Water)',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 130, protein: 29, carbs: 0, fat: 1.5,
     fiber: 0, sugar: 0, sodium: 310,
     servingSize: 113, servingUnit: 'g',
@@ -145,7 +145,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-egg-whole',
     name: 'Egg',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 72, protein: 6.3, carbs: 0.6, fat: 5,
     fiber: 0, sugar: 0.6, sodium: 71,
     servingSize: 1, servingUnit: 'whole',
@@ -154,7 +154,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-egg-whites',
     name: 'Egg Whites',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 52, protein: 12, carbs: 0.7, fat: 0.2,
     fiber: 0, sugar: 0.7, sodium: 166,
     servingSize: 100, servingUnit: 'g',
@@ -165,7 +165,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-oats-40g-dry',
     name: 'Oats',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 113, protein: 4, carbs: 19.3, fat: 2.2,
     fiber: 3, sugar: 0.4, sodium: 1,
     servingSize: 40, servingUnit: 'g',
@@ -175,7 +175,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-white-rice',
     name: 'White Rice',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 136, protein: 2.7, carbs: 30.7, fat: 0.3,
     fiber: 0.4, sugar: 0, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -185,7 +185,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-jasmine-rice',
     name: 'Jasmine Rice',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 136, protein: 2.7, carbs: 30.7, fat: 0.3,
     fiber: 0.4, sugar: 0, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -195,7 +195,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-brown-rice',
     name: 'Brown Rice',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 111, protein: 2.6, carbs: 23, fat: 0.9,
     fiber: 1.8, sugar: 0, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -205,7 +205,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-couscous',
     name: 'Couscous',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 110, protein: 3.8, carbs: 23.2, fat: 0.2,
     fiber: 1.4, sugar: 0, sodium: 5,
     servingSize: 100, servingUnit: 'g',
@@ -215,7 +215,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-chickpea-pasta',
     name: 'Chickpea Pasta',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 179, protein: 11.5, carbs: 27.5, fat: 2.5,
     fiber: 5, sugar: 2, sodium: 10,
     servingSize: 100, servingUnit: 'g',
@@ -225,7 +225,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-barilla-protein-pasta',
     name: 'Protein Plus Barilla Pasta',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 123, protein: 8, carbs: 19.5, fat: 1.5,
     fiber: 2, sugar: 1, sodium: 10,
     servingSize: 100, servingUnit: 'g',
@@ -235,7 +235,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-lentils',
     name: 'Lentils',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 116, protein: 9, carbs: 19, fat: 0.4,
     fiber: 7.9, sugar: 1.8, sodium: 2,
     servingSize: 100, servingUnit: 'g',
@@ -245,7 +245,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-black-beans',
     name: 'Black Beans',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 85, protein: 5.5, carbs: 15, fat: 0.3,
     fiber: 5.5, sugar: 0.3, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -256,7 +256,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-sweet-potato',
     name: 'Sweet Potato',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 129, protein: 1.6, carbs: 30, fat: 0.2,
     fiber: 3.3, sugar: 6.5, sodium: 36,
     servingSize: 100, servingUnit: 'g',
@@ -266,7 +266,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-yam',
     name: 'Yam',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 129, protein: 1.7, carbs: 30, fat: 0.2,
     fiber: 4.1, sugar: 0.5, sodium: 9,
     servingSize: 100, servingUnit: 'g',
@@ -276,7 +276,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-potato',
     name: 'Potato',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 89, protein: 2, carbs: 20, fat: 0.1,
     fiber: 1.5, sugar: 0.9, sodium: 6,
     servingSize: 100, servingUnit: 'g',
@@ -286,7 +286,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-carrots',
     name: 'Carrots',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 42, protein: 0.9, carbs: 9.2, fat: 0.2,
     fiber: 2.8, sugar: 4.7, sodium: 69,
     servingSize: 100, servingUnit: 'g',
@@ -295,7 +295,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-cauliflower',
     name: 'Cauliflower',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 25, protein: 1.9, carbs: 3.8, fat: 0.2,
     fiber: 2, sugar: 1.9, sodium: 30,
     servingSize: 100, servingUnit: 'g',
@@ -304,7 +304,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-green-beans',
     name: 'Green Beans',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 32, protein: 1.8, carbs: 5.8, fat: 0.2,
     fiber: 2.7, sugar: 3.3, sodium: 6,
     servingSize: 100, servingUnit: 'g',
@@ -313,7 +313,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-brussel-sprouts',
     name: 'Brussel Sprouts',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     aliases: ['brussels sprouts', 'brussels'],
     calories: 45, protein: 3.4, carbs: 7, fat: 0.3,
     fiber: 3.8, sugar: 1.7, sodium: 25,
@@ -323,7 +323,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-tomato',
     name: 'Tomato',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 18, protein: 0.9, carbs: 3.2, fat: 0.1,
     fiber: 1.2, sugar: 2.6, sodium: 5,
     servingSize: 100, servingUnit: 'g',
@@ -333,7 +333,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-banana',
     name: 'Banana',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 89, protein: 1.1, carbs: 20.6, fat: 0.3,
     fiber: 2.6, sugar: 12.2, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -342,7 +342,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-red-apples',
     name: 'Red Apples',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     aliases: ['apple', 'apples'],
     calories: 53, protein: 0.3, carbs: 12.5, fat: 0.2,
     fiber: 2.4, sugar: 9.8, sodium: 1,
@@ -352,7 +352,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-blueberries',
     name: 'Blueberries',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 57, protein: 0.7, carbs: 13, fat: 0.3,
     fiber: 2.4, sugar: 9.6, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -361,7 +361,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-watermelon',
     name: 'Watermelon',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 30, protein: 0.6, carbs: 6.8, fat: 0.1,
     fiber: 0.4, sugar: 6.2, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -370,7 +370,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-cantaloupe',
     name: 'Cantaloupe',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 35, protein: 0.8, carbs: 7.6, fat: 0.1,
     fiber: 0.9, sugar: 7.9, sodium: 16,
     servingSize: 100, servingUnit: 'g',
@@ -379,7 +379,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-kiwi',
     name: 'Kiwi',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     aliases: ['kiwis', 'kiwifruit'],
     calories: 65, protein: 1.1, carbs: 14, fat: 0.5,
     fiber: 3, sugar: 8.9, sodium: 3,
@@ -389,7 +389,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-grapes',
     name: 'Grapes',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 65, protein: 0.6, carbs: 15.2, fat: 0.2,
     fiber: 0.9, sugar: 13.6, sodium: 2,
     servingSize: 100, servingUnit: 'g',
@@ -398,7 +398,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-pear',
     name: 'Pear',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 57, protein: 0.4, carbs: 13.6, fat: 0.1,
     fiber: 3.1, sugar: 9.8, sodium: 1,
     servingSize: 100, servingUnit: 'g',
@@ -408,7 +408,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-avocado',
     name: 'Avocado',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 160, protein: 2, carbs: 8, fat: 13.5,
     fiber: 6.7, sugar: 0.7, sodium: 7,
     servingSize: 100, servingUnit: 'g',
@@ -417,7 +417,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-cashews',
     name: 'Cashews',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 170, protein: 4.5, carbs: 9.2, fat: 12.8,
     fiber: 0.9, sugar: 1.7, sodium: 3,
     servingSize: 30, servingUnit: 'g',
@@ -426,7 +426,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-peanut-butter',
     name: 'Peanut Butter',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 180, protein: 7, carbs: 6, fat: 14.2,
     fiber: 1.5, sugar: 2.5, sodium: 140,
     servingSize: 32, servingUnit: 'g',
@@ -436,7 +436,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-chicken-pizza',
     name: 'Chicken Pizza',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 177, protein: 10, carbs: 18.8, fat: 6.3,
     fiber: 1, sugar: 2, sodium: 350,
     servingSize: 100, servingUnit: 'g',
@@ -445,7 +445,7 @@ const GETSPARKD_FOODS = [
   {
     id: 'gs-chicken-pizza-1',
     name: 'Chicken Pizza 1',
-    brand: 'Nutra Vida',
+    brand: 'Spark\'d Sazon',
     calories: 167, protein: 9, carbs: 18.8, fat: 6.2,
     fiber: 1, sugar: 2, sodium: 320,
     servingSize: 100, servingUnit: 'g',

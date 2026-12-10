@@ -1,5 +1,5 @@
 import { apiClient } from './api';
-import { UserProfile } from '../data/mockData';
+import { UserProfile } from '../types';
 
 function toNumberOrZero(value: unknown): number {
   const n = Number(value);

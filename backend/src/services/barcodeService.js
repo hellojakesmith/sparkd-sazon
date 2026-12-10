@@ -12,7 +12,7 @@ const OFF_BASE     = 'https://world.openfoodfacts.org/api/v0/product';
 const OFF_SEARCH   = 'https://world.openfoodfacts.org/cgi/search.pl';
 const UPC_ITEMDB   = 'https://api.upcitemdb.com/prod/trial/lookup';
 const TIMEOUT      = 8_000;
-const USER_AGENT   = 'Nutra Vida/1.0 (nutrition tracking app)';
+const USER_AGENT   = 'Spark\'d Sazon/1.0 (nutrition tracking app)';
 
 function getBarcodeCandidates(barcode) {
   const clean = String(barcode || '').replace(/\D/g, '');

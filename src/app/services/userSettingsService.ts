@@ -12,14 +12,6 @@ export interface UserSettings {
   privacy: {
     shareData: boolean;
   };
-  /** Web users (and iOS users not syncing HealthKit) opt in to logging activity by hand. */
-  manualActivityTracking?: boolean;
-}
-
-export interface SubscriptionCancelResponse {
-  status: string;
-  cancelAtPeriodEnd: boolean;
-  currentPeriodEnd?: string;
 }
 
 export const userSettingsService = {
@@ -50,13 +42,5 @@ export const userSettingsService = {
       newPassword,
     });
     if (!response.success) throw new Error(response.message || 'Failed to change password');
-  },
-
-  async cancelSubscription(): Promise<SubscriptionCancelResponse> {
-    const response = await apiClient.post<SubscriptionCancelResponse>('/stripe/cancel-subscription');
-    if (!response.success || !response.data) {
-      throw new Error(response.message || 'Failed to cancel subscription');
-    }
-    return response.data;
   },
 };

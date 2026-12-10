@@ -101,24 +101,10 @@ const deleteRecipe = async (req, res, next) => {
   }
 };
 
-// @desc    Get all preset (cookbook) recipes
-// @route   GET /api/v1/recipes/preset
-// @access  Private
-const getPresetRecipes = async (req, res, next) => {
-  try {
-    const { category, source } = req.query;
-    const recipes = await recipeService.getPresetRecipes({ category, source });
-    res.status(200).json({ success: true, count: recipes.length, data: recipes });
-  } catch (error) {
-    next(error);
-  }
-};
-
 module.exports = {
   getRecipes,
   getRecipe,
   createRecipe,
   updateRecipe,
   deleteRecipe,
-  getPresetRecipes,
 };

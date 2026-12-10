@@ -3,7 +3,7 @@ import { LoggedMealRow } from './LoggedMealRow';
 import { motion } from 'motion/react';
 
 const SURFACE_CARD_CLASS =
-  'bg-white rounded-[22px] border border-[#EDE6DF] shadow-[0_10px_24px_rgba(26,26,26,0.06)]';
+  'bg-white rounded-[22px] border border-[var(--sazon-border)] shadow-[0_10px_24px_rgba(26,26,26,0.06)]';
 
 const SPRING = { type: 'spring', damping: 24, stiffness: 320 } as const;
 
@@ -47,14 +47,14 @@ export function LoggedMealGroupCard({
   const carbRatio = macroTotal > 0 ? totals.carbs / macroTotal : 0;
 
   const status = !hasItems
-    ? { label: 'Nothing logged yet', hint: 'Start with a balanced protein + carb + fiber meal', tone: 'text-[#ADADAD]' }
+    ? { label: 'Nothing logged yet', hint: 'Start with a balanced protein + carb + fiber meal', tone: 'text-[var(--sazon-faint)]' }
     : proteinRatio >= 0.32 && carbRatio <= 0.5
-      ? { label: 'Balanced meal', hint: 'Nice macro spread for this meal', tone: 'text-[#2F5D50]' }
+      ? { label: 'Balanced meal', hint: 'Nice macro spread for this meal', tone: 'text-[var(--sazon-burgundy)]' }
       : proteinRatio < 0.22
-        ? { label: 'Low protein', hint: 'Consider adding a lean protein source', tone: 'text-[#B06A4E]' }
+        ? { label: 'Low protein', hint: 'Consider adding a lean protein source', tone: 'text-[var(--sazon-gold)]' }
         : carbRatio > 0.58
-          ? { label: 'High carb', hint: 'Pair with protein or healthy fats', tone: 'text-[#B06A4E]' }
-          : { label: 'On track', hint: 'Meal composition looks solid', tone: 'text-[#2F5D50]' };
+          ? { label: 'High carb', hint: 'Pair with protein or healthy fats', tone: 'text-[var(--sazon-gold)]' }
+          : { label: 'On track', hint: 'Meal composition looks solid', tone: 'text-[var(--sazon-burgundy)]' };
 
   return (
     <motion.div
@@ -66,35 +66,35 @@ export function LoggedMealGroupCard({
       className={`${bare ? '' : SURFACE_CARD_CLASS} overflow-hidden transition-all ${
         hasItems
           ? 'opacity-100'
-          : bare ? 'opacity-90' : 'opacity-90 bg-[#FAFAFA] shadow-[0_6px_16px_rgba(26,26,26,0.04)]'
+          : bare ? 'opacity-90' : 'opacity-90 bg-[var(--sazon-cream)] shadow-[0_6px_16px_rgba(26,26,26,0.04)]'
       }`}
     >
       <div className="relative px-4 pt-4 pb-3">
-        <div className="absolute inset-x-0 top-0 h-14 bg-[radial-gradient(circle_at_top_left,rgba(47,93,80,0.07),transparent_45%)] pointer-events-none" />
+        <div className="absolute inset-x-0 top-0 h-14 bg-[radial-gradient(circle_at_top_left,rgb(var(--sazon-burgundy-rgb)/0.07),transparent_45%)] pointer-events-none" />
         <div className="relative flex items-start justify-between gap-3 mb-3">
-          <p className="text-[10px] font-black uppercase tracking-widest text-[#6B7280]">
+          <p className="text-[10px] font-black uppercase tracking-widest text-[var(--sazon-muted)]">
             {label}
           </p>
           <div className="text-right">
             <p className={`text-[11px] font-bold ${status.tone}`}>{status.label}</p>
-            <p className="text-[10px] text-[#9CA3AF]">{status.hint}</p>
+            <p className="text-[10px] text-[var(--sazon-faint)]">{status.hint}</p>
           </div>
         </div>
 
         <MacroTileGrid values={totals} />
       </div>
 
-      <div className="divide-y divide-[#EDE6DF]">
+      <div className="divide-y divide-[var(--sazon-border)]">
         {!hasItems ? (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             className="px-4 py-5 flex flex-col items-center gap-1.5"
           >
-            <p className="text-[13px] font-semibold text-[#ADADAD]">
+            <p className="text-[13px] font-semibold text-[var(--sazon-faint)]">
               Nothing logged for {label.toLowerCase()} yet
             </p>
-            <p className="text-[11px] text-[#ADADAD]">Search above to add foods</p>
+            <p className="text-[11px] text-[var(--sazon-faint)]">Search above to add foods</p>
           </motion.div>
         ) : (
           items.map((meal) => {

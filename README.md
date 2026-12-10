@@ -1,112 +1,233 @@
 # Spark'd Sazon
 
-Diana's coach recipe and macro mini app.
+Diana's coach recipe and macro mini app. Diana uploads her recipes once, by
+category (breakfast, lunch, dinner, snacks), in a coach control panel. Her
+clients already know their daily targets: they enter them, set how many
+breakfasts, lunches, dinners and snacks they eat, and pick from three menu
+tabs — **Breakfasts**, **Lunch / Dinners**, **Snacks**. Every recipe is
+portion-scaled to that meal's reserved share of the day (ingredients are
+tagged protein / carb / fat / fixed, so all three macros are hit, not just
+calories), and the rest of the day rebalances around whatever actually
+happens — including off-menu food logged in the kept Nutra Vida logger.
 
-Diana uploads her own recipes by category (breakfast, lunch, dinner, snacks) in a coach
-control panel. Her clients already know their daily calorie and macro targets: they enter
-those targets, set how many breakfasts, lunches, dinners, and snacks they eat, and pick
-meals from three menu tabs — **Breakfasts**, **Lunch / Dinners**, and **Snacks**. A chosen
-recipe is scaled to that meal's share of the day, and the macros still remaining are
-redistributed across the meals left that day. Wake up, pick a breakfast, eat exactly that
-portion; come back later and pick a lunch the same way.
+## Status: v1 built and integration-tested locally (2026-12-10)
 
-Nutra Vida's food logger is kept, not cut: food search, AI describe, barcode scan, and
-quick add stay in the app for off-menu food. Logged food and chosen Sazon recipes share
-one daily macro ledger, so anything a client logs comes out of the same remaining macros
-the recipe menu redistributes across the meals left that day. Progress, Metrics, weight,
-activity, and Apple Health are also kept. Whether the subscription/paywall stays is still
-undecided, and the rest of the keep-or-cut list is being decided separately — nothing was
-removed in this foundation port.
+Not deployed. No production database, API, or credentials anywhere in the repo.
 
-## Status: foundation port, features not built yet
+**Architecture: the Nutra Vida port is the base.** Real JWT auth, Express +
+MongoDB, the verified food database, the full food logger (search, AI
+describe, browser barcode scan, quick add) and profile/settings are kept.
+It is a **mobile web app** (Jake, 2026-12-10): Planner replaced Progress,
+and Progress/Metrics/weight/activity/Apple Health/Face ID/Capacitor/iOS were
+removed rather than left dormant. Payments are Stripe subscriptions. Jake's Figma Make prototype contributed UI elegance,
+journey and copy only — no sample data, no prototype scaling. The Sazon
+engine is server-side (`backend/src/services/sazon/`); the client renders
+budgets and portions exactly as returned.
 
-This repo is a clean snapshot port of the Nutra Vida app
-(`hellojakesmith/GetSparkd-Eating`, `main` at
-`10a08e87a72007e002143898cde1c2496ad1cb3a`), created 2026-12-10 as the starting point.
-History was deliberately not copied. The original repo is untouched.
+### Client (bottom nav: Today · Menu · Log · My Day · Planner; profile = header avatar)
 
-The port was disconnected from Nutra Vida production before the first commit:
+- **Set up my day**, two steps, reusable in edit mode (also Daily targets /
+  Meals per day rows in Profile): big numeric targets ("the targets we set
+  together" — the app never recommends targets), then meal steppers with a
+  live "How your calories are reserved" preview. Saving keeps filled meals
+  that still exist and reflows the day.
+- **Today:** serif greeting/date, Daily Balance (big black remaining kcal,
+  slim rings showing grams remaining + target, Edit targets), a dynamic
+  **Up Next shortcut card** — always the first unfilled slot, a real recipe
+  photo for that meal, reserved kcal, one-tap burgundy-leopard
+  "Choose \<meal\>" into the menu preselected, plus "Log something else"
+  (all filled → "Your day is all set") — then modern slot cards (icons,
+  Up next/Selected/Logged/Reserved pills, "x of y chosen", actual macros if
+  filled else budget, swap/remove/log). No dashed empty states anywhere.
+- **Menu:** three segmented tabs, "Choosing for \<slot\>" + reserved budget,
+  a slot selector when a tab has several slots, scaled recipe cards with an
+  honest Best fit badge, browsing state when no slot is open.
+- **Recipe:** photo, Your portion tiles vs budget, honest fit ("add it and
+  we'll adjust your other meals"), adjusted ingredients with base amounts,
+  numbered steps, sticky "Add to \<slot\>"; already-chosen shows Swap/Remove.
+- **Adjustment reveal** after choosing, swapping, logging, removing, or a
+  setup change: "We've adjusted the rest of your day" with before → after
+  kcal per remaining slot, the new macro line, and a tappable preview
+  (the re-scaled selected recipe, or the menu's best fit for empty slots).
+- **My Day** (its own screen): Target/Planned/Remaining breakdown including
+  logged food, every meal with swap/remove, all-set state.
+- **Log:** the full kept logger with a slot picker; amounts are editable
+  before saving and are exactly what gets deducted.
+- **Planner (simple first):** add as many menu recipes as you want —
+  Breakfasts / Lunch-Dinners / Snacks, search by recipe or ingredient,
+  real recently used — and the grocery list builds itself for a day, week
+  or month, portioned to the client's targets by the tagged engine. Times
+  per recipe default to an even split of the period's occasions and stay
+  editable; coverage is a quiet line and never blocks adding. Same food
+  across every recipe is one grocery line; shopper counts (2 onions) only
+  from real unit-weight data, rounded up with exact grams secondary,
+  otherwise honest g/kg/ml/L. Check-off persists server-side; unpublished
+  recipes are flagged and not shopped; Planner never overwrites Today.
 
-- No production MongoDB URI or credentials (seed scripts that hardcoded one now fall back to
-  `mongodb://localhost:27017/sparkd-sazon`, and the server reads `MONGODB_URI` from the env).
-- No production API URL: the frontend reads `VITE_API_URL`, defaulting to
-  `http://localhost:8000/api/v1`.
-- Nutra Vida Stripe product/price IDs replaced with `sparkd_sazon_product_*` /
-  `sparkd_sazon_price_*` placeholders (relationships between them preserved); the hardcoded
-  coupon fallback removed, so coupons fail closed unless `COUPON_CODE` is set.
-- Sentry and Mixpanel are env-gated and no-op when unset. No Vercel project linkage
-  (`vercel.json` is only SPA routing). iOS associated-domain entitlement removed.
-- Identity: display name **Spark'd Sazon**, bundle/app ID `com.getsparkd.sazon`
-  (Capacitor, Xcode project, Info.plist, StoreKit), packages `sparkd-sazon` /
-  `sparkd-sazon-backend`. Internal code identifiers, screens, legal pages, and marketing
-  assets still carry Nutra Vida naming until the new UI replaces them.
+### Core invariant: your portion, always
 
-**Inherited and working as a foundation:** React + Vite + TypeScript + Tailwind/Radix UI,
-Capacitor iOS shell, Node/Express + Mongoose backend, JWT auth (register/login/refresh,
-biometric unlock), user profiles/settings, the food logger (search, AI describe, barcode
-scan, quick add), Recipe/Meal/food models and routes, Progress/Metrics, weight and
-activity, Apple Health, AI provider plumbing, Stripe and Apple IAP plumbing, email
-(Resend), i18n.
+A book/coach serving is base data only — never shown or shopped unscaled as
+a client's portion. Today, Up Next, Menu, recipe detail, My Day, Planner,
+groceries, recents, swap and reflow all go through the same server scaling
+service with the client's current targets and meal setup (Today uses the
+live slot budget; Planner the typical reserved budget for the meal kind).
+Target/count changes recalculate the current/upcoming day and Planner; past
+days stay snapshots and logged food stays actual. Missing setup routes to
+"Set up my day" before any client screen. Tested with one recipe across two
+clients with different macros/counts: Today and Planner portions, grams and
+whole-unit counts all differ.
 
-**Still to build (the actual Spark'd Sazon product):**
+### Reflow semantics (server, deterministic)
 
-1. Coach control panel: Diana uploads/edits recipes by category, with ingredients tagged so
-   portions can scale (protein / carb / fat / fixed) instead of scaling the whole recipe.
-2. Client setup: known daily targets (calories, protein, carbs, fat) and meal quantities.
-3. Today screen: meal slots with reserved macro budgets, remaining macros at a glance.
-4. Three-tab menu (Breakfasts, Lunch / Dinners, Snacks) with portions scaled per client.
-5. Macro engine: reserve a budget per meal slot, deduct actuals on selection, redistribute
-   what's left across remaining slots on add/swap/remove — on the same daily ledger as the
-   kept food logger, so off-menu logged food reduces what the remaining meals get.
-6. Apply the keep-or-cut decisions for the other inherited Nutra Vida surfaces once they are
-   settled (food logger, Progress, Metrics, weight, activity, and Apple Health are kept;
-   subscription/paywall undecided), and replace legal/marketing copy and app icon.
+Logged food never moves; unassigned food always deducts. Recipe selections
+at/before the changed slot are completed and fixed; selections **after** it
+are upcoming and re-scaled to their new budgets — not just empty slots
+re-budgeted. A setup/target change reflows every same-day selection. Slots
+are walked in eating order: each flexible slot gets its weight share of the
+pool left, empty slots reserve their share, recipes deduct real scaled
+actuals (honest poor fit included), so remaining = targets − actuals and
+empty budgets sum to remaining exactly. Deleted/unpublished recipes keep
+their snapshot; only the acted-on date is touched, past days stay snapshots.
+Tested: dinner chosen first, carb-heavy lunch logged → dinner portion
+shrinks and the ledger reconciles (`backend/test/sazonApi.test.js`).
 
-Customer-facing design is being done in Figma first.
+### Coach
 
-## Running it
+`/coach`: recipes by category, editor with food-database ingredients and
+protein/carb/fat/fixed tags, photo upload, draft/publish, and a live preview
+of an unsaved draft scaled to sample targets. Clients never see drafts
+(403/404 enforced server-side).
 
-Prereqs: Node 18+, a MongoDB you own (local is fine).
+### Defaults
 
-Backend (port 8000):
+- Pricing (Jake, 2026-12-10): **$5/month or $50/year via Stripe**, no trial
+  or coupon. Locally the gate is **OFF** so dev/demo stay open.
+- Meal weights **25 / 30 / 30 / 7.5** (breakfast/lunch/dinner/snack),
+  normalised for the client's counts.
+- Design: white, sleek, lux; black original SPARK'D logo with gold SAZON
+  (gold is accent only — hairlines, dividers, slim rings), burgundy leopard
+  primary CTAs, Fraunces serif display + DM Sans bundled locally (no runtime
+  font URLs), 24px rounded cards, soft shadows. The logo is Jake's real
+  uploaded file (`src/assets/sparkd-logo-original.jpg`); the transparent
+  lockup, mark, favicon and PWA icons are derived from those original
+  pixels only, never redrawn. The source JPEG is small — get a vector or
+  high-resolution master before launch.
+
+## Run locally
+
+Prereqs: Node 18+, a local MongoDB.
 
 ```bash
+# 1. Local Mongo (any local instance; this run used port 27099)
+mongod --dbpath /tmp/sazon-mongo --port 27099 --bind_ip 127.0.0.1 --fork --logpath /tmp/sazon-mongo.log
+
+# 2. Backend on 8000
 cd backend
-cp .env.example .env   # then fill in at least MONGODB_URI, JWT_SECRET, JWT_REFRESH_SECRET
+cp .env.example .env   # set MONGODB_URI=mongodb://127.0.0.1:27099/sazon-dev
+                       # and local JWT_SECRET / JWT_REFRESH_SECRET values
 npm install
-npm run dev            # or: npm start
+npm run seed:sazon-dev # dev-only, refuses NODE_ENV=production, idempotent
+npm start
+
+# 3. Frontend on 5173 (separate terminal, repo root)
+npm install
+VITE_API_URL=http://localhost:8000/api/v1 npm run dev
 ```
 
-Frontend (port 5173):
+Demo logins from the seed: coach `diana@sazon.local` / `sazon-demo-coach`,
+client `client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/2;
+9 recipes, 1 draft). Four seeded recipes carry dev-only photos from the
+Figma reference (`backend/scripts/seed-photos/`, only when a recipe has no
+photo) — real recipes get Diana's own photos through the coach panel.
+
+Coach promotion: `COACH_EMAILS=a@x.com,b@x.com` in `backend/.env` (applied on
+register/login), or `node scripts/promoteCoach.js someone@example.com`.
+
+## Tests
 
 ```bash
-cp .env.example .env   # VITE_API_URL defaults to http://localhost:8000/api/v1
-npm install
-npm run dev
-npm run build          # production build into dist/
-npm run ios            # build + Capacitor sync + open Xcode (macOS)
+cd backend && SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm test
+# 33/33 (drops that throwaway DB — never point it at real data)
+npm run build   # repo root; Vite production build
 ```
+
+## Subscriptions (Stripe, mobile web)
+
+$5/month or $50/year, no trial/coupon/shop. Hosted Stripe Checkout (no card
+data here), Billing Portal for manage/cancel, and **signed webhooks as the
+entitlement source of truth** (`backend/src/services/stripeBilling.js`):
+idempotent by Stripe event ID, active-only access (cancel-at-period-end
+keeps access to period end; past_due/unpaid/canceled/expired do not),
+success page polls webhook-synced status, cancel returns to the paywall.
+No live Stripe resources were created. Unset/false `VITE_PAYWALL_ENABLED` +
+`PAYWALL_ENABLED` = open dev/demo; production sets both true, coach always
+bypasses, server returns 402 without an active subscription.
+
+Stripe dashboard setup (test mode first — same steps, test keys/prices):
+
+1. Product "Spark'd Sazon" with two recurring prices: $5/month, $50/year.
+2. Webhook endpoint `https://<api-host>/api/v1/billing/webhook`, events:
+   `checkout.session.completed`, `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.paid`, `invoice.payment_failed`.
+3. Enable the Billing Portal (cancel + payment method update).
+4. Env: backend `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
+   `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`,
+   `PUBLIC_WEB_URL`; frontend `VITE_STRIPE_PUBLISHABLE_KEY` (documented;
+   hosted Checkout redirect does not require it). Test with Stripe test
+   cards / `stripe listen --forward-to localhost:8000/api/v1/billing/webhook`.
+
+## Mobile web
+
+Mobile-first responsive web, installable PWA manifest + real-logo icons
+(no offline data claims), iPhone viewport/safe areas, desktop coach panel.
+Web auth (JWT); barcode via browser BarcodeDetector with zxing fallback and
+search/quick-add if camera is denied. Production must set `VITE_API_URL` to
+the public HTTPS API including `/api/v1` (camera requires HTTPS).
+
+## Coach privacy
+
+Diana has read-only coach insights into client app activity; onboarding and
+the privacy policy disclose this. This product stores no weight, activity or
+health data. Client data is never used for advertising.
+
+## Diana's Claude MCP
+
+<!-- Coordinator: finalize link to docs/mcp-diana.md -->
+Menu updates and read-only client insights for Diana's Claude live in the MCP
+area (`backend/src/mcp/`); see the MCP doc once finalized.
 
 ## Environment variables
 
-Frontend (`.env`): `VITE_API_URL`, `VITE_STRIPE_PUBLISHABLE_KEY` (only if payments return).
+Frontend: `VITE_API_URL`, `VITE_PAYWALL_ENABLED`. Backend: see
+`backend/.env.example` — `MONGODB_URI`, JWT secrets, `CORS_ORIGIN`,
+`COACH_EMAILS`, `PAYWALL_ENABLED`, the Stripe variables above,
+`PUBLIC_API_BASE_URL` (origin only), `PUBLIC_WEB_URL`, plus optional AI/USDA/
+Resend/Sentry/Mixpanel keys. New Spark'd Sazon values only, never Nutra Vida's.
 
-Backend (`backend/.env`, see `backend/.env.example`): `NODE_ENV`, `PORT`, `API_VERSION`,
-`MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRE`, `JWT_REFRESH_SECRET`, `JWT_REFRESH_EXPIRE`,
-`CORS_ORIGIN`, `INTERNAL_API_KEY`, `PUBLIC_API_BASE_URL`, `PUBLIC_WEB_URL`, `EMAIL_FROM`,
-`RESEND_API_KEY`, `COUPON_CODE` (optional; unset disables coupons).
+## Needed before real use
 
-Optional, inherited integrations — leave unset unless that feature is revived, and use new
-Spark'd Sazon values, never Nutra Vida's: `AI_PROVIDER`, `ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `RUNTYPE_API_KEY` and the
-`*_RUNTYPE*` flags, `USDA_FDC_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`,
-`STRIPE_APP_PRODUCT_ID`, `STRIPE_WEBHOOK_SECRET`, `APPLE_SHARED_SECRET`, `APP_SCHEME`,
-`SENTRY_DSN`, `MIXPANEL_TOKEN`.
+- Hosting (backend HTTPS + coach web with SPA fallback), a new MongoDB
+  database, fresh secrets, food DB seeded/imported (the Daily Food Dataset
+  CSV is not in the repo: `DAILY_FOOD_CSV=... node src/seeds/seedDailyFoodDataset.js`).
+- Stripe dashboard setup above (test, then live), high-resolution
+  logo master, legal pages reviewed, Diana's real recipes and photos.
 
-## Values still needed before this can ship
+## Known gaps
 
-- A new MongoDB database and `MONGODB_URI`, new JWT/internal secrets.
-- A deployed backend URL for `VITE_API_URL` (and `PUBLIC_WEB_URL` / `EMAIL_FROM` domain).
-- App Store Connect app + products under `com.getsparkd.sazon` if it ships native
-  (StoreKit/IAP IDs here are renamed placeholders), new app icon and legal pages.
-- New Stripe/Sentry/Mixpanel/Resend values only if those features are kept.
+- Browser camera/barcode and Stripe Checkout untested against live services
+  (no keys/camera here); webhook logic is test-signed locally.
+- Origin-aware back is partial (actions return to Today). The old personal-
+  recipe backend API is kept with the Nutra Vida base (account deletion still
+  covers it) but has no client UI.
+
+## Provenance
+
+Clean snapshot port of the Nutra Vida app (`hellojakesmith/GetSparkd-Eating`,
+`main` at `10a08e87a72007e002143898cde1c2496ad1cb3a`), created 2026-12-10.
+History was deliberately not copied; the original repo is untouched. The
+port was disconnected from production before the first commit: no production
+MongoDB URI/credentials, no production API URL, payment/coupon material neutralized (Stripe here is new, env-only, no coupons), Sentry/Mixpanel env-gated, no deploy linkage. Nutra
+Vida-only misc (ads, marketing, mockups, stale guides/scripts, dead UI and
+dependencies) was cleaned out 2026-12-10. Display name
+**Spark'd Sazon**.

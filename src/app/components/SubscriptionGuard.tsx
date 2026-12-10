@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { subscriptionService, SubscriptionStatus } from '../services/subscriptionService';
+import { PAYWALL_ENABLED } from '../lib/paywall';
 
 interface SubscriptionGuardProps {
   children: React.ReactNode;
@@ -17,12 +18,16 @@ interface SubscriptionGuardProps {
  * 3. If `isActive === false` → redirect to /resubscribe
  * 4. If active → render children
  *
- * Works for both Apple IAP and Stripe subscriptions — the backend
- * /iap/subscription-status endpoint reads the Subscription model
- * regardless of provider.
+ * Stripe only — /billing/status reads webhook-synced state.
  */
 export function SubscriptionGuard({ children }: SubscriptionGuardProps) {
-  const { isAuthenticated } = useAuth();
+  // VITE_PAYWALL_ENABLED unset/false: no guard at all, no status call.
+  if (!PAYWALL_ENABLED) return <>{children}</>;
+  return <ActiveSubscriptionGuard>{children}</ActiveSubscriptionGuard>;
+}
+
+function ActiveSubscriptionGuard({ children }: SubscriptionGuardProps) {
+  const { isAuthenticated, user } = useAuth();
   const location = useLocation();
   const [status, setStatus] = useState<SubscriptionStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,18 +39,12 @@ export function SubscriptionGuard({ children }: SubscriptionGuardProps) {
       return;
     }
 
-    // Reset the "slow" flag whenever we kick off a fresh check, and surface
-    // a progress message after ~2s so users don't feel stuck on the spinner
-    // during a Heroku cold-start retry sequence.
     setSlowLoad(false);
     const slowTimer = setTimeout(() => setSlowLoad(true), 2000);
 
     let cancelled = false;
     (async () => {
-      // Retry with exponential backoff before giving up. Heroku dyno cold
-      // starts can take 10-20s on first request, so failing closed after a
-      // single attempt would boot valid users to /resubscribe every time
-      // they hit a cold backend.
+      // Retry before failing closed on a transient network error.
       const delays = [500, 1500, 3000];
       const tryOnce = () => subscriptionService.getStatus();
       let lastErr: unknown = null;
@@ -76,7 +75,7 @@ export function SubscriptionGuard({ children }: SubscriptionGuardProps) {
           provider: null,
           currentPeriodEnd: null,
           willCancelAtPeriodEnd: false,
-          environment: null,
+          plan: null,
         });
         setIsLoading(false);
       }
@@ -88,13 +87,14 @@ export function SubscriptionGuard({ children }: SubscriptionGuardProps) {
     };
   }, [isAuthenticated, location.pathname]);
 
+  if (user?.role === 'coach') return <>{children}</>;
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#F5F5F5] flex flex-col items-center justify-center px-6 gap-4">
+      <div className="min-h-screen bg-[var(--sazon-surface)] flex flex-col items-center justify-center px-6 gap-4">
         <motion.div
           initial={{ opacity: 0, scale: 0.985 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="w-12 h-12 border-4 border-[#2F5D50] border-t-transparent rounded-full animate-spin"
+          className="w-12 h-12 border-4 border-[var(--sazon-burgundy)] border-t-transparent rounded-full animate-spin"
         />
         {slowLoad && (
           <motion.p

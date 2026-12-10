@@ -17,7 +17,7 @@ function normaliseDoc(doc) {
     id:          isDS ? doc.dsId : doc.gsId,
     fdcId:       null,
     name:        doc.name,
-    brand:       doc.brand  || (isDS ? 'Daily Foods Dataset' : 'Nutra Vida'),
+    brand:       doc.brand  || (isDS ? 'Daily Foods Dataset' : 'Spark\'d Sazon'),
     calories:    doc.calories,
     protein:     doc.protein,
     carbs:       doc.carbs,
@@ -29,7 +29,7 @@ function normaliseDoc(doc) {
     servingUnit: doc.servingUnit,
     servingNote: doc.servingNote || '',
     source:      isDS ? 'daily_dataset' : 'getsparkd',
-    dataType:    isDS ? 'Daily Dataset' : 'Nutra Vida',
+    dataType:    isDS ? 'Daily Dataset' : 'Spark\'d Sazon',
   };
 }
 
@@ -223,7 +223,7 @@ const getFoodByIdController = async (req, res) => {
       // In-memory fallback
       if (!food) {
         const match = GETSPARKD_FOODS.find((f) => f.id === fdcId);
-        if (match) food = { ...match, dataType: 'Nutra Vida', source: 'getsparkd' };
+        if (match) food = { ...match, dataType: 'Spark\'d Sazon', source: 'getsparkd' };
       }
 
       if (!food) {

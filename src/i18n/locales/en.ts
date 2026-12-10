@@ -1,7 +1,7 @@
 const en = {
   // ─── Common ────────────────────────────────────────────────────────────────
   common: {
-    appName: 'NUTRA VIDA',
+    appName: "SPARK'D SAZON",
     cancel: 'Cancel',
     save: 'Save',
     saving: 'Saving…',
@@ -120,20 +120,12 @@ const en = {
     feature5: 'AI chatbot',
     subscribe: 'SUBSCRIBE — $25 / MONTH',
     activating: 'Activating account…',
-    haveCoupon: 'Have a coupon code?',
-    couponPlaceholder: 'Enter code',
-    invalidCoupon: 'Invalid coupon code. Please check and try again.',
-    couponError: 'Could not validate coupon. Please try again.',
-    couponApplied: 'Coupon applied!',
-    couponFreeAccess: 'Code {{code}} gives you free access. No card required.',
     free: 'FREE',
     createAccount: 'CREATE ACCOUNT →',
     creating: 'Creating account…',
-    stripeConfig: 'Configuration required: Set VITE_STRIPE_PUBLISHABLE_KEY in your .env file.',
-    stripeDisclaimer: "Secured by Stripe. Your card details are never stored on our servers. Subscription renews monthly. Cancel any time from your account settings.",
     paymentFailed: 'Payment failed. Please try again.',
     registrationFailed: 'Registration failed after payment',
-    success: 'Account created — welcome to Nutra Vida!',
+    success: "Account created — welcome to Spark'd Sazon!",
     alreadyHaveAccount: 'Already have an account? Sign in',
   },
 
@@ -373,7 +365,7 @@ const en = {
     errorPassword: 'Failed to change password',
     update: 'Update',
     signOut: 'Sign Out',
-    version: 'Nutra Vida v1.0.0',
+    version: "Spark'd Sazon v1.0.0",
   },
 
   // ─── Food List Item ──────────────────────────────────────────────────────────

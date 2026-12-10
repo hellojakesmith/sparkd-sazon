@@ -1,60 +1,54 @@
+import { Navigate } from 'react-router-dom';
 import { useApp } from './context/AppContext';
-import { Capacitor } from '@capacitor/core';
-import { Onboarding } from './screens/Onboarding';
+import { useAuth } from './context/AuthContext';
 import { BottomNav } from './components/BottomNav';
 import { AnimatedOutlet } from './components/AnimatedOutlet';
+import { ErrorState, LoadingState } from './components/sazon';
 import { Toaster } from './components/ui/sonner';
 
+export function AppToaster() {
+  return (
+    <Toaster
+      theme="light"
+      position="top-center"
+      offset="max(env(safe-area-inset-top), 16px)"
+      toastOptions={{
+        style: { background: '#fff', border: '1px solid var(--sazon-border)', color: 'var(--sazon-espresso)' },
+      }}
+    />
+  );
+}
+
 export function Layout() {
-  const { onboardingComplete } = useApp();
-  const isNative = Capacitor.isNativePlatform();
+  const { sazonSetup, sazonSetupLoading, sazonSetupError, refreshSazonSetup } = useApp();
+  const { user } = useAuth();
 
-  if (!onboardingComplete) {
-    return <Onboarding />;
-  }
-
-  // On native (iOS/iPad), use full screen width — no phone-column framing
-  if (isNative) {
+  // A coach who hasn't set up client targets still belongs in the panel,
+  // which is routed outside this layout.
+  if (!sazonSetup) {
     return (
-      <div className="min-h-screen bg-white">
-        <div className="relative mx-auto w-full max-w-[640px] min-h-screen bg-white text-gray-900 overflow-x-hidden">
-          <AnimatedOutlet />
-          <BottomNav />
-          <Toaster
-            theme="light"
-            position="top-center"
-            offset="max(env(safe-area-inset-top), 16px)"
-            toastOptions={{
-              style: {
-                background: '#fff',
-                border: '1px solid #E5E7EB',
-                color: '#111111',
-              },
-            }}
-          />
+      <div className="min-h-screen bg-[var(--sazon-cream)] px-5 py-16">
+        <div className="max-w-sm mx-auto">
+          {sazonSetupError && !sazonSetupLoading
+            ? <ErrorState message={sazonSetupError} onRetry={() => void refreshSazonSetup()} />
+            : <LoadingState label="Setting your table…" />}
         </div>
+        <AppToaster />
       </div>
     );
   }
+  if (!sazonSetup.configured) {
+    return <Navigate to={user?.role === 'coach' ? '/coach' : '/onboarding'} replace />;
+  }
 
-  // On web: responsive — phone column on mobile, wider centered on tablet/desktop
   return (
-    <div className="min-h-screen bg-white">
-      <div className="relative max-w-[430px] md:max-w-[640px] mx-auto md:min-h-screen md:shadow-sm bg-white text-gray-900 overflow-x-hidden">
+    <div className="min-h-screen bg-[var(--sazon-cream)]">
+      <div
+        className="relative max-w-[430px] md:max-w-[640px] mx-auto md:min-h-screen md:shadow-sm bg-white text-gray-900 overflow-x-hidden"
+      >
         <AnimatedOutlet />
         <BottomNav />
-        <Toaster
-          theme="light"
-          position="top-center"
-          offset="max(env(safe-area-inset-top), 16px)"
-          toastOptions={{
-            style: {
-              background: '#fff',
-              border: '1px solid #E5E7EB',
-              color: '#111111',
-            },
-          }}
-        />
+        <AppToaster />
       </div>
     </div>
   );

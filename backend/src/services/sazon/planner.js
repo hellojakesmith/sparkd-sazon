@@ -1,0 +1,248 @@
+/**
+ * Grocery Planner (multi-select). Clients pick as many published menu
+ * recipes as they want across Breakfasts / Lunch-Dinners / Snacks, with
+ * search and real recently-used history. Each recipe is portioned by the
+ * tagged engine to the typical reserved budget for its meal kind (lunch
+ * and dinner keep their own budgets inside the shared tab). Default times
+ * split the period's occasions evenly among a kind's selections (7
+ * breakfasts / 3 recipes = 3/2/2; more recipes than occasions = 1 each,
+ * coverage shown honestly). Counts are editable; groceries shop the
+ * explicit counts, consolidated by food ID + unit. No package sizes or
+ * prices. Planner never writes Today.
+ */
+const mongoose = require('mongoose');
+const CoachRecipe = require('../../models/CoachRecipe');
+const SazonPlanner = require('../../models/SazonPlanner');
+const SazonDayPlan = require('../../models/SazonDayPlan');
+const engine = require('./engine');
+const sazon = require('./sazonService');
+
+const KINDS = ['breakfast', 'lunch', 'dinner', 'snack'];
+const fingerprint = (s) => JSON.stringify([s.targets, s.mealCounts]);
+const round1 = (v) => Math.round(v * 10) / 10;
+
+function groupFor(food) {
+  const c = String(food?.category || '').toLowerCase();
+  if (/produce|fruit|vegetable/.test(c)) return 'Produce';
+  if (/protein|meat|seafood|dairy|egg/.test(c)) return 'Protein & dairy';
+  if (c) return 'Pantry';
+  const n = String(food?.name || '').toLowerCase();
+  if (/\b(avocado|berry|berries|blueberries|strawberries|raspberries|banana|apple|lemon|lime|cilantro|parsley|onion|garlic|tomato|pepper|spinach|lettuce|cucumber|carrot|potato|camote|broccoli|broccolini|zucchini|mushroom|fruit|vegetable|pl[aá]tano|cebolla|ajo)\b/.test(n)) return 'Produce';
+  if (/\b(chicken|beef|pork|salmon|fish|tuna|shrimp|egg|eggs|yogurt|cheese|cotija|milk|turkey|pollo|huevo|queso|salm[oó]n)\b/.test(n)) return 'Protein & dairy';
+  return 'Pantry';
+}
+function display(amount, unit) {
+  const u = String(unit || '').toLowerCase();
+  if (u === 'g' && amount >= 1000) return `${round1(amount / 1000)} kg`;
+  if (u === 'ml' && amount >= 1000) return `${round1(amount / 1000)} L`;
+  return `${round1(amount)} ${unit}`;
+}
+
+async function publishedValid() {
+  const recipes = await CoachRecipe.find({ status: 'published' }).lean();
+  recipes.sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name));
+  const foodMap = await sazon.foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
+  const valid = recipes.filter((r) => {
+    try { return r.ingredients?.length && sazon.baseIngredients(r.ingredients, foodMap).length > 0; }
+    catch { return false; }
+  });
+  return { valid, foodMap };
+}
+
+function budgetsByKind(setup) {
+  const slots = engine.buildSlots(setup.mealCounts);
+  const budgets = engine.distributeBudgets(setup.targets, slots);
+  const out = {};
+  for (const kind of KINDS) {
+    const slot = slots.find((s) => s.type === kind);
+    out[kind] = slot ? budgets.get(slot.id)
+      : engine.representativeBudget(setup.targets, setup.mealCounts, kind);
+  }
+  return out;
+}
+
+async function catalog(setup, valid, foodMap) {
+  const budgets = budgetsByKind(setup);
+  const rows = [];
+  for (const r of valid) {
+    const portion = await sazon.scaledRecipe(r, budgets[r.category], foodMap);
+    rows.push({
+      id: String(r._id), name: r.name, description: r.description || '',
+      category: r.category, photoUrl: sazon.photoUrlFor(r),
+      budget: portion.budget, macros: portion.macros, fit: portion.fit,
+      ingredients: portion.ingredients,
+      ingredientNames: portion.ingredients.map((i) => i.name),
+    });
+  }
+  return rows;
+}
+
+async function recentlyUsed(userId, tenantId, plan, publishedIds) {
+  const plans = await SazonDayPlan.find({ userId, tenantId }).sort({ date: -1, updatedAt: -1 }).lean();
+  const events = [];
+  for (const p of plans) for (const s of p.selections || []) {
+    if (s.recipeId) events.push({ id: String(s.recipeId), at: new Date(`${p.date}T12:00:00Z`), source: 'day' });
+  }
+  for (const r of plan.recent || []) events.push({ id: String(r.recipeId), at: new Date(r.at), source: 'planner' });
+  events.sort((a, b) => b.at - a.at);
+  const seen = new Set(); const out = [];
+  for (const e of events) {
+    if (seen.has(e.id) || !publishedIds.has(e.id)) continue;
+    seen.add(e.id); out.push(e.id);
+  }
+  return out;
+}
+
+async function load(userId, tenantId, setup) {
+  let plan = await SazonPlanner.findOne({ userId, tenantId });
+  if (!plan) plan = await SazonPlanner.create({ userId, tenantId, setupFingerprint: fingerprint(setup) });
+  if (plan.setupFingerprint !== fingerprint(setup)) {
+    plan.checked = []; plan.setupFingerprint = fingerprint(setup); await plan.save();
+  }
+  return plan;
+}
+
+async function compute(userId, tenantId, plan, setup) {
+  const { valid, foodMap } = await publishedValid();
+  const rows = await catalog(setup, valid, foodMap);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const groceries = new Map();
+  let totalMacros = engine.zeroMacros(); let portions = 0;
+  const selections = []; const unavailable = [];
+  for (const sel of plan.selections) {
+    const recipe = byId.get(String(sel.recipeId));
+    if (!recipe) {
+      unavailable.push({ recipeId: String(sel.recipeId), times: sel.times,
+        message: 'A recipe in this plan is no longer on the menu and is not shopped.' });
+      continue;
+    }
+    selections.push({ recipeId: recipe.id, times: sel.times, recipe });
+    portions += sel.times;
+    totalMacros = engine.addMacros(totalMacros, engine.scaleMacros(recipe.macros, sel.times));
+    for (const ing of recipe.ingredients) {
+      if (!sel.times) continue;
+      const key = `${ing.foodId}|${ing.unit}`; const food = foodMap.get(ing.foodId);
+      if (!groceries.has(key)) groceries.set(key, { key, foodId: ing.foodId, name: ing.name,
+        unit: ing.unit, amount: 0, group: groupFor(food), servingNote: ing.servingNote || '',
+        servingSize: food?.servingSize || null, food, contributors: new Map() });
+      const line = groceries.get(key);
+      line.amount = round1(line.amount + ing.amount * sel.times);
+      // Recipe-photo provenance for the grocery UI (menu phase fills photos).
+      const prior = line.contributors.get(recipe.id);
+      line.contributors.set(recipe.id, {
+        recipeId: recipe.id, name: recipe.name, photoUrl: recipe.photoUrl || null,
+        category: recipe.category, times: sel.times, unit: ing.unit,
+        amountPerPortion: round1((prior?.amountPerPortion || 0) + ing.amount),
+        amount: round1((prior?.amount || 0) + ing.amount * sel.times),
+      });
+    }
+  }
+  const checked = new Set(plan.checked);
+  const groceryRows = [...groceries.values()].map(({ food, contributors, ...g }) => {
+    // Shopper count only from real unit-weight data, rounded up; exact
+    // amount stays secondary. Missing data = grams/ml only.
+    let count = null;
+    if (String(g.unit).toLowerCase() === 'g' && food?.groceryUnitGrams > 0 && food.groceryUnitLabel) {
+      const n = Math.ceil(g.amount / food.groceryUnitGrams);
+      count = { n, label: n === 1 ? food.groceryUnitLabel : (food.groceryUnitPlural || `${food.groceryUnitLabel}s`) };
+    } else if (!['g', 'kg', 'ml', 'l'].includes(String(g.unit).toLowerCase())) {
+      count = { n: Math.ceil(g.amount), label: g.unit };
+    }
+    return { ...g, count, exact: display(g.amount, g.unit),
+    contributors: [...contributors.values()].map((c) => ({ ...c, display: display(c.amount, c.unit) }))
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
+    display: count ? `${count.n} ${count.label}` : display(g.amount, g.unit),
+    checked: checked.has(g.key),
+    household: g.servingSize && !['g', 'kg', 'ml', 'l'].includes(String(g.unit).toLowerCase())
+      ? `${g.servingSize} ${g.unit} per serving` : null };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const coverage = KINDS.map((kind) => {
+    const occasions = (setup.mealCounts[kind] || 0) * plan.days;
+    const planned = selections.filter((s) => s.recipe.category === kind)
+      .reduce((a, s) => a + s.times, 0);
+    return { kind, occasions, planned, unplanned: Math.max(0, occasions - planned),
+      over: Math.max(0, planned - occasions) };
+  });
+  return {
+    days: plan.days, targets: setup.targets, mealCounts: setup.mealCounts,
+    catalog: rows, selections, unavailable,
+    recentIds: await recentlyUsed(userId, tenantId, plan, new Set(byId.keys())),
+    groceries: groceryRows, coverage,
+    averageDailyMacros: engine.roundMacros(engine.scaleMacros(totalMacros, 1 / plan.days)),
+    summary: { days: plan.days, portions, ingredients: groceryRows.length,
+      checked: groceryRows.filter((g) => g.checked).length,
+      occasions: coverage.reduce((a, c) => a + c.occasions, 0) },
+  };
+}
+
+async function getPlanner(userId, tenantId) {
+  const setup = await sazon.requireSetup(userId, tenantId);
+  return compute(userId, tenantId, await load(userId, tenantId, setup), setup);
+}
+
+async function searchCatalog(userId, tenantId, q = '') {
+  const setup = await sazon.requireSetup(userId, tenantId);
+  const { valid, foodMap } = await publishedValid();
+  const rows = await catalog(setup, valid, foodMap);
+  const needle = String(q).trim().toLowerCase();
+  if (!needle) return rows;
+  return rows.filter((r) => r.name.toLowerCase().includes(needle)
+    || r.category.includes(needle)
+    || r.ingredientNames.some((n) => n.toLowerCase().includes(needle)));
+}
+
+function defaultTimes(count, occasions) {
+  if (!count) return [];
+  const total = Math.max(occasions, count); // never drop a chosen recipe to 0
+  const base = Math.floor(total / count); const extra = total % count;
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+async function savePlanner(userId, tenantId, { days, selections } = {}) {
+  const setup = await sazon.requireSetup(userId, tenantId);
+  if (![1, 7, 30].includes(Number(days))) throw sazon.httpError(400, 'days must be 1, 7 or 30');
+  if (!Array.isArray(selections)) throw sazon.httpError(400, 'selections must be an array');
+  const { valid } = await publishedValid();
+  const byId = new Map(valid.map((r) => [String(r._id), r]));
+  const seen = new Set(); const clean = [];
+  for (const sel of selections) {
+    const id = String(sel?.recipeId || '');
+    if (seen.has(id)) continue; seen.add(id);
+    if (!mongoose.isValidObjectId(id) || !byId.has(id)) throw sazon.httpError(400, 'Selections must be published menu recipes');
+    const times = sel.times == null ? null : Number(sel.times);
+    if (times != null && (!Number.isInteger(times) || times < 0 || times > 500)) {
+      throw sazon.httpError(400, 'times must be a whole number 0-500');
+    }
+    clean.push({ recipeId: id, times, category: byId.get(id).category });
+  }
+  // A kind sent with all-null times gets the even default split.
+  for (const kind of KINDS) {
+    const group = clean.filter((s) => s.category === kind);
+    if (group.length && group.every((s) => s.times == null)) {
+      const defaults = defaultTimes(group.length, (setup.mealCounts[kind] || 0) * Number(days));
+      group.forEach((s, i) => { s.times = defaults[i]; });
+    }
+    group.forEach((s) => { if (s.times == null) s.times = 1; });
+  }
+  const plan = await load(userId, tenantId, setup);
+  plan.days = Number(days);
+  plan.selections = clean.map(({ recipeId, times }) => ({ recipeId, times }));
+  plan.checked = []; plan.setupFingerprint = fingerprint(setup);
+  const now = new Date();
+  const recent = [...clean.map((s) => ({ recipeId: s.recipeId, at: now })), ...(plan.recent || [])];
+  const rSeen = new Set();
+  plan.recent = recent.filter((r) => !rSeen.has(String(r.recipeId)) && rSeen.add(String(r.recipeId))).slice(0, 50);
+  await plan.save();
+  return compute(userId, tenantId, plan, setup);
+}
+
+async function saveChecks(userId, tenantId, { checked } = {}) {
+  const setup = await sazon.requireSetup(userId, tenantId);
+  const plan = await load(userId, tenantId, setup);
+  const keys = new Set((await compute(userId, tenantId, plan, setup)).groceries.map((g) => g.key));
+  plan.checked = [...new Set(Array.isArray(checked) ? checked : [])].filter((k) => keys.has(k));
+  await plan.save();
+  return compute(userId, tenantId, plan, setup);
+}
+
+module.exports = { getPlanner, savePlanner, saveChecks, searchCatalog, defaultTimes };

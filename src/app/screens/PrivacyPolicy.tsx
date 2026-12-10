@@ -2,16 +2,16 @@ import React from 'react';
 
 export function PrivacyPolicy() {
   return (
-    <div style={{ minHeight: '100vh', background: '#f9f7f2', padding: '0 0 80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--sazon-cream)', padding: '0 0 80px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
 
       {/* Header */}
-      <div style={{ background: '#1a5c35', padding: '32px 24px 28px' }}>
+      <div style={{ background: 'var(--sazon-burgundy)', padding: '32px 24px 28px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
-              <path d="M22 4L10 16h6l-4 12 12-16h-6L22 4z" fill="#c17a34" />
+              <path d="M22 4L10 16h6l-4 12 12-16h-6L22 4z" fill="#96682F" />
             </svg>
-            <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: 0.5 }}>NUTRA VIDA</span>
+            <span style={{ color: '#fff', fontWeight: 700, fontSize: 18, letterSpacing: 0.5 }}>SPARK'D SAZON</span>
           </div>
           <h1 style={{ color: '#fff', fontSize: 30, fontWeight: 800, margin: '0 0 6px' }}>Privacy Policy</h1>
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, margin: 0 }}>
@@ -23,7 +23,7 @@ export function PrivacyPolicy() {
       {/* Important notice banner */}
       <div style={{ background: '#fef3c7', borderBottom: '1px solid #f59e0b', padding: '14px 24px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto', fontSize: 13, color: '#92400e', lineHeight: 1.6 }}>
-          <strong>⚠️ Not Legal or Medical Advice.</strong> The information and features provided by Nutra Vida are for
+          <strong>⚠️ Not Legal or Medical Advice.</strong> The information and features provided by Spark'd Sazon are for
           general informational and wellness-tracking purposes only. Nothing in this app or on this website constitutes
           medical, nutritional, dietary, or health advice. Always consult a qualified healthcare professional before
           making changes to your diet, exercise, or health regimen.
@@ -33,9 +33,9 @@ export function PrivacyPolicy() {
       <div style={{ maxWidth: 760, margin: '0 auto', padding: '36px 24px' }}>
 
         {/* TOC */}
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
-          <p style={{ fontWeight: 700, color: '#1a5c35', margin: '0 0 10px', fontSize: 15 }}>Contents</p>
-          <ol style={{ margin: 0, paddingLeft: 20, color: '#374151', lineHeight: 2, fontSize: 14 }}>
+        <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px', marginBottom: 36 }}>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', margin: '0 0 10px', fontSize: 15 }}>Contents</p>
+          <ol style={{ margin: 0, paddingLeft: 20, color: 'var(--sazon-cocoa)', lineHeight: 2, fontSize: 14 }}>
             {[
               'Overview & Acceptance', 'Information We Collect', 'How We Use Your Information',
               'Legal Bases for Processing (GDPR)', 'Data Sharing & Disclosure', 'Data Retention',
@@ -55,7 +55,7 @@ export function PrivacyPolicy() {
         {/* ── 1 ── */}
         <Section title="1. Overview & Acceptance">
           <P>
-            Nutra Vida ("Company," "we," "our," or "us") operates the Nutra Vida mobile application and
+            Spark'd Sazon ("Company," "we," "our," or "us") operates the Spark'd Sazon mobile application and
             website (collectively, the <strong>"Service"</strong>). This Privacy Policy describes how we collect,
             use, store, disclose, and protect information about you when you use the Service.
           </P>
@@ -76,10 +76,10 @@ export function PrivacyPolicy() {
           <SubHeading>2.1 Information You Provide Directly</SubHeading>
           <ul style={listStyle}>
             <li><strong>Account data:</strong> name, email address, and hashed password when you register.</li>
-            <li><strong>Profile & body metrics:</strong> date of birth, biological sex, height, weight, activity level, and dietary goals — provided voluntarily to personalise your nutrition targets.</li>
+            <li><strong>Targets & setup:</strong> the daily macro targets and meals per day you enter.</li>
             <li><strong>Food & nutrition logs:</strong> meals, food items, portion sizes, and nutritional information you log manually, via barcode scan, or through food search.</li>
             <li><strong>User-generated content:</strong> notes, custom recipes, and feedback you submit.</li>
-            <li><strong>Payment information:</strong> if you purchase a subscription, payment is processed by a third-party provider (Stripe). We do not store your full card number or CVV.</li>
+            <li><strong>Payment information:</strong> if you purchase a subscription, payment is processed by Stripe through hosted Checkout. We never receive your card number.</li>
             <li><strong>Communications:</strong> messages you send to our support team.</li>
           </ul>
 
@@ -98,38 +98,20 @@ export function PrivacyPolicy() {
             shared with us or any third party.
           </P>
 
-          <SubHeading>2.4 Apple Health / HealthKit Integration (iOS only)</SubHeading>
+          <SubHeading>2.4 What Your Coach Can See</SubHeading>
           <P>
-            If you choose to connect Apple Health from your Profile on iOS, Nutra Vida reads only the
-            specific data types you grant access to, and only to power your nutrition targets and
-            daily progress on your profile:
+            Spark'd Sazon is Diana's coaching app. Diana (your coach) has read-only access to your
+            app activity: your targets and meal setup, recipes you choose, food you log,
+            daily totals, adherence and planner use. She uses this only to coach you and
+            improve her menu. Other clients cannot see your data. This product stores no
+            weight, activity or health data, and your data is never used for advertising
+            and never sold.
           </P>
-          <ul style={listStyle}>
-            <li><strong>Weight</strong> — to keep your calorie + macro targets accurate as your weight changes.</li>
-            <li><strong>Steps</strong> — to display your daily activity on your profile and metrics page.</li>
-            <li><strong>Active calories</strong> — same as steps.</li>
-            <li><strong>Exercise minutes</strong> — to display your daily exercise summary (we do not see the workout type).</li>
-            <li><strong>Sleep</strong> — to display your nightly sleep total.</li>
-          </ul>
-          <P>
-            With your permission we may also <strong>write</strong> a weight reading back to Apple Health
-            when you log it manually, so your reading stays consistent across the apps you use.
-          </P>
-          <P>
-            <strong>How HealthKit data is handled:</strong>
-          </P>
-          <ul style={listStyle}>
-            <li>HealthKit data is <strong>never used for advertising, marketing, or data mining</strong>, and is <strong>never sold or shared</strong> with third parties.</li>
-            <li>Synced values are stored on your authenticated, per-user account on our backend so your trends are available across your devices. They are scoped to your account and are not visible to other users.</li>
-            <li>Disconnecting Apple Health in Settings stops new syncs immediately. Previously synced entries remain on your account so your history isn't lost; deleting your account removes them along with all other personal data (see Section 6).</li>
-            <li>We do not request access to <strong>Clinical Health Records</strong> and do not read any clinical data types.</li>
-            <li>HealthKit data is not used to train AI models for users outside your account.</li>
-          </ul>
 
           <SubHeading>2.5 Information We Do Not Collect</SubHeading>
           <P>
             We do not collect precise GPS location, contacts, microphone audio, biometric identifiers
-            (e.g. fingerprints, Face ID), or information from third-party social networks unless you
+            or information from third-party social networks unless you
             explicitly grant such access.
           </P>
         </Section>
@@ -139,9 +121,9 @@ export function PrivacyPolicy() {
           <P>We use the information we collect for the following purposes:</P>
           <ul style={listStyle}>
             <li>To create and manage your account and authenticate your identity.</li>
-            <li>To calculate personalised nutrition targets, macro recommendations, and meal plans.</li>
-            <li>To power AI coaching features with context relevant to your stated goals.</li>
-            <li>To display your logged food and progress data back to you.</li>
+            <li>To portion coach recipes to the daily targets you enter and rebalance your day.</li>
+            <li>To estimate foods you describe or photograph for your log.</li>
+            <li>To display your logged food and plans back to you.</li>
             <li>To process payments and manage subscriptions.</li>
             <li>To send transactional communications (account verification, password reset, billing receipts).</li>
             <li>To diagnose technical issues and improve the performance and features of the Service.</li>
@@ -243,7 +225,7 @@ export function PrivacyPolicy() {
           <P>
             Depending on your jurisdiction, you may have the following rights regarding your personal data.
             To exercise any right, contact us at{' '}
-            <a href="mailto:privacy@getsparkd.life" style={linkStyle}>privacy@getsparkd.life</a>.
+            <a href="mailto:privacy@example.com" style={linkStyle}>privacy@example.com</a>.
             We will respond within 30 days (or as required by applicable law).
           </P>
           <ul style={listStyle}>
@@ -277,7 +259,7 @@ export function PrivacyPolicy() {
           </ul>
           <P>
             To exercise your California rights, email{' '}
-            <a href="mailto:privacy@getsparkd.life" style={linkStyle}>privacy@getsparkd.life</a>{' '}
+            <a href="mailto:privacy@example.com" style={linkStyle}>privacy@example.com</a>{' '}
             with "California Privacy Request" in the subject line. We may need to verify your identity
             before processing your request.
           </P>
@@ -295,7 +277,7 @@ export function PrivacyPolicy() {
             If we learn that we have inadvertently collected personal information from a child below the
             applicable age without verified parental consent, we will delete that information promptly.
             If you believe a child has provided us with personal data, please contact us immediately at{' '}
-            <a href="mailto:privacy@getsparkd.life" style={linkStyle}>privacy@getsparkd.life</a>.
+            <a href="mailto:privacy@example.com" style={linkStyle}>privacy@example.com</a>.
           </P>
         </Section>
 
@@ -304,7 +286,7 @@ export function PrivacyPolicy() {
           <Callout color="red">
             <strong>IMPORTANT — PLEASE READ CAREFULLY.</strong>
             <br /><br />
-            Nutra Vida is a <strong>general wellness and nutrition-tracking tool</strong>. It is{' '}
+            Spark'd Sazon is a <strong>general wellness and nutrition-tracking tool</strong>. It is{' '}
             <strong>NOT</strong> a medical device, a clinical nutrition service, or a substitute for
             professional medical, dietary, or healthcare advice, diagnosis, or treatment.
             <br /><br />
@@ -317,14 +299,14 @@ export function PrivacyPolicy() {
             licensed healthcare professional</strong> before beginning any diet, nutrition plan, or
             exercise programme, or if you have any questions regarding a medical condition. Never
             disregard professional medical advice or delay seeking it because of something you have
-            read or seen in Nutra Vida.
+            read or seen in Spark'd Sazon.
             <br /><br />
-            Nutra Vida expressly disclaims all liability for any health-related decisions you make
+            Spark'd Sazon expressly disclaims all liability for any health-related decisions you make
             based on information provided by the Service. Use of the Service in connection with any
             medical condition is entirely at your own risk.
           </Callout>
           <P>
-            Nutra Vida is <strong>not a HIPAA-covered entity</strong>. Health-related information you
+            Spark'd Sazon is <strong>not a HIPAA-covered entity</strong>. Health-related information you
             voluntarily enter into the app (e.g. weight, dietary goals) is not protected health
             information (PHI) as defined under HIPAA. We nonetheless treat this data with a high level
             of care and protect it as described in this policy.
@@ -342,7 +324,7 @@ export function PrivacyPolicy() {
           </P>
           <P>
             You acknowledge that nutritional data is provided <strong>"as is"</strong> and that you
-            use it entirely at your own risk. Nutra Vida shall not be liable for any harm, injury,
+            use it entirely at your own risk. Spark'd Sazon shall not be liable for any harm, injury,
             illness, or adverse outcome resulting from reliance on nutritional information displayed
             in the Service.
           </P>
@@ -351,7 +333,7 @@ export function PrivacyPolicy() {
         {/* ── 13 ── */}
         <Section title="13. No Guarantee of Results">
           <P>
-            Nutra Vida makes <strong>no guarantees, representations, or warranties</strong> that use
+            Spark'd Sazon makes <strong>no guarantees, representations, or warranties</strong> that use
             of the Service will result in weight loss, improved fitness, better health outcomes, or
             any other specific result. Individual results vary significantly based on factors entirely
             outside our control, including but not limited to genetics, medical conditions, adherence,
@@ -383,19 +365,7 @@ export function PrivacyPolicy() {
             credit, or compensation of any kind.
           </P>
 
-          <SubHeading>14.2 iOS App Store Purchases</SubHeading>
-          <P>
-            If you purchase a subscription through the Apple App Store, your payment is processed by
-            Apple, not Nutra Vida. <strong>We have no ability to issue refunds for App Store purchases.</strong>{' '}
-            Any refund requests for App Store transactions must be submitted directly to Apple at{' '}
-            <a href="https://reportaproblem.apple.com" style={linkStyle} target="_blank" rel="noreferrer">
-              reportaproblem.apple.com
-            </a>
-            . Apple's own refund policy governs such requests and we make no representation that
-            Apple will grant a refund.
-          </P>
-
-          <SubHeading>14.3 Subscription Cancellation</SubHeading>
+          <SubHeading>14.2 Subscription Cancellation</SubHeading>
           <P>
             You may cancel your subscription at any time. Cancellation is effective at the{' '}
             <strong>end of your current billing period</strong> — you will continue to have access
@@ -404,20 +374,15 @@ export function PrivacyPolicy() {
           </P>
           <P>To cancel your subscription:</P>
           <ul style={listStyle}>
-            <li><strong>iOS:</strong> Go to iPhone Settings → [Your Name] → Subscriptions → Nutra Vida → Cancel Subscription.</li>
-            <li><strong>Web:</strong> Go to Settings → Manage Subscription → Cancel.</li>
+            <li>Settings → Manage Subscription opens the Stripe Billing Portal, where you can cancel.</li>
           </ul>
 
-          <SubHeading>14.4 Uninstalling the App Does Not Cancel Your Subscription</SubHeading>
+          <SubHeading>14.3 Deleting Your Account</SubHeading>
           <Callout color="yellow">
-            <strong>Important:</strong> Deleting or uninstalling the Nutra Vida app from your device
-            does <strong>NOT</strong> cancel your subscription. You will continue to be billed until
-            you explicitly cancel through the App Store or your account settings as described above.
-            Nutra Vida is not responsible for charges that result from failure to cancel prior to
-            uninstalling the app.
+            <strong>Important:</strong> Cancel your Stripe subscription in the Billing Portal before deleting your account.
           </Callout>
 
-          <SubHeading>14.5 Price Changes</SubHeading>
+          <SubHeading>14.4 Price Changes</SubHeading>
           <P>
             We reserve the right to change subscription prices at any time. If we change the price
             of your subscription, we will provide reasonable advance notice. Your continued use of
@@ -426,13 +391,6 @@ export function PrivacyPolicy() {
             takes effect.
           </P>
 
-          <SubHeading>14.6 Free Trials</SubHeading>
-          <P>
-            If we offer a free trial, it will automatically convert to a paid subscription at the
-            end of the trial period unless cancelled beforehand. <strong>You will be charged the
-            full subscription price if you do not cancel before the trial ends.</strong> We are not
-            obligated to remind you before a trial converts to a paid plan.
-          </P>
         </Section>
 
         {/* ── 14 ── */}
@@ -459,13 +417,12 @@ export function PrivacyPolicy() {
             their privacy policies:
           </P>
           <ul style={listStyle}>
+            <li><strong>Stripe</strong> — subscription checkout and billing</li>
             <li><strong>Open Food Facts</strong> — open food product database (<a href="https://world.openfoodfacts.org/privacy" style={linkStyle} target="_blank" rel="noreferrer">privacy policy</a>)</li>
             <li><strong>USDA FoodData Central</strong> — US government nutritional data (public API, no personal data transmitted)</li>
-            <li><strong>Stripe</strong> — payment processing (<a href="https://stripe.com/privacy" style={linkStyle} target="_blank" rel="noreferrer">privacy policy</a>)</li>
-            <li><strong>Vercel</strong> — hosting infrastructure (<a href="https://vercel.com/legal/privacy-policy" style={linkStyle} target="_blank" rel="noreferrer">privacy policy</a>)</li>
           </ul>
           <P>
-            Nutra Vida has no control over, and assumes no responsibility for, the content, privacy
+            Spark'd Sazon has no control over, and assumes no responsibility for, the content, privacy
             policies, or practices of any third-party websites or services. Your interactions with
             those services are governed solely by their own terms and policies.
           </P>
@@ -487,7 +444,7 @@ export function PrivacyPolicy() {
             immediate account termination without refund.
           </P>
           <P>
-            Nutra Vida makes no representation that the Service is appropriate or available for use
+            Spark'd Sazon makes no representation that the Service is appropriate or available for use
             outside the United States. Those who access the Service from other locations do so at
             their own initiative and are solely responsible for compliance with local laws.
           </P>
@@ -496,7 +453,7 @@ export function PrivacyPolicy() {
         {/* ── 16 ── */}
         <Section title="17. International Data Transfers">
           <P>
-            Nutra Vida is operated from the United States. If you access the Service from outside
+            Spark'd Sazon is operated from the United States. If you access the Service from outside
             the United States, your information may be transferred to, stored, and processed in the
             United States or other countries where our service providers operate. These countries
             may have data protection laws that differ from those in your jurisdiction.
@@ -515,12 +472,12 @@ export function PrivacyPolicy() {
         {/* ── 17 ── */}
         <Section title="17. Limitation of Liability">
           <Callout color="red">
-            <strong>TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, NUTRA VIDA, ITS OFFICERS,
+            <strong>TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, SPARK'D SAZON, ITS OFFICERS,
             DIRECTORS, EMPLOYEES, SHAREHOLDERS, CONTRACTORS, AGENTS, LICENSORS, SUCCESSORS, AND
             SERVICE PROVIDERS SHALL HAVE ABSOLUTELY NO LIABILITY WHATSOEVER TO YOU OR ANY THIRD
             PARTY FOR ANY CLAIM, LOSS, OR DAMAGE OF ANY KIND.</strong>
             <br /><br />
-            WITHOUT LIMITING THE FOREGOING, IN NO EVENT SHALL ANY NUTRA VIDA PARTY BE LIABLE FOR:
+            WITHOUT LIMITING THE FOREGOING, IN NO EVENT SHALL ANY SPARK'D SAZON PARTY BE LIABLE FOR:
             <br /><br />
             (a) ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES;<br />
             (b) LOSS OF PROFITS, REVENUE, DATA, GOODWILL, OR BUSINESS OPPORTUNITIES;<br />
@@ -537,7 +494,7 @@ export function PrivacyPolicy() {
             NEGLIGENCE), STRICT LIABILITY, STATUTE, OR ANY OTHER LEGAL THEORY, AND EVEN IF GET
             SPARKD HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
             <br /><br />
-            <strong>TO THE MAXIMUM EXTENT PERMITTED BY LAW, NUTRA VIDA'S TOTAL CUMULATIVE
+            <strong>TO THE MAXIMUM EXTENT PERMITTED BY LAW, SPARK'D SAZON'S TOTAL CUMULATIVE
             LIABILITY TO YOU FOR ALL CLAIMS ARISING OUT OF OR RELATED TO THE SERVICE IS ZERO (£0 / $0 / €0).</strong>
             <br /><br />
             CERTAIN JURISDICTIONS DO NOT ALLOW THE EXCLUSION OR LIMITATION OF LIABILITY FOR
@@ -566,7 +523,7 @@ export function PrivacyPolicy() {
         {/* ── 19 ── */}
         <Section title="19. Indemnification">
           <P>
-            You agree to defend, indemnify, and hold harmless Nutra Vida and its officers, directors,
+            You agree to defend, indemnify, and hold harmless Spark'd Sazon and its officers, directors,
             employees, contractors, agents, licensors, and service providers from and against any and
             all claims, damages, obligations, losses, liabilities, costs, and expenses (including
             reasonable attorneys' fees) arising from:
@@ -594,7 +551,7 @@ export function PrivacyPolicy() {
             documents-only basis.
           </P>
           <P>
-            <strong>Class Action Waiver:</strong> You and Nutra Vida agree that each may bring claims
+            <strong>Class Action Waiver:</strong> You and Spark'd Sazon agree that each may bring claims
             against the other only in your or its individual capacity and not as a plaintiff or class
             member in any purported class, representative, or collective action or proceeding. No
             arbitrator shall have authority to consolidate more than one person's claims.
@@ -645,22 +602,22 @@ export function PrivacyPolicy() {
           <P>
             For privacy-related questions, requests, or complaints, please contact our Privacy Team:
           </P>
-          <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px 24px', marginTop: 8 }}>
-            <p style={{ margin: '0 0 6px', fontWeight: 700, color: '#1a5c35', fontSize: 16 }}>Nutra Vida — Privacy Team</p>
-            <p style={{ margin: '0 0 4px', color: '#374151', fontSize: 15 }}>
-              📧 <a href="mailto:privacy@getsparkd.life" style={linkStyle}>privacy@getsparkd.life</a>
+          <div style={{ background: '#fff', border: '1px solid var(--sazon-border)', borderRadius: 12, padding: '20px 24px', marginTop: 8 }}>
+            <p style={{ margin: '0 0 6px', fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 16 }}>Spark'd Sazon — Privacy Team</p>
+            <p style={{ margin: '0 0 4px', color: 'var(--sazon-cocoa)', fontSize: 15 }}>
+              📧 <a href="mailto:privacy@example.com" style={linkStyle}>privacy@example.com</a>
             </p>
-            <p style={{ margin: '0 0 4px', color: '#374151', fontSize: 15 }}>
-              🌐 <a href="https://getsparkd.life" style={linkStyle} target="_blank" rel="noreferrer">getsparkd.life</a>
+            <p style={{ margin: '0 0 4px', color: 'var(--sazon-cocoa)', fontSize: 15 }}>
+              🌐 <a href="https://this app" style={linkStyle} target="_blank" rel="noreferrer">this app</a>
             </p>
-            <p style={{ margin: '12px 0 0', color: '#6b7280', fontSize: 13, borderTop: '1px solid #f3f4f6', paddingTop: 12 }}>
+            <p style={{ margin: '12px 0 0', color: 'var(--sazon-muted)', fontSize: 13, borderTop: '1px solid var(--sazon-surface)', paddingTop: 12 }}>
               We aim to respond to all privacy requests within <strong>30 days</strong>. EEA/UK
               residents who are unsatisfied with our response may escalate to their local data
               protection authority.
             </p>
           </div>
 
-          <div style={{ marginTop: 32, padding: '16px 20px', background: '#f3f4f6', borderRadius: 10, fontSize: 12, color: '#6b7280', lineHeight: 1.6 }}>
+          <div style={{ marginTop: 32, padding: '16px 20px', background: 'var(--sazon-surface)', borderRadius: 10, fontSize: 12, color: 'var(--sazon-muted)', lineHeight: 1.6 }}>
             <strong>Legal Disclaimer:</strong> This Privacy Policy is provided for informational purposes
             and represents a good-faith effort to comply with applicable privacy laws. It does not
             constitute legal advice. Laws vary by jurisdiction and change over time. We recommend
@@ -676,19 +633,19 @@ export function PrivacyPolicy() {
 // ── Layout helpers ────────────────────────────────────────────────────────────
 
 const listStyle: React.CSSProperties = {
-  paddingLeft: 20, color: '#374151', lineHeight: 1.9, margin: '0 0 8px',
+  paddingLeft: 20, color: 'var(--sazon-cocoa)', lineHeight: 1.9, margin: '0 0 8px',
 };
 
 const linkStyle: React.CSSProperties = {
-  color: '#1a5c35', fontWeight: 600, textDecoration: 'underline',
+  color: 'var(--sazon-burgundy)', fontWeight: 600, textDecoration: 'underline',
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section style={{ marginBottom: 40 }}>
       <h2 style={{
-        fontSize: 17, fontWeight: 700, color: '#1a5c35',
-        borderBottom: '2px solid #c17a34', paddingBottom: 8,
+        fontSize: 17, fontWeight: 700, color: 'var(--sazon-burgundy)',
+        borderBottom: '2px solid var(--sazon-gold)', paddingBottom: 8,
         marginBottom: 16, marginTop: 0,
       }}>
         {title}
@@ -700,7 +657,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function SubHeading({ children }: { children: React.ReactNode }) {
   return (
-    <p style={{ fontWeight: 700, color: '#111827', marginBottom: 4, marginTop: 16, fontSize: 15 }}>
+    <p style={{ fontWeight: 700, color: 'var(--sazon-espresso)', marginBottom: 4, marginTop: 16, fontSize: 15 }}>
       {children}
     </p>
   );
@@ -708,7 +665,7 @@ function SubHeading({ children }: { children: React.ReactNode }) {
 
 function P({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
   return (
-    <p style={{ color: '#374151', lineHeight: 1.75, marginTop: 0, marginBottom: 10, ...style }}>
+    <p style={{ color: 'var(--sazon-cocoa)', lineHeight: 1.75, marginTop: 0, marginBottom: 10, ...style }}>
       {children}
     </p>
   );

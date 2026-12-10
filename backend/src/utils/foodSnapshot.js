@@ -36,38 +36,4 @@ function normalizeFoodLineItem(rawLineItem = {}) {
   };
 }
 
-function normalizeLineItemsFromIngredients(ingredients = []) {
-  if (!Array.isArray(ingredients)) return [];
-
-  return ingredients.map((ingredient) => {
-    if (typeof ingredient === 'string') {
-      return {
-        foodItem: {
-          name: ingredient,
-          source: 'manual',
-        },
-        quantity: 1,
-      };
-    }
-
-    return normalizeFoodLineItem(ingredient);
-  });
-}
-
-function normalizeMealPlanEntry(entry = {}) {
-  const lineItems = Array.isArray(entry.lineItems) && entry.lineItems.length > 0
-    ? entry.lineItems.map(normalizeFoodLineItem)
-    : normalizeLineItemsFromIngredients(entry.ingredients);
-
-  return {
-    ...entry,
-    lineItems,
-    ingredients: lineItems.map((lineItem) => lineItem.foodItem.name).filter(Boolean),
-  };
-}
-
-module.exports = {
-  normalizeFoodSnapshot,
-  normalizeFoodLineItem,
-  normalizeMealPlanEntry,
-};
+module.exports = { normalizeFoodSnapshot, normalizeFoodLineItem };

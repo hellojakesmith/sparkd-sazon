@@ -27,18 +27,18 @@ export function EmptyState({
       transition={spring.smooth}
       className="flex flex-col items-center justify-center py-16 px-6 text-center"
     >
-      <div className="w-14 h-14 rounded-full bg-[#F5F5F5] flex items-center justify-center mb-4">
-        <Icon className="w-7 h-7 text-[#ADADAD]" strokeWidth={1.5} />
+      <div className="w-14 h-14 rounded-full bg-[var(--sazon-surface)] flex items-center justify-center mb-4">
+        <Icon className="w-7 h-7 text-[var(--sazon-faint)]" strokeWidth={1.5} />
       </div>
-      <p className="text-[16px] font-semibold text-[#6B7280]">{title}</p>
+      <p className="text-[16px] font-semibold text-[var(--sazon-muted)]">{title}</p>
       {subtitle && (
-        <p className="text-[13px] text-[#ADADAD] mt-1 max-w-[240px]">{subtitle}</p>
+        <p className="text-[13px] text-[var(--sazon-faint)] mt-1 max-w-[240px]">{subtitle}</p>
       )}
       {actionLabel && (actionTo || onAction) && (
         actionTo ? (
           <Link
             to={actionTo}
-            className="mt-5 h-11 px-6 rounded-full bg-[#2F5D50] text-white text-[14px] font-bold flex items-center justify-center shadow-[0_4px_14px_rgba(47,93,80,0.25)] active:scale-[0.97] transition-transform"
+            className="mt-5 h-11 px-6 rounded-full bg-[var(--sazon-burgundy)] text-white text-[14px] font-bold flex items-center justify-center shadow-[0_4px_14px_rgb(var(--sazon-burgundy-rgb)/0.25)] active:scale-[0.97] transition-transform"
           >
             {actionLabel}
           </Link>
@@ -46,7 +46,7 @@ export function EmptyState({
           <button
             type="button"
             onClick={onAction}
-            className="mt-5 h-11 px-6 rounded-full bg-[#2F5D50] text-white text-[14px] font-bold flex items-center justify-center shadow-[0_4px_14px_rgba(47,93,80,0.25)] active:scale-[0.97] transition-transform"
+            className="mt-5 h-11 px-6 rounded-full bg-[var(--sazon-burgundy)] text-white text-[14px] font-bold flex items-center justify-center shadow-[0_4px_14px_rgb(var(--sazon-burgundy-rgb)/0.25)] active:scale-[0.97] transition-transform"
           >
             {actionLabel}
           </button>

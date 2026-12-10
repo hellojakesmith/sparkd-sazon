@@ -1,43 +1,22 @@
 import { apiClient } from './api';
 
 export interface SubscriptionStatus {
-  hasSubscription: boolean;
-  status: string;
-  isActive: boolean;
-  provider: 'apple' | 'stripe' | null;
-  currentPeriodEnd: string | null;
-  willCancelAtPeriodEnd: boolean;
-  environment: 'Sandbox' | 'Production' | 'Xcode' | null;
+  hasSubscription: boolean; status: string; isActive: boolean;
+  provider: 'stripe' | null; plan: 'monthly' | 'yearly' | null;
+  currentPeriodEnd: string | null; willCancelAtPeriodEnd: boolean;
 }
-
+export interface BillingConfig {
+  configured: boolean; testMode: boolean; publishableKey: string | null;
+  plans: Array<{ id: 'monthly' | 'yearly'; label: string; period: string; intended: string; price: string | null }>;
+}
+async function data<T>(p: Promise<{ success: boolean; data?: T; message?: string }>): Promise<T> {
+  const r = await p;
+  if (!r.success || !r.data) throw new Error(r.message || 'Billing request failed');
+  return r.data;
+}
 export const subscriptionService = {
-  /** Get the current user's subscription status from backend. */
-  async getStatus(): Promise<SubscriptionStatus> {
-    const response = await apiClient.get<SubscriptionStatus>('/iap/subscription-status');
-    if (!response.success || !response.data) {
-      throw new Error(response.message || 'Failed to fetch subscription status');
-    }
-    return response.data;
-  },
-
-  /**
-   * Resubscribe an already-logged-in user via a fresh Apple IAP purchase.
-   * Call after `iapService.purchaseSubscription()` returns a receipt/JWS.
-   */
-  async resubscribeWithApple(purchase: {
-    receipt: string | null;
-    jwsRepresentation: string | null;
-    productIdentifier: string;
-    transactionId: string;
-    environment: string | null;
-  }): Promise<SubscriptionStatus> {
-    const response = await apiClient.post<{ subscription: SubscriptionStatus }>(
-      '/iap/resubscribe',
-      purchase
-    );
-    if (!response.success || !response.data) {
-      throw new Error(response.message || 'Failed to resubscribe');
-    }
-    return response.data.subscription as unknown as SubscriptionStatus;
-  },
+  getStatus: () => data(apiClient.get<SubscriptionStatus>('/billing/status')),
+  getConfig: () => data(apiClient.get<BillingConfig>('/billing/config')),
+  checkout: (plan: 'monthly' | 'yearly') => data(apiClient.post<{ url: string }>('/billing/checkout', { plan })),
+  portal: () => data(apiClient.post<{ url: string }>('/billing/portal')),
 };

@@ -1,68 +1,8 @@
 import { useEffect } from 'react';
 import { RouterProvider } from 'react-router-dom';
-import { App as CapApp } from '@capacitor/app';
-import { Browser } from '@capacitor/browser';
-import { Capacitor } from '@capacitor/core';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
 import { AppProvider } from './context/AppContext';
-import { iapService } from './services/iapService';
 import { router } from './routes';
-
-// ─── Deep-link handler ────────────────────────────────────────────────────────
-// Listens for getsparkd:// URLs coming back from Stripe Checkout (or any other
-// in-app browser) and handles the result inside the app.
-function DeepLinkHandler() {
-  const { refreshUser } = useAuth();
-
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-
-    const listener = CapApp.addListener('appUrlOpen', async ({ url }) => {
-      try {
-        // Close the in-app browser if it's still open
-        await Browser.close().catch(() => {});
-
-        const parsed = new URL(url);
-
-        if (parsed.host === 'workout-purchase-success') {
-          // Webhook has (or will) unlock the product server-side.
-          // Refresh the user object so purchased_workout_products is up-to-date.
-          await refreshUser();
-          // Navigate to the AI Coach area
-          router.navigate('/ai');
-        }
-
-        if (parsed.host === 'workout-purchase-cancel') {
-          router.navigate('/ai');
-        }
-      } catch {
-        // Malformed URL — ignore
-      }
-    });
-
-    return () => {
-      listener.then((l) => l.remove());
-    };
-  }, [refreshUser]);
-
-  return null;
-}
-
-// Initialize StoreKit 2 transaction listeners on native iOS at app startup.
-// Required so pending transactions (e.g. from a purchase that completed while
-// the app was closed) are delivered to the app.
-function IAPInitializer() {
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    if (Capacitor.getPlatform() !== 'ios') return;
-
-    iapService.initialize().catch((err) => {
-      console.error('[App] iapService.initialize failed:', err);
-    });
-  }, []);
-
-  return null;
-}
 
 function PullToRefreshHandler() {
   useEffect(() => {
@@ -128,8 +68,6 @@ export default function App() {
   return (
     <AuthProvider>
       <AppProvider>
-        <DeepLinkHandler />
-        <IAPInitializer />
         <PullToRefreshHandler />
         <RouterProvider router={router} />
       </AppProvider>
