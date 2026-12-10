@@ -19,7 +19,7 @@ const FEATURES = [
 export function Resubscribe() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const [config, setConfig] = useState<BillingConfig | null>(null);
   const [selected, setSelected] = useState<'monthly' | 'yearly'>('monthly');
   const [busy, setBusy] = useState(false);
@@ -85,8 +85,12 @@ export function Resubscribe() {
           ))}
         </div>
         {!config?.configured && (
-          <p className="text-center text-[12px] font-semibold text-amber-700">
-            Stripe checkout is not configured here — intended pricing shown for development.
+          <p className="text-center text-[12px] font-semibold text-amber-700 leading-relaxed">
+            {user?.role === 'coach' ? (
+              <>Stripe checkout isn't fully configured yet. Check the price IDs and status in the{' '}
+                <Link to="/coach#billing-stripe" className="underline text-[var(--sazon-burgundy)]">
+                  coach panel under Billing — Stripe price IDs</Link>.</>
+            ) : "Subscriptions aren't available right now. Please try again soon."}
           </p>
         )}
         <Button variant="exotic" className="w-full" size="lg" disabled={busy || !config?.configured}

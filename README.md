@@ -272,9 +272,20 @@ Stripe dashboard setup (test mode first — same steps, test keys/prices):
    `trial_will_end` webhook only syncs state and logs — we send no trial
    email ourselves).
 5. Env: backend `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
-   `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`,
-   `PUBLIC_WEB_URL`; frontend `VITE_STRIPE_PUBLISHABLE_KEY` (documented;
-   hosted Checkout redirect does not require it).
+   `STRIPE_WEBHOOK_SECRET`, `PUBLIC_WEB_URL`; frontend
+   `VITE_STRIPE_PUBLISHABLE_KEY` (documented; hosted Checkout redirect does
+   not require it). Keys are env only — never the DB or any UI. **Price IDs
+   can be pasted in the coach panel Billing section instead**
+   (`/api/v1/billing/stripe-settings`, coach-only): each ID is verified
+   against Stripe before saving (must exist, be active and recurring, and
+   bill every 1 month / 1 year respectively; an amount/currency other than
+   $5/$50 USD saves with a warning, and with no secret key configured yet a
+   well-formed ID saves unverified). A saved ID overrides env and applies
+   immediately, no restart; clearing it returns to the optional
+   `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_YEARLY` env fallback. Changing a
+   price never strands existing subscribers — webhook plan mapping falls
+   back to the subscription price's interval. The settings endpoint reports
+   keys as configured/not booleans only, never values.
 6. Test without live money: Stripe test cards (4242…; 4000 0000 0000 0341
    for a renewal failure), `stripe listen --forward-to
    localhost:8000/api/v1/billing/webhook` (use the CLI's `whsec_…` as

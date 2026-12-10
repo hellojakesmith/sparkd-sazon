@@ -20,6 +20,33 @@ export interface Coupon {
   validFrom: string | null; validUntil: string | null;
   active: boolean; newUsersOnly: boolean; redemptionCount: number;
 }
+/** Coach-only Stripe price-ID settings. Price IDs only — secret keys never
+ *  leave the server env, so the stripe block is configured-or-not booleans. */
+export interface StripePriceSetting {
+  effectivePriceId: string | null; appPriceId: string | null; envPriceId: string | null;
+  source: 'app' | 'env' | null;
+  expectedAmount: number; expectedCurrency: string; interval: 'month' | 'year';
+}
+export interface StripeSettings {
+  prices: { monthly: StripePriceSetting; yearly: StripePriceSetting };
+  stripe: {
+    secretKeyConfigured: boolean; webhookSecretConfigured: boolean;
+    publishableKeyConfigured: boolean; paywallEnabled: boolean; testMode: boolean;
+  };
+}
+/** One price checked against Stripe. A differing amount comes back as a
+ *  warning, not an error; bad format / not found / inactive / not recurring /
+ *  wrong interval are 400s whose server message is shown as-is. */
+export interface StripePriceVerification {
+  status: 'verified' | 'unverified'; priceId: string | null; active: boolean | null;
+  amount: number | null; currency: string | null; interval: string | null;
+  intervalCount: number | null; formattedAmount: string | null; warning: string | null;
+}
+export type StripeVerification = {
+  monthly: StripePriceVerification | null; yearly: StripePriceVerification | null;
+};
+/** Absent = unchanged; a string sets the app value; null/'' clears it. */
+export interface StripePriceIdsBody { monthlyPriceId?: string | null; yearlyPriceId?: string | null }
 export interface CouponRedemption {
   id: string; couponId: string; code: string;
   user: { id: string; email: string; name: string | null } | null;
@@ -29,6 +56,13 @@ async function data<T>(p: Promise<{ success: boolean; data?: T; message?: string
   const r = await p;
   if (!r.success || !r.data) throw new Error(r.message || 'Billing request failed');
   return r.data;
+}
+/** PUT returns the settings plus a verification block; accept the settings
+ *  either spread at the top level or nested under `settings`. */
+function settingsWithVerification(
+  r: StripeSettings & { verification: StripeVerification } | { settings: StripeSettings; verification: StripeVerification },
+): StripeSettings & { verification: StripeVerification } {
+  return 'settings' in r ? { ...r.settings, verification: r.verification } : r;
 }
 export const subscriptionService = {
   getStatus: () => data(apiClient.get<SubscriptionStatus>('/billing/status')),
@@ -40,6 +74,12 @@ export const subscriptionService = {
   redeemCoupon: (code: string, source: 'paywall' | 'settings') =>
     data(apiClient.post<{ code: string; freeUntil: string | null; lifetime: boolean }>('/billing/coupons/redeem', { code, source })),
   // Coach panel
+  getStripeSettings: () => data(apiClient.get<StripeSettings>('/billing/stripe-settings')),
+  updateStripeSettings: async (body: StripePriceIdsBody) => settingsWithVerification(await data(
+    apiClient.put<StripeSettings & { verification: StripeVerification } | { settings: StripeSettings; verification: StripeVerification }>('/billing/stripe-settings', body))),
+  /** Check IDs against Stripe without saving; omit an ID to check the effective one. */
+  testStripeSettings: async (body: StripePriceIdsBody = {}) =>
+    (await data(apiClient.post<{ verification: StripeVerification }>('/billing/stripe-settings/test', body))).verification,
   listCoupons: async () => (await data(apiClient.get<{ coupons: Coupon[] }>('/billing/coupons'))).coupons,
   createCoupon: (body: Record<string, unknown>) => data(apiClient.post<Coupon>('/billing/coupons', body)),
   updateCoupon: (id: string, body: Record<string, unknown>) => data(apiClient.put<Coupon>(`/billing/coupons/${id}`, body)),
