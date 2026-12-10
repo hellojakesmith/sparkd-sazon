@@ -1,4 +1,5 @@
 import { apiClient } from './api';
+import { API_BASE_URL } from './apiBase';
 
 /**
  * Spark'd Sazon API — typed to the v1 contract.
@@ -218,7 +219,6 @@ export function addDays(date: string, days: number): string {
   return localDateString(new Date(y, m - 1, d + days));
 }
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1').replace(/\/$/, '');
 
 /**
  * photoUrl arrives null or '/sazon/recipes/<id>/photo' relative to the API base.

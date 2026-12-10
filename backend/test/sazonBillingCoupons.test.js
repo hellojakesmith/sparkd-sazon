@@ -34,11 +34,12 @@ let seq = 0;
 const uniq = (p) => `${p}_${++seq}`;
 
 // Mock Stripe: records checkout params; subscription objects served by id.
-const mock = { checkouts: [], subs: new Map(), lists: new Map() };
+const mock = { checkouts: [], subs: new Map(), lists: new Map(), sessions: new Map() };
 const stripeMock = {
   prices: { retrieve: async (id) => ({ id, active: true, currency: 'usd', unit_amount: id.includes('year') ? 5000 : 500 }) },
   customers: { create: async (a) => ({ id: `cus_${a.metadata.userId.slice(-8)}` }) },
-  checkout: { sessions: { create: async (p) => { mock.checkouts.push(p); return { url: 'https://checkout.example/s' }; } } },
+  checkout: { sessions: { create: async (p) => { mock.checkouts.push(p); return { url: 'https://checkout.example/s' }; },
+    retrieve: async (id) => { const s = mock.sessions.get(id); if (!s) throw new Error('no session'); return s; } } },
   billingPortal: { sessions: { create: async () => ({ url: 'https://portal.example' }) } },
   subscriptions: {
     retrieve: async (id) => { const s = mock.subs.get(id); if (!s) throw new Error(`no mock sub ${id}`); return s; },
@@ -393,4 +394,83 @@ maybe('sample coupons: every use case, dev-seed only, idempotent, failures fail'
   await assert.rejects(async () => coupons.redeemCoupon(stacker, 'SAMPLEWELCOME'), /new users only/);
   const { user: life } = await makeUser('samplelife');
   assert.equal((await coupons.redeemCoupon(life, 'SAMPLELIFETIME')).lifetime, true);
+});
+
+maybe('registration payment: checkout trial+card, abandoned locked, resume, verify-session, duplicate, coupon/dev', async () => {
+  process.env.PAYWALL_ENABLED = 'true';
+  try {
+    // Public config is the frontend's source of truth (no Vite flag).
+    const cfg = await call('GET', '/billing/config');
+    assert.equal(cfg.status, 200); assert.equal(cfg.json.data.paywallEnabled, true);
+    const reg = await call('POST', '/auth/register', { body: { email: 'payflow@test.local',
+      password: 'test-pass-1', firstName: 'Pay', phoneNumber: '512-555-0149' } });
+    assert.equal(reg.status, 201, reg.text);
+    let token = reg.json.data.accessToken;
+    // Not entitled: data routes locked until payment or coupon.
+    assert.equal((await call('GET', '/meals', { token })).status, 402);
+    const co = await call('POST', '/billing/checkout', { token, body: { plan: 'monthly', flow: 'registration' } });
+    assert.equal(co.status, 200, co.text);
+    const p = mock.checkouts.at(-1);
+    assert.equal(p.subscription_data.trial_period_days, 7);
+    assert.equal(p.payment_method_collection, 'always');
+    assert.match(p.cancel_url, /\/register\/payment\?canceled=1$/);
+    // Abandoned: duplicate registration directs to login; login resumes, still locked.
+    const dup = await call('POST', '/auth/register', { body: { email: 'payflow@test.local',
+      password: 'test-pass-1', phoneNumber: '512-555-0149' } });
+    assert.equal(dup.status, 409); assert.equal(dup.json.code, 'email_already_registered');
+    assert.match(dup.json.message, /Log in to finish setting up payment/);
+    const login = await call('POST', '/auth/login', { body: { email: 'payflow@test.local', password: 'test-pass-1' } });
+    assert.equal(login.status, 200, login.text); token = login.json.data.accessToken;
+    assert.equal((await call('GET', '/meals', { token })).status, 402);
+    assert.equal((await call('POST', '/billing/checkout', { token, body: { plan: 'yearly' } })).status, 200);
+    // Success BEFORE webhook: server verifies the session with Stripe.
+    const user = await User.findOne({ email: 'payflow@test.local' });
+    const sub = subObj(uniq('sub'), user, { status: 'trialing', price: 'price_year',
+      trialStart: nowS(), trialEnd: nowS() + 7 * DAY });
+    mock.sessions.set('cs_test_payflow', { id: 'cs_test_payflow', status: 'complete',
+      client_reference_id: String(user._id), metadata: { userId: String(user._id) }, subscription: sub });
+    const v = await call('POST', '/billing/verify-session', { token, body: { sessionId: 'cs_test_payflow' } });
+    assert.equal(v.status, 200, v.text); assert.equal(v.json.data.isActive, true);
+    assert.notEqual((await call('GET', '/meals', { token })).status, 402);
+    // Someone else's session is refused; late webhook applies idempotently.
+    const { token: other } = await makeUser('sessionthief');
+    assert.equal((await call('POST', '/billing/verify-session', { token: other, body: { sessionId: 'cs_test_payflow' } })).status, 403);
+    await hook(evt('customer.subscription.updated', sub));
+    assert.equal((await billing.status(await fresh(user))).isActive, true);
+    // Coupon at registration skips Stripe entirely.
+    await coupons.createCoupon(coach._id, { code: 'SKIPPAY', durationAmount: 30, durationUnit: 'days' });
+    const before = mock.checkouts.length;
+    const creg = await call('POST', '/auth/register', { body: { email: 'couponpay@test.local',
+      password: 'test-pass-1', phoneNumber: '512-555-0150', couponCode: 'SKIPPAY' } });
+    assert.equal(creg.status, 201, creg.text); assert.equal(mock.checkouts.length, before);
+    assert.notEqual((await call('GET', '/meals', { token: creg.json.data.accessToken })).status, 402);
+  } finally { delete process.env.PAYWALL_ENABLED; }
+  // Paywall off (local dev): config says so and data routes are open.
+  assert.equal((await call('GET', '/billing/config')).json.data.paywallEnabled, false);
+  const { token } = await makeUser('devopen');
+  assert.notEqual((await call('GET', '/meals', { token })).status, 402);
+});
+
+maybe('flag mismatch repro: backend paywall on, no Vite flag — config true, 402 subscription_required, payment reachable', async () => {
+  // Jake's exact state: backend PAYWALL_ENABLED=true, frontend built with no
+  // paywall flag. There is no Vite flag anymore; public config says true,
+  // data routes answer 402+code (the frontend redirects any such response
+  // to /resubscribe), and billing stays reachable so the locked account
+  // recovers on refresh/login instead of a Try again dead end.
+  const fs = require('fs'); const path = require('path');
+  const api = fs.readFileSync(path.join(__dirname, '../../src/app/services/api.ts'), 'utf8');
+  assert.match(api, /subscription_required/); assert.match(api, /assign\('\/resubscribe'\)/);
+  assert.ok(!fs.readFileSync(path.join(__dirname, '../../src/app/lib/paywall.ts'), 'utf8').includes('import.meta.env'));
+  process.env.PAYWALL_ENABLED = 'true';
+  try {
+    const reg = await call('POST', '/auth/register', { body: { email: 'mismatch@test.local',
+      password: 'test-pass-1', phoneNumber: '512-555-0151' } });
+    assert.equal(reg.status, 201, reg.text);
+    const token = reg.json.data.accessToken;
+    assert.equal((await call('GET', '/billing/config')).json.data.paywallEnabled, true);
+    const locked = await call('GET', '/meals', { token });
+    assert.equal(locked.status, 402); assert.equal(locked.json.code, 'subscription_required');
+    assert.equal((await call('GET', '/billing/status', { token })).json.data.isActive, false);
+    assert.equal((await call('POST', '/billing/checkout', { token, body: { plan: 'monthly' } })).status, 200);
+  } finally { delete process.env.PAYWALL_ENABLED; }
 });

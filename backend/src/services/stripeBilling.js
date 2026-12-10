@@ -20,6 +20,7 @@
  * call Stripe.
  */
 const Stripe = require('stripe');
+const { publicWebUrl } = require('../config/env');
 const User = require('../models/User');
 const Subscription = require('../models/Subscription');
 const StripeWebhookEvent = require('../models/StripeWebhookEvent');
@@ -51,7 +52,7 @@ function stripe() {
   client = client || new Stripe(process.env.STRIPE_SECRET_KEY);
   return client;
 }
-const webUrl = () => (process.env.PUBLIC_WEB_URL || 'http://localhost:5173').replace(/\/$/, '');
+const webUrl = () => publicWebUrl();
 // Back-compat name; the decision itself lives in services/entitlement.
 const isActive = (sub) => isStripeEntitled(sub);
 
@@ -226,18 +227,30 @@ async function config() {
   const prices = await effectivePrices();
   const plans = [];
   for (const [id, p] of Object.entries(PLANS)) {
-    let price = null;
-    if (stripeUsable() && prices[id].effectivePriceId) {
+    // Per plan, Nutra Vida style: the amount shown is the STORE's amount or
+    // nothing — never our intended $5/$50 dressed up as real. One good plan
+    // is purchasable even when the other is broken, and the reason code lets
+    // coach/dev see exactly which piece is missing (no IDs or secrets here).
+    let price = null; let amount = null; let reason = null;
+    if (!stripeUsable()) reason = 'key_missing';
+    else if (!prices[id].effectivePriceId) reason = 'id_missing';
+    else {
       try {
         const obj = await stripe().prices.retrieve(prices[id].effectivePriceId);
-        if (obj.active && obj.unit_amount != null) price = formatAmount(obj.unit_amount, obj.currency);
-      } catch { /* unavailable below — clients see not-configured, no IDs */ }
+        if (!obj.active) reason = 'inactive';
+        else if (obj.unit_amount == null) reason = 'unavailable';
+        else { amount = obj.unit_amount; price = formatAmount(obj.unit_amount, obj.currency); }
+      } catch { reason = 'unavailable'; } // wrong ID, or test ID with live key (or reverse)
     }
-    plans.push({ id, label: p.label, period: p.period, intended: p.intended, price });
+    plans.push({ id, label: p.label, period: p.period, intended: p.intended, price, amount,
+      available: Boolean(price), reason,
+      differsFromIntended: amount != null && amount !== p.expectedAmount });
   }
   return { configured: (await configured(prices)) && plans.every((p) => p.price),
     testMode: isTestMode(),
-    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null, trialDays: TRIAL_DAYS, plans };
+    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null, trialDays: TRIAL_DAYS, plans,
+    // THE source of truth: the frontend reads this, no Vite flag to forget.
+    anyAvailable: plans.some((p) => p.available), paywallEnabled: isPaywallEnabled() };
 }
 
 /** Once per user: trialUsed (webhook-stamped) or ANY prior Stripe
@@ -277,7 +290,7 @@ async function customerFor(user) {
   return customer.id;
 }
 
-async function checkout(user, plan) {
+async function checkout(user, plan, flow) {
   if (!PLANS[plan]) throw err('plan must be monthly or yearly', 400);
   // Per-plan: a set monthly price checks out even if yearly is still missing.
   // Client-clean message either way; the coach settings endpoint says which
@@ -307,7 +320,9 @@ async function checkout(user, plan) {
       ...(trial ? { trial_period_days: TRIAL_DAYS } : {}),
     },
     success_url: `${webUrl()}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${webUrl()}/resubscribe?canceled=1`,
+    // Cancel returns to the screen they came from: registration step 2 or
+    // the finish-payment screen. Enum only, never a caller-supplied URL.
+    cancel_url: `${webUrl()}${flow === 'registration' ? '/register/payment' : '/resubscribe'}?canceled=1`,
   });
   return { url: session.url, trialDays: trial ? TRIAL_DAYS : 0 };
 }
@@ -474,8 +489,28 @@ async function resync(user) {
   return status(await User.findById(user._id).lean() || user);
 }
 
+/** Success return before the webhook: verify the Checkout Session with
+ *  Stripe server-side (never trust the redirect), confirm it belongs to
+ *  THIS user, and sync its subscription as current truth. The webhook
+ *  landing later applies the same state idempotently — no bounce loop. */
+async function verifySession(user, sessionId) {
+  if (!/^cs_[A-Za-z0-9_]+$/.test(String(sessionId || ''))) throw err('A valid Checkout session id is required.', 400);
+  if (!stripeUsable()) throw err('Subscription setup is incomplete, so checkout is not available yet. Please try again later.', 503);
+  let session;
+  try { session = await stripe().checkout.sessions.retrieve(sessionId, { expand: ['subscription'] }); }
+  catch { throw err('That Checkout session could not be verified.', 404); }
+  const owner = session.client_reference_id || session.metadata?.userId;
+  if (String(owner || '') !== String(user._id)) throw err('That Checkout session belongs to a different account.', 403);
+  if (session.status === 'complete' && session.subscription) {
+    const sub = typeof session.subscription === 'string'
+      ? await stripe().subscriptions.retrieve(session.subscription) : session.subscription;
+    await syncSubscription(sub, user._id, { force: true });
+  }
+  return status(await User.findById(user._id).lean() || user);
+}
+
 module.exports = {
-  config, status, checkout, portal, webhook, resync, isActive, configured,
+  config, status, checkout, portal, webhook, resync, verifySession, isActive, configured,
   syncSubscription, handleEvent, setStripeClient, trialEligible, TRIAL_DAYS,
   effectivePrices, stripeSettings, updateStripeSettings, testStripeSettings,
 };

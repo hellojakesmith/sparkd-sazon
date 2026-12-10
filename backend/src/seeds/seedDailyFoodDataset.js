@@ -8,7 +8,7 @@
  * upserts all rows into the DailyFoodDataset collection. Safe to re-run.
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+require('../config/loadEnv');
 
 const fs = require('fs');
 const path = require('path');

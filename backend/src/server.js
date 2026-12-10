@@ -1,7 +1,7 @@
 // Sentry must initialize before any other require so it can instrument modules.
 const Sentry = require('./config/sentry');
 
-require('dotenv').config();
+require('./config/loadEnv');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -27,9 +27,12 @@ const mcpRoutes = require('./mcp/http');
 
 // Initialize Express app
 const app = express();
+// Vercel terminates TLS and forwards the client IP; without this req.ip
+// (MCP rate limit, consent records) and req.protocol (media URLs) are the proxy's.
+if (process.env.VERCEL) app.set('trust proxy', true);
 const API_VERSION = process.env.API_VERSION || 'v1';
 
-// MongoDB connects (legacy backfill + indexes) in start(), before listen.
+// MongoDB: start() before listen locally; first request on Vercel (below).
 
 // Security headers. Cross-origin resource policy stays open so the web app
 // can <img> recipe/meal photos served from this API origin.
@@ -64,6 +67,23 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 } else {
   app.use(morgan('combined'));
+}
+
+// Serverless (Vercel): there is no start()/listen, so the first request in
+// an instance validates env and awaits the one cached Mongo connection +
+// init (config/database); warm requests reuse it. Locally start() already
+// did this before listening, and tests manage their own connection.
+if (process.env.VERCEL) {
+  app.use(async (req, res, next) => {
+    try {
+      validateEnv();
+      await connectDB();
+      return next();
+    } catch (err) {
+      console.error('❌ Backend initialization failed:', err.message);
+      return res.status(503).json({ success: false, message: 'Backend is not configured or the database is unavailable.' });
+    }
+  });
 }
 
 // Health: honest about the database — 503 when Mongo is not connected,
@@ -152,7 +172,7 @@ async function flushSentryAndExit(code) {
 process.on('unhandledRejection', (err) => {
   console.error('❌ Unhandled Rejection:', err);
   Sentry.captureException(err);
-  if (server) server.close(() => flushSentryAndExit(1)); else flushSentryAndExit(1);
+  if (server) server.close(() => flushSentryAndExit(1)); else if (!process.env.VERCEL) flushSentryAndExit(1);
 });
 
 // Handle uncaught exceptions

@@ -1,7 +1,7 @@
-import { apiClient } from './api';
+import { apiClient, redirectToPaymentIfRequired } from './api';
 import { Meal, FoodItem } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+import { API_BASE_URL } from './apiBase';
 
 interface BackendMeal {
   _id: string;
@@ -70,6 +70,7 @@ export const mealService = {
       body: form,
     });
     const json = await response.json();
+    redirectToPaymentIfRequired(response.status, json?.code);
     if (!json.success) throw new Error(json.message ?? 'Upload failed');
     return toMeal(json.data);
   },

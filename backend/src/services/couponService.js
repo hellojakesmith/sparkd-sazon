@@ -205,12 +205,16 @@ async function listRedemptions(couponId) {
  *  later edits/deactivation by Diana are never overwritten or resurrected.
  *  Unlimited redemptions as asked — cap or deactivate in the coach panel. */
 async function ensureBuiltInCoupons() {
-  await Coupon.updateOne({ code: 'TITILOVESJAKE' }, { $setOnInsert: {
+  try { await Coupon.updateOne({ code: 'TITILOVESJAKE' }, { $setOnInsert: {
     code: 'TITILOVESJAKE', description: 'Free for life',
     duration: { amount: null, unit: 'lifetime' },
     maxRedemptions: null, perUserLimit: 1, validFrom: null, validUntil: null,
     active: true, newUsersOnly: false, redemptionCount: 0, createdBy: null,
-  } }, { upsert: true });
+  } }, { upsert: true }); } catch (err) {
+    // Concurrent cold starts can race the upsert into the unique code index;
+    // the loser means the coupon exists, which is the whole point.
+    if (err?.code !== 11000) throw err;
+  }
 }
 
 module.exports = { ensureBuiltInCoupons,

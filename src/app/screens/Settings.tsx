@@ -49,7 +49,7 @@ import { useTranslation } from 'react-i18next';
 import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
 import { caloriesFromMacros } from '../lib/macros';
 import { BillingSection } from '../components/BillingSection';
-import { PAYWALL_ENABLED } from '../lib/paywall';
+import { usePaywallEnabled } from '../lib/paywall';
 import {
   normalizeInstagramHandle, phoneNumberError,
   MARKETING_TEXTS_CONSENT,
@@ -155,6 +155,7 @@ function Toggle({
 }
 
 export function Settings() {
+  const PAYWALL_ENABLED = usePaywallEnabled() === true;
   const navigate = useNavigate();
   const { user, logout, refreshUser, updateUser } = useAuth();
   const { userProfile, setUserProfile, units, updateUnits } = useApp();

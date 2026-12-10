@@ -4,9 +4,17 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "setup": "npm install && npm --prefix backend install",
+    "dev": "concurrently -k -n server,client \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "npm --prefix backend run dev",
+    "dev:client": "vite",
     "build": "vite build",
-    "dev": "vite",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm --prefix backend test",
+    "seed:sazon-dev": "npm --prefix backend run seed:sazon-dev",
+    "seed:menu": "npm --prefix backend run seed:menu",
+    "seed:foods": "npm --prefix backend run seed:foods",
+    "mcp:token": "npm --prefix backend run mcp:token"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.6",
@@ -32,6 +40,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "4.1.12",
     "@vitejs/plugin-react": "4.7.0",
+    "concurrently": "^10.1.0",
     "tailwindcss": "4.1.12",
     "typescript": "^6.0.2",
     "vite": "6.3.5"

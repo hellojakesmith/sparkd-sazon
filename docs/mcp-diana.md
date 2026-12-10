@@ -124,7 +124,7 @@ demoting/deactivating her account or revoking the token stops it on the next
 request. Client app logins (JWTs) are never accepted here, and this token is
 not accepted by the app API. `--expires-days 365` is available if wanted.
 
-Optional env hardening (see `backend/.env.example`): `MCP_ALLOWED_HOSTS`
+Optional env hardening (see `.env.example`): `MCP_ALLOWED_HOSTS`
 (DNS-rebinding protection), `MCP_RATE_LIMIT_PER_MINUTE` (default 300/IP),
 `MCP_EXCLUDED_CLIENT_EMAILS` (extra dev accounts to hide from insights).
 

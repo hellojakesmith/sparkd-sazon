@@ -2,7 +2,7 @@
  * Promote an existing user to coach:  node scripts/promoteCoach.js diana@example.com
  * (COACH_EMAILS in .env is the other route — applied on register/login.)
  */
-require('dotenv').config();
+require('../src/config/loadEnv');
 const mongoose = require('mongoose');
 const User = require('../src/models/User');
 

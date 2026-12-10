@@ -9,9 +9,12 @@ const handle = (fn) => async (req, res, next) => {
 };
 // Signed by Stripe (raw body captured in server.js); no user auth.
 router.post('/webhook', handle((req) => billing.webhook(req)));
-router.get('/config', protect, handle(() => billing.config()));
+// Public: registration needs paywall/plans before an account exists. Plans,
+ // intended/live prices and the publishable key only — no IDs, no secrets.
+router.get('/config', handle(() => billing.config()));
 router.get('/status', protect, handle((req) => billing.status(req.user)));
-router.post('/checkout', protect, handle((req) => billing.checkout(req.user, req.body?.plan)));
+router.post('/checkout', protect, handle((req) => billing.checkout(req.user, req.body?.plan, req.body?.flow)));
+router.post('/verify-session', protect, handle((req) => billing.verifySession(req.user, req.body?.sessionId))); // own session only
 router.post('/portal', protect, handle((req) => billing.portal(req.user)));
 router.post('/resync', protect, handle((req) => billing.resync(req.user))); // own user only
 // Coach-only Stripe Price ID setup (panel Billing section). Price IDs only —

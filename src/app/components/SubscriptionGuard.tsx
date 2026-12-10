@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { subscriptionService, SubscriptionStatus } from '../services/subscriptionService';
-import { PAYWALL_ENABLED } from '../lib/paywall';
+import { usePaywallEnabled } from '../lib/paywall';
 
 interface SubscriptionGuardProps {
   children: React.ReactNode;
@@ -21,8 +21,10 @@ interface SubscriptionGuardProps {
  * Stripe only — /billing/status reads webhook-synced state.
  */
 export function SubscriptionGuard({ children }: SubscriptionGuardProps) {
-  // VITE_PAYWALL_ENABLED unset/false: no guard at all, no status call.
-  if (!PAYWALL_ENABLED) return <>{children}</>;
+  // Backend PAYWALL_ENABLED (via /billing/config) decides; off = open dev.
+  const paywall = usePaywallEnabled();
+  if (paywall === null) return null; // one config read, never flash the app open
+  if (!paywall) return <>{children}</>;
   return <ActiveSubscriptionGuard>{children}</ActiveSubscriptionGuard>;
 }
 
@@ -110,14 +112,11 @@ function ActiveSubscriptionGuard({ children }: SubscriptionGuardProps) {
     );
   }
 
-  // If user is logged in but has no active subscription, lock them on /resubscribe
-  // until they either resubscribe or sign out. The only exempt route is
-  // /resubscribe itself (otherwise we'd redirect-loop).
-  if (
-    status &&
-    !status.isActive &&
-    !['/resubscribe', '/settings', '/profile'].includes(location.pathname) // account + billing stay open
-  ) {
+  // No entitlement = locked to the finish-payment screen (registration is
+  // not complete without payment or a coupon): resume Checkout, redeem a
+  // coupon, open the Billing Portal, or sign out — nothing else in the app.
+  // /resubscribe and /register/payment sit outside this guard entirely.
+  if (status && !status.isActive) {
     return <Navigate to="/resubscribe" replace />;
   }
 

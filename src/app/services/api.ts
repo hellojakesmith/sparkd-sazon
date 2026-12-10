@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+import { API_BASE_URL } from './apiBase';
 
 interface ApiResponse<T> {
   success: boolean;
@@ -27,6 +27,25 @@ function apiErrorMessage(data: unknown, fallback: string): string {
     if (details.length) return [...new Set(details)].join(' ');
   }
   return (typeof body.message === 'string' && body.message) || fallback;
+}
+
+/** Server error with its machine-readable code (e.g. email_already_registered). */
+export class ApiError extends Error {
+  code?: string; status?: number;
+  constructor(message: string, code?: string, status?: number) { super(message); this.code = code; this.status = status; }
+}
+
+/** 402 subscription_required ANYWHERE (onboarding included) goes to the
+ *  plan/payment step — never a generic "Something didn't load / Try again"
+ *  dead end. This is the recovery path for an account created while flags
+ *  were mismatched: refresh or log in and land on payment. */
+export function redirectToPaymentIfRequired(status: number, code?: string): boolean {
+  if (status !== 402 && code !== 'subscription_required') return false;
+  if (typeof window !== 'undefined'
+      && !['/resubscribe', '/register/payment', '/billing/success'].includes(window.location.pathname)) {
+    window.location.assign('/resubscribe');
+  }
+  return true;
 }
 
 export const NETWORK_ERROR = "Can't reach Spark'd Sazon right now. Check your connection and try again.";
@@ -100,7 +119,8 @@ class ApiClient {
           }
         }
 
-        throw new Error(apiErrorMessage(data, `Request failed (${response.status}). Please try again.`));
+        redirectToPaymentIfRequired(response.status, (data as { code?: string } | null)?.code);
+        throw new ApiError(apiErrorMessage(data, `Request failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
       }
       if (!data) throw new Error(NETWORK_ERROR);
       return data;
@@ -169,7 +189,8 @@ class ApiClient {
           const refreshed = await this.refreshToken();
           if (refreshed) return this.postForm<T>(endpoint, form);
         }
-        throw new Error(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`));
+        redirectToPaymentIfRequired(response.status, (data as { code?: string } | null)?.code);
+        throw new ApiError(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
       }
       if (!data) throw new Error(NETWORK_ERROR);
       return data;
@@ -208,7 +229,8 @@ class ApiClient {
           const refreshed = await this.refreshToken();
           if (refreshed) return this.patchForm<T>(endpoint, form);
         }
-        throw new Error(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`));
+        redirectToPaymentIfRequired(response.status, (data as { code?: string } | null)?.code);
+        throw new ApiError(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
       }
       if (!data) throw new Error(NETWORK_ERROR);
       return data;
