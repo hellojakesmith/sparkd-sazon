@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
@@ -177,6 +177,7 @@ export function Menu() {
 export function RecipeDetail() {
   const { recipeId = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const date = params.get('date') || localDateString();
   const slotId = params.get('slotId');
@@ -256,7 +257,7 @@ export function RecipeDetail() {
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-10 pb-44">
       <div className="max-w-sm md:max-w-[640px] mx-auto space-y-5">
-        <button onClick={() => navigate(-1)} aria-label="Back"
+        <button onClick={() => (location.key === 'default' ? navigate('/menu') : navigate(-1))} aria-label="Back"
           className="w-10 h-10 rounded-full bg-white border border-[var(--sazon-border)] flex items-center justify-center">
           <ArrowLeft className="w-5 h-5" />
         </button>

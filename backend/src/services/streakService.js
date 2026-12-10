@@ -19,18 +19,16 @@ function todayUTC() {
 async function recordActivity(userId) {
   const today = todayUTC();
 
-  let doc = await Streak.findOne({ userId });
-
-  if (!doc) {
-    // First ever activity
-    doc = await Streak.create({
-      userId,
-      currentStreak: 1,
-      longestStreak: 1,
-      lastActivityDate: today,
-    });
-    return { currentStreak: 1, longestStreak: 1, isNewDay: true };
-  }
+  // Atomic first activity: concurrent meal logs must not race the unique
+  // userId index. A just-inserted doc already says today/1/1, but the
+  // caller still needs isNewDay, so note whether it existed.
+  const existed = await Streak.exists({ userId });
+  let doc = await Streak.findOneAndUpdate(
+    { userId },
+    { $setOnInsert: { userId, currentStreak: 1, longestStreak: 1, lastActivityDate: today } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
+  if (!existed) return { currentStreak: 1, longestStreak: 1, isNewDay: true };
 
   // Already logged today — nothing to change
   if (doc.lastActivityDate === today) {

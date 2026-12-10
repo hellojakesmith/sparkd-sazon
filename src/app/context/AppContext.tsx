@@ -76,8 +76,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           carbs: userProfile.macros.carbs, fat: userProfile.macros.fat, fiber: userProfile.macros.fiber }
       : null;
 
+  // State only: every caller already saved through profileService and
+  // passes the server's response. Re-saving it here sent the whole profile
+  // back (ids, targets and all) on every Settings edit.
   const setUserProfile = async (profile: UserProfile) => {
-    setUserProfileState(await profileService.saveProfile(profile));
+    setUserProfileState(profile);
   };
   const addMeal = async (meal: Omit<Meal, 'id'>) => {
     const created = await mealService.createMeal(meal);

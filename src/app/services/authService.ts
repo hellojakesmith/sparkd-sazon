@@ -41,6 +41,8 @@ export interface RegisterData {
   lastName?: string;
   /** Optional code of the person who referred them (not their own code). */
   referralCode?: string;
+  /** Optional in-app coupon code (free time; separate from referral). */
+  couponCode?: string;
   instagramHandle?: string;
   /** Required at registration. */
   phoneNumber: string;

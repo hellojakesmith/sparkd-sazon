@@ -75,7 +75,8 @@ function ActiveSubscriptionGuard({ children }: SubscriptionGuardProps) {
           provider: null,
           currentPeriodEnd: null,
           willCancelAtPeriodEnd: false,
-          plan: null,
+          plan: null, source: null, trialEnd: null, trialUsed: false,
+          trialEligible: false, trialDays: 7, coupon: null, hasStripeCustomer: false,
         });
         setIsLoading(false);
       }
@@ -115,7 +116,7 @@ function ActiveSubscriptionGuard({ children }: SubscriptionGuardProps) {
   if (
     status &&
     !status.isActive &&
-    location.pathname !== '/resubscribe'
+    !['/resubscribe', '/settings', '/profile'].includes(location.pathname) // account + billing stay open
   ) {
     return <Navigate to="/resubscribe" replace />;
   }

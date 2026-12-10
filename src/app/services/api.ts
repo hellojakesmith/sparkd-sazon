@@ -13,14 +13,36 @@ interface ApiResponse<T> {
  * failed") — the per-field messages are the ones worth showing.
  */
 function apiErrorMessage(data: unknown, fallback: string): string {
-  const body = (data ?? {}) as { message?: string; errors?: unknown };
+  const body = (data ?? {}) as { message?: string | string[]; errors?: unknown };
   if (Array.isArray(body.errors)) {
     const details = body.errors
       .map((e) => (typeof e === 'string' ? e : (e as { message?: string; msg?: string })?.message || (e as { msg?: string })?.msg))
       .filter((m): m is string => !!m);
     if (details.length) return [...new Set(details)].join(' ');
   }
-  return body.message || fallback;
+  // Mongoose validation comes back as message: string[] — join it, never
+  // hand an array to Error() and show a comma-spliced wall.
+  if (Array.isArray(body.message)) {
+    const details = body.message.filter((m): m is string => typeof m === 'string' && !!m);
+    if (details.length) return [...new Set(details)].join(' ');
+  }
+  return (typeof body.message === 'string' && body.message) || fallback;
+}
+
+export const NETWORK_ERROR = "Can't reach Spark'd Sazon right now. Check your connection and try again.";
+
+/** JSON body or null — a proxy/HTML error page must not surface as a parse error. */
+async function readJson(response: Response): Promise<unknown> {
+  try { return await response.json(); } catch { return null; }
+}
+
+/** fetch() itself rejecting (backend down, offline, DNS) reads as one plain message. */
+async function fetchOrNetworkError(url: string, options: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch {
+    throw new Error(NETWORK_ERROR);
+  }
 }
 
 class ApiClient {
@@ -61,12 +83,12 @@ class ApiClient {
     }
 
     try {
-      const response = await fetch(`${this.baseURL}${endpoint}`, {
+      const response = await fetchOrNetworkError(`${this.baseURL}${endpoint}`, {
         ...options,
         headers,
       });
 
-      const data = await response.json();
+      const data = await readJson(response) as ApiResponse<T> | null;
 
       if (!response.ok) {
         // Handle 401 Unauthorized - try to refresh token
@@ -78,9 +100,9 @@ class ApiClient {
           }
         }
 
-        throw new Error(apiErrorMessage(data, 'An error occurred'));
+        throw new Error(apiErrorMessage(data, `Request failed (${response.status}). Please try again.`));
       }
-
+      if (!data) throw new Error(NETWORK_ERROR);
       return data;
     } catch (error) {
       if (error instanceof Error) {
@@ -136,19 +158,20 @@ class ApiClient {
     const headers: HeadersInit = {};
     if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
     try {
-      const response = await fetch(`${this.baseURL}${endpoint}`, {
+      const response = await fetchOrNetworkError(`${this.baseURL}${endpoint}`, {
         method: 'POST',
         headers,
         body: form,
       });
-      const data = await response.json();
+      const data = await readJson(response) as ApiResponse<T> | null;
       if (!response.ok) {
         if (response.status === 401 && this.accessToken) {
           const refreshed = await this.refreshToken();
           if (refreshed) return this.postForm<T>(endpoint, form);
         }
-        throw new Error(apiErrorMessage(data, 'Upload failed'));
+        throw new Error(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`));
       }
+      if (!data) throw new Error(NETWORK_ERROR);
       return data;
     } catch (error) {
       if (error instanceof Error) throw error;
@@ -174,19 +197,20 @@ class ApiClient {
     const headers: HeadersInit = {};
     if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
     try {
-      const response = await fetch(`${this.baseURL}${endpoint}`, {
+      const response = await fetchOrNetworkError(`${this.baseURL}${endpoint}`, {
         method: 'PATCH',
         headers,
         body: form,
       });
-      const data = await response.json();
+      const data = await readJson(response) as ApiResponse<T> | null;
       if (!response.ok) {
         if (response.status === 401 && this.accessToken) {
           const refreshed = await this.refreshToken();
           if (refreshed) return this.patchForm<T>(endpoint, form);
         }
-        throw new Error(apiErrorMessage(data, 'Upload failed'));
+        throw new Error(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`));
       }
+      if (!data) throw new Error(NETWORK_ERROR);
       return data;
     } catch (error) {
       if (error instanceof Error) throw error;

@@ -78,10 +78,10 @@ export function PrivacyPolicy() {
             <li><strong>Account data:</strong> name, email address, phone number, and hashed password when you register. A phone number is required so Diana can reach you; you can update it in Settings.</li>
             <li><strong>Optional contact details:</strong> an Instagram handle (and any other social handles you add in Settings), if you choose to provide them. You can edit or clear them at any time in Settings.</li>
             <li><strong>Referral attribution:</strong> your own referral code, and the referral code you entered when you registered, if any, so we know who referred you.</li>
-            <li><strong>Targets & setup:</strong> the daily macro targets and meals per day you enter.</li>
+            <li><strong>Targets & setup:</strong> the daily macro targets and meals per day you enter, and whether those targets were assigned by your coach or calculated in the app. If you use the optional macro calculator and save its result, the height, weight, age, gender, activity level and goal you entered for it are stored on your profile (the same optional body stats you can edit or clear in Settings). A calculator preview you don't save stores nothing.</li>
             <li><strong>Food & nutrition logs:</strong> meals, food items, portion sizes, and nutritional information you log manually, via barcode scan, or through food search.</li>
             <li><strong>User-generated content:</strong> notes, custom recipes, and feedback you submit.</li>
-            <li><strong>Payment information:</strong> if you purchase a subscription, payment is processed by Stripe through hosted Checkout. We never receive your card number.</li>
+            <li><strong>Payment information:</strong> if you purchase a subscription, payment is processed by Stripe through hosted Checkout. We never receive your card number. We store your subscription and trial status, plan and period dates, and any in-app coupon codes you redeem with the free time granted — never card details.</li>
             <li><strong>Communications:</strong> messages you send to our support team.</li>
           </ul>
 
@@ -108,8 +108,9 @@ export function PrivacyPolicy() {
             Instagram handle and referral attribution described above, so she can reach you.
             Those contact details are visible only to you and Diana — never to other clients
             and never public. She uses this only to coach you and
-            improve her menu. Other clients cannot see your data. This product stores no
-            weight, activity or health data, and your data is never used for advertising
+            improve her menu. Other clients cannot see your data. This product collects no
+            health-app, workout or activity-tracking data — only the optional body stats
+            described above, if you enter them — and your data is never used for advertising
             and never sold.
           </P>
 

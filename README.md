@@ -28,7 +28,12 @@ budgets and portions exactly as returned.
 
 - **Set up my day**, two steps, reusable in edit mode (also Daily targets /
   Meals per day rows in Profile): big numeric targets ("the targets we set
-  together" — the app never recommends targets), then meal steppers with a
+  together" — coach macros are the main path; a quiet optional calculator
+  link previews targets with Nutra Vida's Mifflin-St Jeor default math,
+  `POST /sazon/setup/calculate-macros`, writing nothing until the client
+  confirms — `targetsSource: coach|calculated`, calculator inputs stored on
+  the profile only on a calculated save, no calorie floor added), then meal
+  steppers with a
   live "How your calories are reserved" preview. Saving keeps filled meals
   that still exist and reflows the day.
 - **Today:** serif greeting/date, Daily Balance (big black remaining kcal,
@@ -96,14 +101,15 @@ shrinks and the ledger reconciles (`backend/test/sazonApi.test.js`).
 ### Coach
 
 `/coach`: recipes by category, editor with food-database ingredients and
-protein/carb/fat/fixed tags, photo upload, draft/publish, and a live preview
+protein/carb/fat/fixed tags, photo upload, draft/publish, a Coupons section, and a live preview
 of an unsaved draft scaled to sample targets. Clients never see drafts
 (403/404 enforced server-side).
 
 ### Defaults
 
-- Pricing (Jake, 2026-12-10): **$5/month or $50/year via Stripe**, no trial
-  or coupon. Locally the gate is **OFF** so dev/demo stay open.
+- Pricing (Jake, 2026-12-10): **$5/month or $50/year via Stripe**, a 7-day
+  card-required trial for new subscribers (once per user) and coach coupons
+  in our own DB. Locally the gate is **OFF** so dev/demo stay open.
 - Meal weights **25 / 30 / 30 / 7.5** (breakfast/lunch/dinner/snack),
   normalised for the client's counts.
 - Design: white, sleek, lux; black original SPARK'D logo with gold SAZON
@@ -117,35 +123,59 @@ of an unsaved draft scaled to sample targets. Clients never see drafts
 
 ## Run locally
 
-Prereqs: Node 18+, a local MongoDB.
+One setup, Mac or Linux. Prereqs: Node 18+ and MongoDB.
 
 ```bash
-# 1. Local Mongo (any local instance; this run used port 27099)
-mongod --dbpath /tmp/sazon-mongo --port 27099 --bind_ip 127.0.0.1 --fork --logpath /tmp/sazon-mongo.log
+# 1. MongoDB. Mac: brew tap mongodb/brew && brew install mongodb-community
+#    then `brew services start mongodb-community` (runs on 27017), or any
+#    Mongo you already have running. No install handy? A throwaway instance:
+#    mongod --dbpath /tmp/sazon-mongo --port 27099 --bind_ip 127.0.0.1 --fork --logpath /tmp/sazon-mongo.log
+#    (then use port 27099 in MONGODB_URI below)
 
 # 2. Backend on 8000
 cd backend
-cp .env.example .env   # set MONGODB_URI=mongodb://127.0.0.1:27099/sazon-dev
-                       # and local JWT_SECRET / JWT_REFRESH_SECRET values
+cp .env.example .env
+#    Edit .env — boot REQUIRES these three (clear error, no listen, without):
+#      MONGODB_URI=mongodb://127.0.0.1:27017/sazon-dev
+#      JWT_SECRET=<any long random local string>
+#      JWT_REFRESH_SECRET=<a different long random local string>
+#    Everything else can stay unset locally (paywall off, no AI/Stripe keys).
 npm install
-npm run seed:sazon-dev # dev-only users/foods (demo recipes opt-in: -- --demo-recipes)
+npm run seed:sazon-dev # demo coach+client (prints their referral codes, labeled)
 npm run seed:menu      # Diana's REAL 56-recipe menu + catalog + photos (docs/menu.md)
-npm start
+npm run seed:foods     # verified food DB into Mongo (coach food picker is DB-only)
+npm start              # connects, backfills, builds indexes, then listens
 
 # 3. Frontend on 5173 (separate terminal, repo root)
 npm install
-VITE_API_URL=http://localhost:8000/api/v1 npm run dev
+npm run dev            # defaults to http://localhost:8000/api/v1
 ```
 
-Demo logins from the dev seed: coach `diana@sazon.local` / `sazon-demo-coach`,
-client `client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/2).
+Check it: `curl localhost:8000/health` → `database:"up"` with
+`counts:{foods, publishedRecipes}` (503 when Mongo is down; an empty menu
+means the seeds did not run against this database). All three seeds are safe
+to re-run (upsert / insert-only, no duplicates, Diana's edits survive). The
+dev seed refuses a non-local `MONGODB_URI` unless `ALLOW_DEV_SEED=true`.
+AI food logging without a provider key returns 503 "not configured" and the
+app falls back to search. `CORS_ORIGIN` is a comma-separated allowlist; unset
+= `localhost:5173` + `127.0.0.1:5173` only — production must set the web origin.
+
+Demo logins: coach `diana@sazon.local` / `sazon-demo-coach`, client
+`client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/2).
+Registering a fresh account? **Leave the referral code blank** — it is
+optional. To test one, use a code `seed:sazon-dev` printed (re-run it to see
+them again), or any existing user's own code from their Profile; an unknown
+code is a clean 400 and no account. Coupons are separate: none are seeded —
+the coach creates them in the coach panel (Coupons section, or Diana's MCP),
+and a client redeems one at registration, the paywall, or Settings.
+
 `seed:menu` is the production menu seed (not mock): Diana's 56 book recipes
 (55 published, Protein Pilones draft pending her serving call, 55 photos —
 the watermarked Tostones photo withheld), a canonical ingredient catalog
 with conversions, retail packages and cooked-to-purchase yields, idempotent
 by book+page ID and insert-only by default so her edits survive. Full
 architecture, package coverage and printed-vs-computed variance:
-[docs/menu.md](docs/menu.md).
+[docs/menu.md](docs/menu.md). Database: [docs/database.md](docs/database.md).
 
 Coach promotion: `COACH_EMAILS=a@x.com,b@x.com` in `backend/.env` (applied on
 register/login), or `node scripts/promoteCoach.js someone@example.com`.
@@ -162,7 +192,7 @@ account) and `instagramHandle` (`@name`, `name` or an instagram.com URL,
 stored as the bare lowercase handle). Every user gets their own stable 8-character
 referral code (unique index, legacy/demo accounts backfilled on
 login/refresh/authenticated request). Referrals are **attribution only** — no
-rewards, coupons or Stripe rules — and `referredBy` never appears in a client
+rewards or Stripe rules (coupons are a separate coach tool, below) — and `referredBy` never appears in a client
 response; Diana sees code/attribution/Instagram/phone in the coach MCP client
 tools. Clients edit their own detail with `PUT /api/v1/auth/contact`
 (`instagramHandle` blank clears; `phoneNumber` editable, never blank) or
@@ -185,31 +215,65 @@ cd backend && SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm te
 npm run build   # repo root; Vite production build
 ```
 
-## Subscriptions (Stripe, mobile web)
+## Subscriptions, trial and coupons (Stripe, mobile web)
 
-$5/month or $50/year, no trial/coupon/shop. Hosted Stripe Checkout (no card
-data here), Billing Portal for manage/cancel, and **signed webhooks as the
-entitlement source of truth** (`backend/src/services/stripeBilling.js`):
-idempotent by Stripe event ID, active-only access (cancel-at-period-end
-keeps access to period end; past_due/unpaid/canceled/expired do not),
-success page polls webhook-synced status, cancel returns to the paywall.
-No live Stripe resources were created. Unset/false `VITE_PAYWALL_ENABLED` +
+$5/month or $50/year. **New subscribers get a 7-day trial on either plan**
+(`trial_period_days=7`, `payment_method_collection=always` — card required
+up front, auto-renews unless cancelled; once per user: `trialUsed` or any
+prior subscription means no trial). Hosted Stripe Checkout (no card data
+here), Billing Portal for manage/cancel, **signed webhooks as the entitlement
+source of truth** (`backend/src/services/stripeBilling.js`): idempotent by
+event ID with failed events reclaimable, unknown-user events return 503 so
+Stripe retries, out-of-order events ignored per subscription, access only
+while active/trialing (cancel-at-period-end keeps access to period end;
+**past_due = no access**), `customer.deleted` cancels rows and detaches the
+customer without resetting the trial, and `POST /api/v1/billing/resync`
+re-reads your own subscriptions after a missed webhook. Success page polls
+webhook-synced status; cancel returns to the paywall. No live Stripe
+resources were created. Unset/false `VITE_PAYWALL_ENABLED` +
 `PAYWALL_ENABLED` = open dev/demo; production sets both true, coach always
-bypasses, server returns 402 without an active subscription.
+bypasses, server returns 402 without access. Entitlement
+(`services/entitlement.js`) gates `/sazon`, `/meals`, `/foods`, `/ai` and
+legacy `/recipes`; profile/settings/billing stay open.
+`users.subscription` is deprecated and unread — Subscription +
+CouponRedemption rows are the truth (docs/database.md).
+
+**Coupons are our database, never Stripe promo codes, and none are seeded.**
+Diana creates them in the coach panel Coupons section (or MCP
+`list_coupons` / `create_coupon` / …): code, free days/months/years, caps,
+window, new-users-only. `/api/v1/billing/coupons` is coach CRUD,
+`/coupons/redeem` the client side (also accepted at registration). A coupon
+grants free access with no card, stacks from the current free-until, is
+blocked while Stripe is active/trialing (free time would be silently
+wasted), deactivation never revokes a grant, and after coupon expiry the
+7-day trial is still available if they never subscribed.
 
 Stripe dashboard setup (test mode first — same steps, test keys/prices):
 
 1. Product "Spark'd Sazon" with two recurring prices: $5/month, $50/year.
+   The trial is set per Checkout session in code — do not add a trial to
+   the prices themselves.
 2. Webhook endpoint `https://<api-host>/api/v1/billing/webhook`, events:
    `checkout.session.completed`, `customer.subscription.created`,
    `customer.subscription.updated`, `customer.subscription.deleted`,
-   `invoice.paid`, `invoice.payment_failed`.
+   `customer.subscription.trial_will_end`, `invoice.paid`,
+   `invoice.payment_failed`, `customer.deleted`.
 3. Enable the Billing Portal (cancel + payment method update).
-4. Env: backend `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
+4. Trial reminder emails: Stripe Dashboard → Settings → Billing →
+   Subscriptions → enable the trial-ending email (Stripe sends it; our
+   `trial_will_end` webhook only syncs state and logs — we send no trial
+   email ourselves).
+5. Env: backend `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
    `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`,
    `PUBLIC_WEB_URL`; frontend `VITE_STRIPE_PUBLISHABLE_KEY` (documented;
-   hosted Checkout redirect does not require it). Test with Stripe test
-   cards / `stripe listen --forward-to localhost:8000/api/v1/billing/webhook`.
+   hosted Checkout redirect does not require it).
+6. Test without live money: Stripe test cards (4242…; 4000 0000 0000 0341
+   for a renewal failure), `stripe listen --forward-to
+   localhost:8000/api/v1/billing/webhook` (use the CLI's `whsec_…` as
+   `STRIPE_WEBHOOK_SECRET` locally), `stripe trigger
+   customer.subscription.trial_will_end`, and **test clocks** (Dashboard →
+   Billing → Test clocks, or the API) to run a test customer through trial
+   end → charge → past_due → cancel in minutes.
 
 ## Mobile web
 
@@ -222,13 +286,15 @@ the public HTTPS API including `/api/v1` (camera requires HTTPS).
 ## Coach privacy
 
 Diana has read-only coach insights into client app activity; onboarding and
-the privacy policy disclose this. This product stores no weight, activity or
-health data. Client data is never used for advertising.
+the privacy policy disclose this. This product has no weight, activity or
+health tracking; the only exception is optional macro-calculator body stats
+on a profile, stored only when a client saves calculated targets, and coach
+insights never read them. Client data is never used for advertising.
 
 ## Diana's Claude MCP
 
 Menu updates and read-only client insights for Diana's Claude live in the MCP
-area (`backend/src/mcp/`, 24 tools, remote Streamable HTTP at `POST /mcp`
+area (`backend/src/mcp/`, 29 tools including coupons, remote Streamable HTTP at `POST /mcp`
 with a revocable coach token; not connected until deployed on public HTTPS).
 Full setup, tokens and example prompts: [docs/mcp-diana.md](docs/mcp-diana.md).
 Real menu architecture and Diana review flags: [docs/menu.md](docs/menu.md).
@@ -265,7 +331,7 @@ Clean snapshot port of the Nutra Vida app (`hellojakesmith/GetSparkd-Eating`,
 `main` at `10a08e87a72007e002143898cde1c2496ad1cb3a`), created 2026-12-10.
 History was deliberately not copied; the original repo is untouched. The
 port was disconnected from production before the first commit: no production
-MongoDB URI/credentials, no production API URL, payment/coupon material neutralized (Stripe here is new, env-only, no coupons), Sentry/Mixpanel env-gated, no deploy linkage. Nutra
+MongoDB URI/credentials, no production API URL, Nutra Vida payment/coupon material neutralized (Stripe and coupons here are new Sazon code, env-only keys, no seeded codes), Sentry/Mixpanel env-gated, no deploy linkage. Nutra
 Vida-only misc (ads, marketing, mockups, stale guides/scripts, dead UI and
 dependencies) was cleaned out 2026-12-10. Display name
 **Spark'd Sazon**.

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const aiController = require('../controllers/aiController');
 const { protect, tenantIsolation } = require('../middleware/auth');
+const { requireEntitlement } = require('../middleware/entitlement');
 
 // Food-logging AI only. AI Coach chat, daily suggestions, meal planner,
 // shopping list, shakes, kitchen inventory and macro calculation were
@@ -16,6 +17,7 @@ try {
 
 router.use(protect);
 router.use(tenantIsolation);
+router.use(requireEntitlement); // paywall: client data, same gate as /sazon
 
 // POST /api/v1/ai/log-from-description - Parse natural language meal description into food items
 router.post('/log-from-description', aiController.logFromDescription);

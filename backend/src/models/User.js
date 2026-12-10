@@ -136,8 +136,15 @@ const userSchema = new mongoose.Schema(
 
 
 
-    // Subscription summary — full detail lives in the Subscription collection.
     stripeCustomerId: { type: String, index: true, sparse: true },
+    // 7-day Stripe trial is once per user; stamped by webhooks when a
+    // subscription first shows a trial. Coupon free time is NOT denormalized
+    // here — CouponRedemption is its only record.
+    trialUsed: { type: Boolean, default: false },
+    trialUsedAt: { type: Date, default: null },
+    // DEPRECATED embedded summary: nothing reads or writes it any more
+    // (Subscription + CouponRedemption are the truth; it went stale and its
+    // enum broke admin deactivation). Kept only so legacy docs still load.
     subscription: {
       status: {
         type: String,

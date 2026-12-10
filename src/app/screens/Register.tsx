@@ -34,6 +34,7 @@ interface FormData {
   firstName: string;
   lastName: string;
   referralCode: string;
+  couponCode: string;
   instagramHandle: string;
   phoneNumber: string;
   marketingTextsConsent: boolean;
@@ -256,6 +257,24 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
         />
       </motion.div>
 
+      <motion.div variants={fadeUp}>
+        <Label htmlFor="couponCode" className="text-gray-700 mb-2 block text-sm">
+          Coupon code <span className="text-gray-400 font-normal">(optional)</span>
+        </Label>
+        <Input
+          id="couponCode"
+          type="text"
+          value={formData.couponCode}
+          onChange={(e) => onChange({ couponCode: e.target.value.toUpperCase() })}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          className="bg-white border-[var(--sazon-border)] text-gray-900 h-12 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all tracking-[0.12em]"
+          placeholder="Diana's coupon, if you have one"
+        />
+        <p className="text-[12px] text-gray-400 mt-1 px-1">Free time, no card needed. Different from a referral code.</p>
+      </motion.div>
+
       <motion.div variants={fadeUp} className="rounded-[20px] border border-[var(--sazon-border)] bg-white p-5 space-y-4">
         <div>
           <h2 className="text-sm font-semibold text-gray-900">
@@ -378,6 +397,7 @@ function WebRegister() {
     firstName: '',
     lastName: '',
     referralCode: '',
+    couponCode: '',
     instagramHandle: '',
     phoneNumber: '',
     marketingTextsConsent: false,
@@ -399,12 +419,14 @@ function WebRegister() {
         lastName: formData.lastName || undefined,
         // Blank optional fields are omitted, never sent as empty junk.
         referralCode: normalizeReferralCode(formData.referralCode) || undefined,
+        couponCode: formData.couponCode.trim().toUpperCase() || undefined,
         instagramHandle: normalizeInstagramHandle(formData.instagramHandle) || undefined,
         phoneNumber: formData.phoneNumber.trim(),
         marketingTextsConsent: formData.marketingTextsConsent,
       });
       toast.success(t('register.success'));
-      navigate(PAYWALL_ENABLED ? '/resubscribe' : '/onboarding');
+      // A coupon was server-validated + redeemed: free time is already on.
+      navigate(PAYWALL_ENABLED && !formData.couponCode.trim() ? '/resubscribe' : '/onboarding');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not create your account. Please try again.');
     } finally {

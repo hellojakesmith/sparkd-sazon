@@ -13,6 +13,7 @@ const { z } = require('zod');
 const recipes = require('./recipes');
 const insights = require('./insights');
 const ingredientsSvc = require('../services/sazon/ingredients');
+const coupons = require('../services/couponService');
 const { toToolError, errorPayload, ToolError } = require('./errors');
 const { audit } = require('./audit');
 
@@ -63,7 +64,7 @@ logged off-menu deducts from the same day.
 - No event log exists: menu views, clicks, swaps and fit-at-pick are not
   tracked, and tools say so instead of estimating.
 - Planner/grocery usage is current state only (one planner per client,
-  no history). This app stores no weight, activity or health data.
+  no history). Insights read meals and setup only; optional macro-calculator body stats may be stored on a profile but are never read here.
 - clients_needing_attention is plain record checks with evidence, not a
   health judgement. Present it that way.
 - Client data is Diana's business data: do not repeat it anywhere else.
@@ -372,7 +373,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('get_client_progress', 'read', {
     title: 'One client: adherence progress',
-    description: 'Meal-adherence progress in 7-day buckets plus planner usage (default last 28 days). This app stores no weight, activity or health data.',
+    description: 'Meal-adherence progress in 7-day buckets plus planner usage (default last 28 days). Insights read meals and setup only; optional macro-calculator body stats may be stored on a profile but are never read here.',
     inputSchema: { clientId: id('Client id from list_clients'), ...range },
   }, (a) => insights.getClientProgress(a));
 
@@ -394,6 +395,59 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
       limit: z.number().int().min(1).max(200).optional(),
     },
   }, (a) => insights.clientsNeedingAttention(a));
+
+  // ── Coupons (ours, in-app free time — never Stripe promotion codes) ─────
+  tool('list_coupons', 'read', {
+    title: 'List coupons',
+    description: 'Diana\'s in-app coupon codes: free duration, limits, window, active, redemption count. Coupons grant free access with no card and never burn the 7-day Stripe trial.',
+    inputSchema: {},
+  }, async () => ({ coupons: await coupons.listCoupons() }));
+
+  tool('create_coupon', 'write', {
+    title: 'Create a coupon',
+    description: 'Create an in-app coupon worth N days/months/years free. Confirm code, duration and limits with Diana first. maxRedemptions omitted = unlimited; perUserLimit defaults to 1; newUsersOnly = no prior subscription or coupon.',
+    inputSchema: {
+      code: z.string().trim().min(3).max(40),
+      description: z.string().max(500).optional(),
+      durationAmount: z.number().int().min(1).max(120),
+      durationUnit: z.enum(['days', 'months', 'years']),
+      maxRedemptions: z.number().int().min(1).nullable().optional(),
+      perUserLimit: z.number().int().min(1).max(100).optional(),
+      validFrom: z.string().optional().describe('ISO date/time'),
+      validUntil: z.string().optional().describe('ISO date/time'),
+      newUsersOnly: z.boolean().optional(),
+      active: z.boolean().optional(),
+    },
+  }, (a) => coupons.createCoupon(auth.coachId, a));
+
+  tool('update_coupon', 'write', {
+    title: 'Update a coupon',
+    description: 'Change a coupon\'s description, duration, limits, window or active flag (code itself is identity and cannot change). Existing grants are never altered.',
+    inputSchema: {
+      couponId: id('Coupon id from list_coupons'),
+      description: z.string().max(500).optional(),
+      durationAmount: z.number().int().min(1).max(120).optional(),
+      durationUnit: z.enum(['days', 'months', 'years']).optional(),
+      maxRedemptions: z.number().int().min(1).nullable().optional(),
+      perUserLimit: z.number().int().min(1).max(100).optional(),
+      validFrom: z.string().nullable().optional(),
+      validUntil: z.string().nullable().optional(),
+      newUsersOnly: z.boolean().optional(),
+      active: z.boolean().optional(),
+    },
+  }, ({ couponId, ...a }) => coupons.updateCoupon(couponId, a));
+
+  tool('deactivate_coupon', 'write', {
+    title: 'Deactivate a coupon',
+    description: 'Stop new redemptions of a coupon. Free time already granted is never revoked.',
+    inputSchema: { couponId: id('Coupon id from list_coupons') },
+  }, (a) => coupons.deactivateCoupon(a.couponId));
+
+  tool('list_coupon_redemptions', 'read', {
+    title: 'Coupon redemptions',
+    description: 'Who redeemed coupons (one coupon, or all): client, code, when, free-until, source.',
+    inputSchema: { couponId: id('Coupon id from list_coupons').optional() },
+  }, async (a) => ({ redemptions: await coupons.listRedemptions(a.couponId) }));
 
   // ── Resources & prompts ────────────────────────────────────────────────────
   server.registerResource('coach-guide', 'sazon://coach/guide', {

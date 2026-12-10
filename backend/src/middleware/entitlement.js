@@ -1,28 +1,16 @@
-const Subscription = require('../models/Subscription');
-const { isPaywallEnabled } = require('../services/sazon/config');
-const { isActive } = require('../services/stripeBilling');
+const { getEntitlement } = require('../services/entitlement');
 
-/**
- * Server entitlement for Sazon data routes.
- * Off unless PAYWALL_ENABLED=true, so local dev/demo/screenshots work.
- * Coach always bypasses (Diana's panel must never lock her out).
- * Clients need a current Stripe subscription (webhook-synced);
- * account creation alone grants nothing when the paywall is on.
- */
+/** Server gate for client data routes (Sazon, meals, foods, AI logging,
+ *  legacy recipes). Profile/settings/billing/auth stay open so a locked-out
+ *  client can always see their account and pay. Decision: services/entitlement. */
 const requireEntitlement = async (req, res, next) => {
   try {
-    if (!isPaywallEnabled() || req.user?.role === 'coach') return next();
-    const sub = await Subscription.findOne({ userId: req.user._id, provider: 'stripe' }).sort({ updatedAt: -1 }).lean();
-    const active = isActive(sub);
-    if (!active) {
-      return res.status(402).json({
-        success: false,
-        message: 'An active Spark\'d Sazon subscription is required.',
-        code: 'subscription_required',
-      });
-    }
-    return next();
+    if ((await getEntitlement(req.user)).entitled) return next();
+    return res.status(402).json({
+      success: false,
+      message: 'An active Spark\'d Sazon subscription is required.',
+      code: 'subscription_required',
+    });
   } catch (err) { return next(err); }
 };
-
 module.exports = { requireEntitlement };

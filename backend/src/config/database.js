@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const mongoose = require('mongoose');
 
 // Models whose indexes we want auto-reconciled on startup. Mongoose only
@@ -8,57 +10,87 @@ const mongoose = require('mongoose');
 // in production.
 const MODELS_TO_SYNC_INDEXES = ['Subscription'];
 
-const syncModelIndexes = async () => {
+function loadModels() {
+  const dir = path.join(__dirname, '..', 'models');
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith('.js')) require(path.join(dir, file));
+  }
+  require('../mcp/CoachApiToken');
+  return Object.values(mongoose.models);
+}
+
+/**
+ * Legacy users can carry referralCode/username as null or '' (pre-rollout
+ * docs, old seeds). Both fields are unique+sparse, and sparse still indexes
+ * a stored null — two legacy docs would block the index build and collide
+ * on save. Unset the empty values; the login backfills mint real ones.
+ * No phone / a stray dietaryPreference needs nothing: phone has no schema
+ * requirement and dietaryPreference is stripped on every read.
+ */
+async function backfillLegacyUsers() {
+  const users = mongoose.connection.collection('users');
+  let cleaned = 0;
+  for (const field of ['referralCode', 'username']) {
+    const res = await users.updateMany(
+      { [field]: { $in: [null, ''] } },
+      { $unset: { [field]: '' } }
+    );
+    cleaned += res.modifiedCount || 0;
+  }
+  if (cleaned) console.log(`🔧 Legacy user backfill: unset empty referralCode/username on ${cleaned} field(s)`);
+  return cleaned;
+}
+
+/**
+ * Build every model's indexes explicitly and FAIL LOUDLY: a server that
+ * boots without its unique indexes silently allows duplicate accounts,
+ * day plans and planners. Connection uses autoIndex:false so the legacy
+ * backfill above always runs first.
+ */
+async function ensureIndexes() {
+  const models = loadModels();
   for (const modelName of MODELS_TO_SYNC_INDEXES) {
-    try {
-      const model = mongoose.models[modelName] || mongoose.model(modelName);
-      const dropped = await model.syncIndexes();
-      if (dropped && dropped.length) {
-        console.log(`🔧 Synced ${modelName} indexes (dropped: ${JSON.stringify(dropped)})`);
-      }
-    } catch (err) {
-      // Index sync is best-effort. A failure here must not crash the app —
-      // the worst case is the old index sticks around for one more boot.
-      console.error(`⚠️  Failed to sync ${modelName} indexes:`, err?.message);
+    const dropped = await mongoose.models[modelName].syncIndexes();
+    if (dropped && dropped.length) {
+      console.log(`🔧 Synced ${modelName} indexes (dropped: ${JSON.stringify(dropped)})`);
     }
   }
-};
+  for (const model of models) await model.createIndexes();
+  // User query indexes kept here with the boot step: coach insights filter
+  // role/demo, password reset looks up the token hash (sparse: almost no
+  // user has one at any moment).
+  const users = mongoose.connection.collection('users');
+  await users.createIndex({ role: 1, isDemoAccount: 1 });
+  await users.createIndex({ passwordResetTokenHash: 1 }, { sparse: true });
+}
 
 const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
-
-    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
-
-    // Reconcile indexes after every model is loaded. Models register
-    // themselves on first require, and the route files at the top of
-    // server.js have already pulled them in by the time connectDB resolves.
-    await syncModelIndexes();
-
-    // Handle connection events
-    mongoose.connection.on('error', (err) => {
-      console.error('❌ MongoDB connection error:', err);
-    });
-
-    mongoose.connection.on('disconnected', () => {
-      console.warn('⚠️  MongoDB disconnected');
-    });
-
-    // Graceful shutdown
-    process.on('SIGINT', async () => {
-      await mongoose.connection.close();
-      console.log('MongoDB connection closed through app termination');
-      process.exit(0);
-    });
-
-    return conn;
-  } catch (error) {
-    console.error('❌ Error connecting to MongoDB:', error.message);
-    process.exit(1);
+  if (!process.env.MONGODB_URI) {
+    throw new Error('MONGODB_URI is not set (see backend/.env.example).');
   }
+  const conn = await mongoose.connect(process.env.MONGODB_URI, { autoIndex: false });
+  console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+
+  await backfillLegacyUsers();
+  await ensureIndexes();
+
+  mongoose.connection.on('error', (err) => {
+    console.error('❌ MongoDB connection error:', err);
+  });
+  mongoose.connection.on('disconnected', () => {
+    console.warn('⚠️  MongoDB disconnected');
+  });
+
+  // Graceful shutdown
+  process.on('SIGINT', async () => {
+    await mongoose.connection.close();
+    console.log('MongoDB connection closed through app termination');
+    process.exit(0);
+  });
+
+  return conn;
 };
 
 module.exports = connectDB;
+module.exports.backfillLegacyUsers = backfillLegacyUsers;
+module.exports.ensureIndexes = ensureIndexes;

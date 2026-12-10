@@ -111,7 +111,7 @@ maybe('coach CRUD, authz, drafts invisible, photo, preview', async () => {
   assert.equal(foods.json.data[0].servingUnit, 'g');
 
   const body = {
-    name: 'Bowl de Pollo', description: 'Test bowl', category: 'lunch',
+    name: 'Bowl de Pollo', description: 'Test bowl', category: 'lunch', eligibleCategories: ['lunch', 'dinner'],
     prepTimeMinutes: 10, cookTimeMinutes: 15, instructions: ['Cook', 'Plate'],
     ingredients: [
       { foodId: 't-chicken', amount: 150, tag: 'protein' },
@@ -348,7 +348,7 @@ maybe('invariant: same recipe, two clients, every portion uses their macros', as
     servingSize: 100, servingUnit: 'g', category: 'dairy',
     groceryUnitLabel: 'egg', groceryUnitPlural: 'eggs', groceryUnitGrams: 50 });
   const made = await call('POST', '/sazon/coach/recipes', { token: coachToken, body: {
-    name: 'Invariant Bowl', category: 'lunch', instructions: ['Cook'], ingredients: [
+    name: 'Invariant Bowl', category: 'lunch', eligibleCategories: ['lunch', 'dinner'], instructions: ['Cook'], ingredients: [
       { foodId: 't-eggunit', amount: 150, tag: 'protein' },
       { foodId: 't-rice', amount: 150, tag: 'carb' },
       { foodId: 't-avo', amount: 50, tag: 'fat' },

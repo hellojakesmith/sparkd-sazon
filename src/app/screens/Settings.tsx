@@ -48,7 +48,7 @@ import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
 import { caloriesFromMacros } from '../lib/macros';
-import { subscriptionService } from '../services/subscriptionService';
+import { BillingSection } from '../components/BillingSection';
 import { PAYWALL_ENABLED } from '../lib/paywall';
 import {
   normalizeInstagramHandle, phoneNumberError,
@@ -175,17 +175,6 @@ export function Settings() {
   const [impFt, setImpFt] = useState(0);
   const [impIn, setImpIn] = useState(0);
   const [impLbs, setImpLbs] = useState(0);
-  const [savingMealPreferences, setSavingMealPreferences] = useState(false);
-
-  const [editingMacros, setEditingMacros] = useState(false);
-  const [macrosDraft, setMacrosDraft] = useState({
-    dailyCalories: 0,
-    protein: 0,
-    carbs: 0,
-    fat: 0,
-    fiber: 0,
-  });
-  const [savingMacros, setSavingMacros] = useState(false);
 
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
@@ -939,14 +928,13 @@ export function Settings() {
                       onClick={async () => {
                         if (!userProfile) return;
                         try {
-                          const updated = await profileService.saveProfile({
-                            ...userProfile,
-                            activityLevel: level,
-                          });
+                          // Patch only: spreading the cached profile could
+                          // overwrite targets just saved through /sazon/setup.
+                          const updated = await profileService.saveProfile({ activityLevel: level });
                           setUserProfile(updated);
                           toast.success(t('settings.activityUpdated'));
-                        } catch {
-                          toast.error(t('settings.errorUpdate'));
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : t('settings.errorUpdate'));
                         }
                       }}
                       className={`flex items-center justify-between px-4 py-3 rounded-[14px] text-sm font-medium transition-all border ${
@@ -975,14 +963,13 @@ export function Settings() {
                       onClick={async () => {
                         if (!userProfile) return;
                         try {
-                          const updated = await profileService.saveProfile({
-                            ...userProfile,
-                            goal: g,
-                          });
+                          // Patch only: spreading the cached profile could
+                          // overwrite targets just saved through /sazon/setup.
+                          const updated = await profileService.saveProfile({ goal: g });
                           setUserProfile(updated);
                           toast.success(t('settings.goalUpdated'));
-                        } catch {
-                          toast.error(t('settings.errorUpdate'));
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : t('settings.errorUpdate'));
                         }
                       }}
                       className={`py-3 rounded-[14px] text-sm font-medium transition-all border ${
@@ -1204,21 +1191,7 @@ export function Settings() {
         <motion.div variants={fadeUp}>
           <SectionHeader icon={CreditCard} title="Billing" />
           <SettingsCard>
-            <div className="p-5 space-y-3">
-              <p className="text-sm text-gray-600 leading-relaxed">
-                Manage or cancel your subscription in the Stripe Billing Portal. Canceling stops
-                future renewals — you'll keep access until the end of your current paid period.
-              </p>
-              <motion.div whileTap={tap.button} transition={spring.snappy}>
-                <Button onClick={async () => {
-                    try { window.location.assign((await subscriptionService.portal()).url); }
-                    catch (err) { toast.error(err instanceof Error ? err.message : 'Billing is unavailable'); }
-                  }}
-                  className="w-full bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-semibold rounded-[16px] h-11">
-                  Manage Subscription
-                </Button>
-              </motion.div>
-            </div>
+            <BillingSection />
           </SettingsCard>
         </motion.div>
 

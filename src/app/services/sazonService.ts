@@ -27,11 +27,32 @@ export interface SazonConfig {
   paywallEnabled: boolean;
 }
 
+export type TargetsSource = 'coach' | 'calculated';
+
 export interface SazonSetup {
   configured: boolean;
   targets: Macros | null;
+  targetsSource: TargetsSource | null;
   mealCounts: MealCounts;
   weights: SlotWeights;
+}
+
+/** Optional calculator (server does the math; metric only on the wire). */
+export interface CalculatorInputs {
+  heightCm: number;
+  weightKg: number;
+  age: number;
+  gender: 'male' | 'female' | 'other';
+  activityLevel: 'sedentary' | 'light' | 'moderate' | 'active' | 'very-active';
+  goal: 'lose' | 'maintain' | 'build';
+}
+
+export interface CalculatedMacros {
+  targets: Macros;
+  fiber: number;
+  inputs: CalculatorInputs;
+  explanation: string;
+  sources: Array<{ label: string; ref: string; url: string }>;
 }
 
 export interface ScaledIngredient {
@@ -234,10 +255,21 @@ export const sazonService = {
     return unwrap(await apiClient.get<SazonSetup>('/sazon/setup'), 'Could not load your setup');
   },
 
-  async saveSetup(targets: Macros, mealCounts: MealCounts, date: string = localDateString()): Promise<SazonSetup> {
+  async saveSetup(
+    targets: Macros, mealCounts: MealCounts, date: string = localDateString(),
+    extra: { targetsSource?: TargetsSource; calculatorInputs?: CalculatorInputs } = {},
+  ): Promise<SazonSetup> {
     return unwrap(
-      await apiClient.put<SazonSetup>('/sazon/setup', { targets, mealCounts, date }),
+      await apiClient.put<SazonSetup>('/sazon/setup', { targets, mealCounts, date, ...extra }),
       'Could not save your setup',
+    );
+  },
+
+  /** Preview only — writes nothing. Applying/saving is the client's call. */
+  async calculateMacros(inputs: CalculatorInputs): Promise<CalculatedMacros> {
+    return unwrap(
+      await apiClient.post<CalculatedMacros>('/sazon/setup/calculate-macros', inputs),
+      'Could not calculate your macros',
     );
   },
 

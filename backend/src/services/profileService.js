@@ -45,8 +45,37 @@ function profileView(profile) {
   return { ...plain, macros: normalizeMacros(plain.macros, null, plain.dailyCalories) };
 }
 
+/**
+ * Present-field validation for the generic writer: PUT /sazon/setup has
+ * its own strict rules, but this save must not be the back door that
+ * stores negative targets or absurd meal counts into the same ledger.
+ * Absent/null fields are left alone (0 targets = not configured yet).
+ */
+function validateProfileData(profileData = {}) {
+  const bad = (m) => { const e = new Error(m); e.statusCode = 400; return e; };
+  const range = (value, label, max) => {
+    if (value === undefined || value === null) return;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > max) throw bad(`${label} must be a number 0-${max}`);
+  };
+  range(profileData.dailyCalories, 'dailyCalories', 10000);
+  for (const [key, max] of [['protein', 1000], ['carbs', 1500], ['fat', 600], ['fiber', 200]]) {
+    range(profileData.macros?.[key], `macros.${key}`, max);
+  }
+  for (const key of ['breakfast', 'lunch', 'dinner', 'snacks']) {
+    const v = profileData.mealPreferences?.[key];
+    if (v !== undefined && v !== null && (!Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 4)) {
+      throw bad(`mealPreferences.${key} must be an integer 0-4`);
+    }
+  }
+  for (const key of ['stepGoal', 'activeCalorieGoal', 'exerciseGoalMinutes', 'sleepGoalMinutes']) {
+    range(profileData[key], key, 100000);
+  }
+}
+
 // Create or update user profile
 const saveUserProfile = async (userId, tenantId, profileData) => {
+  validateProfileData(profileData);
   const existingProfile = await UserProfile.findOne({ userId, tenantId }).lean();
   const normalizedMealPreferences = {
     ...DEFAULT_MEAL_PREFERENCES,
@@ -56,6 +85,8 @@ const saveUserProfile = async (userId, tenantId, profileData) => {
   const normalizedData = { ...profileData };
   // Removed from the product: never accepted back in, even from an old client.
   delete normalizedData.dietaryPreference;
+  delete normalizedData._id;
+  delete normalizedData.__v;
   if (profileData.macros) {
     normalizedData.macros = normalizeMacros(
       profileData.macros,

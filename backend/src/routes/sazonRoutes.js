@@ -9,6 +9,7 @@ const CoachRecipe = require('../models/CoachRecipe');
 const sazon = require('../services/sazon/sazonService');
 const planner = require('../services/sazon/planner');
 const ingredientsSvc = require('../services/sazon/ingredients');
+const { calculateMacros } = require('../services/sazon/macroCalculator');
 
 /**
  * Spark'd Sazon API (base /api/v1, standard {success, data}).
@@ -34,10 +35,15 @@ router.use(protect);
 router.use(tenantIsolation);
 
 router.get('/config', handle(async () => ({ data: sazon.getConfig() })));
-// Everything below is client/coach data: Apple entitlement when paywall on.
+// Everything below is client/coach data: Stripe entitlement when paywall on.
 router.use(requireEntitlement);
 router.get('/setup', handle(async (req) => ({ data: await sazon.getSetup(req.user._id, req.tenantId) })));
 router.put('/setup', handle(async (req) => ({ data: await sazon.saveSetup(req.user._id, req.tenantId, req.body) })));
+// Optional calculator preview (Nutra Vida math, services/sazon/macroCalculator).
+// Behind the same entitlement as the rest of setup — onboarding itself is
+// only reachable after the paywall, so the calculator must not be a hole in
+// it. Writes nothing; PUT /setup stores what the client confirms.
+router.post('/setup/calculate-macros', handle(async (req) => ({ data: calculateMacros(req.body || {}) })));
 
 router.get('/today', handle(async (req) => ({ data: await sazon.getToday(req.user._id, req.tenantId, req.query.date) })));
 router.post('/today/slots/:slotId/recipe', handle(async (req) => ({
@@ -117,13 +123,8 @@ router.delete('/coach/recipes/:id', handle(async (req) => {
 }));
 router.post('/coach/recipes/:id/publish', handle(async (req) => {
   if (typeof req.body?.published !== 'boolean') throw sazon.httpError(400, 'published must be a boolean');
-  const recipe = await CoachRecipe.findOneAndUpdate(
-    sazon.recipeByIdQuery(req.params.id),
-    { $set: { status: req.body.published ? 'published' : 'draft' } },
-    { new: true }
-  ).lean();
-  if (!recipe) throw sazon.httpError(404, 'Recipe not found');
-  return { data: await sazon.serializeCoachRecipe(recipe) };
+  // Validates every food before publishing (broken recipes stay drafts).
+  return { data: await sazon.setCoachRecipePublished(req.params.id, req.body.published) };
 }));
 router.post('/coach/recipes/:id/photo', upload.single('photo'), handle(async (req) => {
   if (!req.file) throw sazon.httpError(400, "Multipart field 'photo' is required");

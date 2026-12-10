@@ -15,8 +15,10 @@ const DEFAULT_MEAL_COUNTS = Object.freeze({ breakfast: 1, lunch: 1, dinner: 1, s
 const SCALE_MIN = 0.25;
 const SCALE_MAX = 3;
 
-// Jake's pricing: $5/month or $50/year via Stripe (mobile web), no trial/
-// coupon. Gate off unless PAYWALL_ENABLED=true; coach bypasses.
+// Jake's pricing: $5/month or $50/year via Stripe (mobile web), a 7-day
+// card-required trial for new subscribers (once per user) and coach coupons
+// in our own DB (services/entitlement.js). Gate off unless
+// PAYWALL_ENABLED=true; coach bypasses.
 const isPaywallEnabled = () => String(process.env.PAYWALL_ENABLED || '').toLowerCase() === 'true';
 
 // COACH_EMAILS: comma-separated allowlist. Applied at registration and on

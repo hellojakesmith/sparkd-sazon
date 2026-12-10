@@ -45,6 +45,7 @@ export interface UserProfile {
   activityLevel: 'sedentary' | 'light' | 'moderate' | 'active' | 'very-active';
   goal: 'lose' | 'maintain' | 'build';
   dailyCalories: number;
+  targetsSource?: 'coach' | 'calculated';
   macros: {
     protein: number;
     carbs: number;
