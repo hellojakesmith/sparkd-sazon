@@ -24,6 +24,13 @@ const {
 const {
   initialMarketingConsent, applyMarketingConsent, marketingConsentView,
 } = require('../utils/marketingConsent');
+const { validateCouponForRegistration, redeemCoupon } = require('./couponService');
+
+function httpError(statusCode, message) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
 
 // Generate access token
 const generateAccessToken = (userId) => {
@@ -62,7 +69,11 @@ const registerUser = async (userData, requestMeta) => {
     texts: userData.marketingTextsConsent,
     phoneNumber, requestMeta,
   });
-  if (await User.findOne({ email })) throw new Error('User already exists with this email');
+  // Optional OUR coupon (separate from referral): checked against the DB
+  // BEFORE the account exists — invalid/expired/inactive/exhausted is a
+  // clear 400 and no account. Redeemed (race-safely) right after creation.
+  const coupon = await validateCouponForRegistration(userData.couponCode);
+  if (await User.findOne({ email })) throw httpError(409, 'User already exists with this email');
 
   // Unique indexes are the real guarantee; a generated-code (or username)
   // collision just mints another. The own code is also never the entered
@@ -82,10 +93,15 @@ const registerUser = async (userData, requestMeta) => {
         marketingConsent,
       });
     } catch (err) {
+      if (err?.code === 11000 && err.keyPattern?.email) throw httpError(409, 'User already exists with this email');
       if (err?.code !== 11000 || !(err.keyPattern?.referralCode || err.keyPattern?.username)) throw err;
       if (err.keyPattern?.username) username = await generateUniqueUsername(User);
       if (attempt === 9) throw err;
     }
+  }
+  if (coupon) {
+    try { await redeemCoupon(user, coupon.code, { source: 'registration' }); }
+    catch (err) { await User.findByIdAndDelete(user._id); throw err; } // lost a race: no half account
   }
   const accessToken = generateAccessToken(user._id);
   const refreshToken = generateRefreshToken(user._id);
@@ -141,25 +157,23 @@ const loginUser = async (email, password) => {
   const user = await findUserByEmailFlexible(email);
 
   if (!user) {
-    throw new Error('Invalid credentials');
+    throw httpError(401, 'Invalid credentials');
   }
 
   // Check if account is active
   if (!user.isActive) {
-    throw new Error('Account is deactivated');
+    throw httpError(403, 'Account is deactivated');
   }
-
-  // Backfill legacy users that registered before username rollout.
-  await ensureUserHasUsername(user);
 
   // Validate password
   const isPasswordValid = await user.comparePassword(password);
   if (!isPasswordValid) {
-    throw new Error('Invalid credentials');
+    throw httpError(401, 'Invalid credentials');
   }
 
-  // Legacy/demo accounts predate referral codes; claim a stable one now
-  // that the password has checked out.
+  // Legacy/demo accounts predate usernames and referral codes; backfill
+  // both only now that the password has checked out.
+  await ensureUserHasUsername(user);
   await ensureUserHasReferralCode(user);
 
   if (user.role !== 'coach' && roleForEmail(user.email) === 'coach') user.role = 'coach';
@@ -195,17 +209,15 @@ const refreshAccessToken = async (refreshToken) => {
 
     const user = await User.findById(decoded.id);
     if (!user || !user.isActive) {
-      throw new Error('Invalid refresh token');
+      throw httpError(401, 'Invalid refresh token');
     }
-
-    // Backfill legacy users that registered before username rollout.
-    await ensureUserHasUsername(user);
 
     // Check if refresh token exists in user's tokens
     const tokenExists = user.refreshTokens.some((t) => t.token === refreshToken);
     if (!tokenExists) {
-      throw new Error('Invalid refresh token');
+      throw httpError(401, 'Invalid refresh token');
     }
+    await ensureUserHasUsername(user);
     await ensureUserHasReferralCode(user);
 
     // Generate new access token
@@ -213,7 +225,7 @@ const refreshAccessToken = async (refreshToken) => {
 
     return { accessToken, user };
   } catch (error) {
-    throw new Error('Invalid refresh token');
+    throw httpError(401, 'Invalid refresh token');
   }
 };
 
@@ -222,12 +234,12 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   const user = await User.findById(userId).select('+password');
 
   if (!user) {
-    throw new Error('User not found');
+    throw httpError(404, 'User not found');
   }
 
   const isPasswordValid = await user.comparePassword(currentPassword);
   if (!isPasswordValid) {
-    throw new Error('Current password is incorrect');
+    throw httpError(401, 'Current password is incorrect');
   }
 
   user.password = newPassword;
@@ -248,7 +260,7 @@ const logoutUser = async (userId, refreshToken) => {
 // Delete user account and all associated data
 const deleteAccount = async (userId) => {
   const user = await User.findById(userId);
-  if (!user) throw new Error('User not found');
+  if (!user) throw httpError(404, 'User not found');
 
   // Stripe subscription records are deleted below; Settings tells users to
   // cancel in the Billing Portal first.
@@ -310,7 +322,7 @@ const updateContact = async (userId, body = {}, requestMeta) => {
   const instagram = has('instagramHandle') ? normalizeInstagramHandle(body.instagramHandle) : undefined;
   const phoneNumber = has('phoneNumber') ? requirePhoneNumber(body.phoneNumber) : undefined;
   const user = await User.findById(userId);
-  if (!user) throw new Error('User not found');
+  if (!user) throw httpError(404, 'User not found');
   const phoneChanged = phoneNumber !== undefined && phoneNumber !== (user.phoneNumber ?? null);
   if (instagram !== undefined) user.socialLinks.instagram = instagram;
   if (phoneNumber !== undefined) user.phoneNumber = phoneNumber;
@@ -338,7 +350,7 @@ const updateSocialLinks = async (userId, body = {}) => {
   if (has('tiktok')) next.tiktok = normalizeSocialText(body.tiktok, 'TikTok');
   if (has('facebook')) next.facebook = normalizeSocialText(body.facebook, 'Facebook');
   const user = await User.findById(userId);
-  if (!user) throw new Error('User not found');
+  if (!user) throw httpError(404, 'User not found');
   Object.assign(user.socialLinks, next);
   await user.save();
   return { socialLinks: socialLinksView(user) };

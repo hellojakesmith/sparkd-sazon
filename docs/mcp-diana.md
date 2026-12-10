@@ -52,7 +52,17 @@ Clients, **read-only** (demo/dev accounts always excluded):
 | `get_menu_analytics` | Real picks by tab/category, most/least, unique/repeat clients, off-menu by slot |
 | `clients_needing_attention` | Transparent flags with evidence: no setup, inactive N days, repeated incomplete days, repeated large calorie variance |
 
-Plus server instructions, resources (`sazon://coach/guide`,
+Coupons (our database, never Stripe promo codes; free access with no card,
+never burns the 7-day trial):
+
+| Tool | What it does |
+| --- | --- |
+| `list_coupons` | Codes, free duration, limits, window, active, redemption count |
+| `create_coupon` | New code worth N days/months/years free; confirm with Diana first |
+| `update_coupon` / `deactivate_coupon` | Edit limits/window, or stop new redemptions (grants are never revoked) |
+| `list_coupon_redemptions` | Who redeemed what, free-until |
+
+29 tools total. Plus server instructions, resources (`sazon://coach/guide`,
 `sazon://coach/schema`) and prompts (`update_the_menu`,
 `import_recipe_batch`, `weekly_client_check`).
 
@@ -68,7 +78,7 @@ Plus server instructions, resources (`sazon://coach/guide`,
 - Client tools cannot change targets, plans, logs, subscriptions or
   accounts. Ranges are capped at 92 days; lists are paginated.
 - Referral codes are attribution only (who brought whom, entered optionally
-  at signup; no rewards or coupons anywhere). Phone is required at signup
+  at signup; no rewards — coupons are the separate coach tool above). Phone is required at signup
   (legacy accounts may still lack one); Instagram appears only when the
   client chose to share it. Marketing text opt-in and email opt-out status
   is shown too — only opted-in clients may get marketing texts. Both appear only in these
@@ -83,15 +93,17 @@ Plus server instructions, resources (`sazon://coach/guide`,
 
 ### Honest data limits (tools say these too)
 
-- Targets are not snapshotted per day, so adherence is always against the
-  client's **current** targets and meal counts.
+- Day plans snapshot their setup, but MCP adherence is computed against the
+  client's **current** targets and meal counts (the tools say so);
+  `targetsSource` (coach|calculated) is shown with the setup.
 - There is no event log: menu views, clicks, swaps/clears and scaling fit at
   pick time are **not tracked**. A "pick" is a recipe snapshot still on a day
   plan in the range.
 - Planner/grocery is current state only (one planner per client: 1/7/30-day
   horizon, selections with portion counts, checked items). No history.
-- This app stores no weight, activity or health data (Planner replaced
-  Progress), so the MCP reads none.
+- No weight/activity/health tracking (Planner replaced Progress); optional
+  macro-calculator body stats may sit on a profile, and the MCP never reads
+  them.
 
 ## Tokens (Jake)
 

@@ -108,6 +108,15 @@ const searchFoodsController = async (req, res) => {
       if (dbCount > 0) {
         const docs = await searchCollection(GetSparkdFood, query, limit);
         gsResults = normaliseDocs(docs);
+        // A menu-only database (seed:menu ran, seed:foods did not) has no
+        // verified gs-* foods; the in-memory list must still be searchable
+        // for the logger instead of vanishing behind menu ingredients.
+        const verifiedInDb = await GetSparkdFood.countDocuments({ gsId: /^gs-(?!barcode-)/ });
+        if (!verifiedInDb) {
+          const have = new Set(gsResults.map((r) => r.id));
+          gsResults = [...gsResults,
+            ...searchGetSparkdFoods(query).filter((r) => !have.has(r.id))].slice(0, limit);
+        }
       } else {
         console.warn('[foodSearch] GetSparkd collection empty — using in-memory fallback');
         gsResults = searchGetSparkdFoods(query);

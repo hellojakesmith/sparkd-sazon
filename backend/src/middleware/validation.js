@@ -54,6 +54,7 @@ const registerValidation = [
   // services/referralService.js + utils/contactFields.js so registration,
   // contact edit and social links can never drift apart.
   body('referralCode').optional({ nullable: true }).isString().withMessage('Referral code must be text'),
+  body('couponCode').optional({ nullable: true }).isString().withMessage('Coupon code must be text'),
   body('instagramHandle').optional({ nullable: true }).isString().withMessage('Instagram handle must be text'),
   body('phoneNumber').optional({ nullable: true }).isString().withMessage('Phone number must be text'),
   body('marketingTextsConsent').optional().isBoolean().withMessage('Marketing text consent must be true or false'),

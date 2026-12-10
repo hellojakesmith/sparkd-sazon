@@ -1,5 +1,8 @@
 /**
- * DEV-ONLY seed for Spark'd Sazon. Refuses NODE_ENV=production.
+ * DEV-ONLY seed for Spark'd Sazon. Refuses NODE_ENV=production, and
+ * refuses a non-local MONGODB_URI unless ALLOW_DEV_SEED=true is set
+ * explicitly (demo accounts must never land in a real database by a
+ * stray .env).
  *
  *   npm run seed:sazon-dev
  *
@@ -130,8 +133,22 @@ async function ensureUser({ email, password, firstName, role, username, phoneNum
   return user;
 }
 
+function assertLocalOrAllowed(uri) {
+  if (String(process.env.ALLOW_DEV_SEED || '').toLowerCase() === 'true') return;
+  const hosts = String(uri).replace(/^mongodb(\+srv)?:\/\//, '').split('/')[0]
+    .replace(/^[^@]*@/, '').split(',')
+    .map((h) => h.replace(/^\[([^\]]+)\].*$/, '$1').split(':')[0].toLowerCase());
+  if (!hosts.every((h) => ['localhost', '127.0.0.1', '::1'].includes(h))) {
+    console.error(`seedSazonDev refuses non-local MONGODB_URI (host: ${hosts.join(', ')}). `
+      + 'Point it at a local Mongo, or set ALLOW_DEV_SEED=true if you really mean it.');
+    process.exit(1);
+  }
+}
+
 async function main() {
-  await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/sparkd-sazon');
+  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/sparkd-sazon';
+  assertLocalOrAllowed(uri);
+  await mongoose.connect(uri);
 
   const foods = [
     ...GETSPARKD_FOODS.map((f) => ({
@@ -196,7 +213,10 @@ async function main() {
       await doc.save();
     }
   }
-  console.log(`Coach diana@sazon.local (referral ${coach.referralCode}), client client@sazon.local (referral ${client.referralCode}, 1800/150/170/58, 1/1/1/2), ${demoRecipes.length} demo recipes (real menu: npm run seed:menu)`);
+  console.log('Seeded dev accounts (passwords in this script header):');
+  console.log(`  coach   diana@sazon.local   referral code: ${coach.referralCode}`);
+  console.log(`  client  client@sazon.local  referral code: ${client.referralCode}  (1800/150/170/58, 1/1/1/2)`);
+  console.log(`  ${demoRecipes.length} demo recipes (real menu: npm run seed:menu)`);
   await mongoose.connection.close();
 }
 

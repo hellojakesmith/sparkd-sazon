@@ -6,9 +6,11 @@ const {
   getFoodByBarcodeController,
 } = require('../controllers/foodController');
 const { protect } = require('../middleware/auth');
+const { requireEntitlement } = require('../middleware/entitlement');
 
 // All food routes require authentication
 router.use(protect);
+router.use(requireEntitlement); // paywall: client data, same gate as /sazon
 
 /** GET /api/v1/foods/search?q=chicken&pageSize=25&page=1 */
 router.get('/search', searchFoodsController);

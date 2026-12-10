@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 import logo from '../../assets/sparkd-sazon-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
-import { subscriptionService, type BillingConfig } from '../services/subscriptionService';
+import { Input } from '../components/ui/input';
+import { subscriptionService, fmtBillingDate, type BillingConfig, type SubscriptionStatus } from '../services/subscriptionService';
 
 const FEATURES = [
   "Diana's recipes, portioned to your targets",
@@ -22,13 +23,25 @@ export function Resubscribe() {
   const [config, setConfig] = useState<BillingConfig | null>(null);
   const [selected, setSelected] = useState<'monthly' | 'yearly'>('monthly');
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<SubscriptionStatus | null>(null);
+  const [code, setCode] = useState('');
 
   useEffect(() => {
     subscriptionService.getConfig().then(setConfig).catch(() => setConfig(null));
     subscriptionService.getStatus()
-      .then((s) => { if (s.isActive) navigate('/', { replace: true }); }).catch(() => {});
+      .then((s) => { setStatus(s); if (s.isActive) navigate('/', { replace: true }); }).catch(() => {});
   }, [navigate]);
 
+  const trial = Boolean(status?.trialEligible);
+  const redeem = async () => {
+    if (!code.trim()) return;
+    setBusy(true);
+    try {
+      const g = await subscriptionService.redeemCoupon(code.trim(), 'paywall');
+      toast.success(`Coupon applied — free until ${fmtBillingDate(g.freeUntil)}.`);
+      navigate('/onboarding', { replace: true });
+    } catch (err) { toast.error(err instanceof Error ? err.message : 'That coupon could not be redeemed.'); setBusy(false); }
+  };
   const go = async (fn: () => Promise<{ url: string }>) => {
     setBusy(true);
     try { window.location.assign((await fn()).url); }
@@ -43,6 +56,7 @@ export function Resubscribe() {
           <img src={logo} alt="Spark'd Sazon" className="w-36 h-auto mx-auto mb-4" />
           <h1 className="sazon-display text-[32px] text-[var(--sazon-espresso)]">Spark'd Sazon</h1>
           <p className="text-sm text-[var(--sazon-muted)] mt-1">Pick what sounds good. We'll take care of the portions.</p>
+          {trial && <p className="text-sm font-bold text-[var(--sazon-burgundy)] mt-3">First 7 days free — card required, then it auto-renews. Cancel anytime.</p>}
           {params.get('canceled') && <p className="text-sm font-semibold text-amber-700 mt-3">Checkout canceled — nothing was charged.</p>}
           {config?.testMode && <p className="text-xs font-extrabold uppercase tracking-widest text-amber-700 mt-3">Stripe test mode</p>}
         </div>
@@ -66,7 +80,7 @@ export function Resubscribe() {
                 {plan.price ?? plan.intended}
                 <span className="text-[12px] font-semibold text-[var(--sazon-muted)]">{plan.period}</span>
               </p>
-              <p className="text-[11px] text-[var(--sazon-faint)] mt-1">Auto-renewing</p>
+              <p className="text-[11px] text-[var(--sazon-faint)] mt-1">{trial ? '7 days free, then auto-renews' : 'Auto-renewing'}</p>
             </button>
           ))}
         </div>
@@ -77,15 +91,25 @@ export function Resubscribe() {
         )}
         <Button variant="exotic" className="w-full" size="lg" disabled={busy || !config?.configured}
           onClick={() => void go(() => subscriptionService.checkout(selected))}>
-          {busy ? 'Opening Stripe…' : 'Subscribe with Stripe'}
+          {busy ? 'Opening Stripe…' : trial ? 'Start 7-day free trial' : 'Subscribe with Stripe'}
         </Button>
+        <div className="bg-white rounded-[24px] border border-[var(--sazon-border)] p-5 space-y-2">
+          <p className="text-sm font-bold text-[var(--sazon-espresso)]">Have a coupon from Diana?</p>
+          <p className="text-xs text-[var(--sazon-muted)]">Free time in the app, no card needed — and it never uses up your 7-day trial.</p>
+          <div className="flex gap-2">
+            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Coupon code"
+              autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+              className="bg-white border-[var(--sazon-border)] h-11 rounded-[16px] tracking-[0.08em]" />
+            <Button onClick={() => void redeem()} disabled={busy || !code.trim()} className="h-11 rounded-[16px] font-semibold shrink-0">Redeem</Button>
+          </div>
+        </div>
         <p className="text-center">
           <button className="text-sm font-semibold text-[var(--sazon-burgundy)]" disabled={busy}
             onClick={() => void go(() => subscriptionService.portal())}>Manage billing</button>
         </p>
         <p className="text-[11px] text-gray-400 text-center leading-relaxed">
-          Secure checkout and billing are handled by Stripe. Subscriptions renew automatically
-          until canceled in the Billing Portal. By subscribing you agree to our{' '}
+          Secure checkout and billing are handled by Stripe. {trial ? 'Your card is collected now; the first 7 days are free and you are charged only if you do not cancel before the trial ends. ' : ''}
+          Subscriptions renew automatically until canceled in the Billing Portal. By subscribing you agree to our{' '}
           <Link to="/terms" className="underline text-[var(--sazon-burgundy)]">Terms</Link> and{' '}
           <Link to="/privacy" className="underline text-[var(--sazon-burgundy)]">Privacy Policy</Link>.
         </p>
@@ -103,6 +127,7 @@ export function BillingSuccess() {
   const [message, setMessage] = useState('Confirming your subscription…');
   useEffect(() => {
     let tries = 0;
+    subscriptionService.resync().catch(() => {}); // in case the webhook is slow
     const timer = setInterval(async () => {
       tries += 1;
       try {

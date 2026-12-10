@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const { GridFSBucket } = require('mongodb');
 const mealController = require('../controllers/mealController');
 const { protect, tenantIsolation } = require('../middleware/auth');
+const { requireEntitlement } = require('../middleware/entitlement');
 const Meal = require('../models/Meal');
 
 // Optional multer for multipart uploads
@@ -48,6 +49,7 @@ function base64ToBuffer(data) {
 // All routes are protected and tenant-isolated
 router.use(protect);
 router.use(tenantIsolation);
+router.use(requireEntitlement); // paywall: client data, same gate as /sazon
 
 router.route('/').get(mealController.getMeals).post(mealController.createMeal);
 

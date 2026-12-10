@@ -7,7 +7,9 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const compression = require('compression');
+const mongoose = require('mongoose');
 const connectDB = require('./config/database');
+const { validateEnv, corsOrigins } = require('./config/env');
 const errorHandler = require('./middleware/errorHandler');
 
 // Import routes
@@ -27,25 +29,32 @@ const mcpRoutes = require('./mcp/http');
 const app = express();
 const API_VERSION = process.env.API_VERSION || 'v1';
 
-// Connect to MongoDB
-connectDB();
+// MongoDB connects (legacy backfill + indexes) in start(), before listen.
 
-// Security middleware
-// Allow cross-origin loading of media (images/video) served from this API
+// Security headers. Cross-origin resource policy stays open so the web app
+// can <img> recipe/meal photos served from this API origin.
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
-// CORS configuration
-app.use(cors());
+// CORS: CORS_ORIGIN comma-separated allowlist (localhost dev by default).
+// A disallowed origin simply gets no CORS headers; non-browser requests
+// (no Origin) pass through.
+const allowedOrigins = corsOrigins();
+app.use(cors({
+  origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin.replace(/\/$/, ''))),
+}));
 
-// Body parser middleware
+// Body parser. Photos upload as multipart (multer caps those); the only
+// large JSON is the legacy base64 photo list on meals/recipes, so 10mb is
+// generous without inviting 50mb payloads. rawBody is the Stripe webhook's.
 app.use(
   express.json({
-    limit: '50mb',
+    limit: '10mb',
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
   })
 );
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Compression middleware
 app.use(compression());
@@ -57,14 +66,26 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('combined'));
 }
 
-// Health check endpoint
-app.get('/health', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Server is running',
-    environment: process.env.NODE_ENV,
-    timestamp: new Date().toISOString(),
-  });
+// Health: honest about the database — 503 when Mongo is not connected,
+// with food/recipe counts when it is (an empty menu is a setup problem
+// worth seeing here, not on the first client's phone).
+app.get('/health', async (req, res) => {
+  const base = { environment: process.env.NODE_ENV, timestamp: new Date().toISOString() };
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ success: false, message: 'Database not connected', database: 'down', ...base });
+  }
+  try {
+    const [foods, publishedRecipes] = await Promise.all([
+      mongoose.models.GetSparkdFood.estimatedDocumentCount(),
+      mongoose.models.CoachRecipe.countDocuments({ status: 'published' }),
+    ]);
+    return res.status(200).json({
+      success: true, message: 'Server is running', database: 'up',
+      counts: { foods, publishedRecipes }, ...base,
+    });
+  } catch (_) {
+    return res.status(503).json({ success: false, message: 'Database check failed', database: 'down', ...base });
+  }
 });
 
 // Coach MCP (Diana's Claude): stateless Streamable HTTP, coach-token auth
@@ -98,12 +119,26 @@ Sentry.setupExpressErrorHandler(app);
 // Error handler (must be last)
 app.use(errorHandler);
 
-// Start server
+// Start server: validate env and finish DB + legacy backfill + indexes
+// BEFORE listening, so a misconfigured deploy fails at boot with a clear
+// message instead of serving 500s.
 const PORT = process.env.PORT || 8000;
-const server = app.listen(PORT, () => {
-  console.log(`🚀 Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
-  console.log(`📡 API endpoint: http://localhost:${PORT}/api/${API_VERSION}`);
-});
+let server = null;
+async function start() {
+  validateEnv();
+  await connectDB();
+  server = app.listen(PORT, () => {
+    console.log(`🚀 Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+    console.log(`📡 API endpoint: http://localhost:${PORT}/api/${API_VERSION}`);
+  });
+  return server;
+}
+if (require.main === module) {
+  start().catch((err) => {
+    console.error(`❌ Server failed to start: ${err.message}`);
+    process.exit(1);
+  });
+}
 
 // Give Sentry up to 2s to ship the final event before the process dies.
 async function flushSentryAndExit(code) {
@@ -117,7 +152,7 @@ async function flushSentryAndExit(code) {
 process.on('unhandledRejection', (err) => {
   console.error('❌ Unhandled Rejection:', err);
   Sentry.captureException(err);
-  server.close(() => flushSentryAndExit(1));
+  if (server) server.close(() => flushSentryAndExit(1)); else flushSentryAndExit(1);
 });
 
 // Handle uncaught exceptions
@@ -128,3 +163,4 @@ process.on('uncaughtException', (err) => {
 });
 
 module.exports = app;
+module.exports.start = start;

@@ -31,6 +31,8 @@ const UserProfile = require('../models/UserProfile');
 const SazonDayPlan = require('../models/SazonDayPlan');
 const Meal = require('../models/Meal');
 const Subscription = require('../models/Subscription');
+const CouponRedemption = require('../models/CouponRedemption');
+const { entitlementFrom } = require('../services/entitlement');
 const CoachRecipe = require('../models/CoachRecipe');
 const SazonPlanner = require('../models/SazonPlanner');
 const sazon = require('../services/sazon/sazonService');
@@ -75,7 +77,7 @@ function clientFilter(extra = {}) {
 }
 
 // Explicit allowlist — a new sensitive User field can never leak by default.
-const CLIENT_FIELDS = '_id tenantId email firstName lastName isActive createdAt lastLogin lastDailyActiveDate subscription.status referralCode referredBy socialLinks.instagram phoneNumber marketingConsent.texts.optedIn marketingConsent.texts.phoneNumber marketingConsent.emailOptedOut';
+const CLIENT_FIELDS = '_id tenantId email firstName lastName isActive createdAt lastLogin lastDailyActiveDate trialUsed referralCode referredBy socialLinks.instagram phoneNumber marketingConsent.texts.optedIn marketingConsent.texts.phoneNumber marketingConsent.emailOptedOut';
 
 const loadClients = (extra) => User.find(clientFilter(extra)).select(CLIENT_FIELDS).lean();
 
@@ -202,22 +204,32 @@ function dayStats(setup, daysMap) {
 }
 const publicStats = ({ _computed, ...s }) => s;
 
+/** Same one entitlement decision as the app gate: ANY entitled Stripe sub
+ *  (not the most recently updated) or an unexpired coupon grant. */
 async function subscriptionsByUser(clients) {
-  const subs = await Subscription.find({ userId: { $in: clients.map((c) => c._id) } })
-    .select('userId status plan currentPeriodEnd willCancelAtPeriodEnd updatedAt')
-    .sort({ updatedAt: -1 }).lean();
-  const map = new Map();
-  for (const s of subs) if (!map.has(String(s.userId))) map.set(String(s.userId), s);
-  return map;
+  const ids = clients.map((c) => c._id);
+  const [subs, grants] = await Promise.all([
+    Subscription.find({ userId: { $in: ids } })
+      .select('userId status plan currentPeriodEnd willCancelAtPeriodEnd trialEnd updatedAt').lean(),
+    CouponRedemption.find({ userId: { $in: ids } }).select('userId code freeUntil').lean(),
+  ]);
+  const by = (rows) => rows.reduce((m, r) => m.set(String(r.userId), [...(m.get(String(r.userId)) || []), r]), new Map());
+  const [sBy, gBy] = [by(subs), by(grants)];
+  return new Map(clients.map((c) => [String(c._id),
+    entitlementFrom({ role: 'client', subscriptions: sBy.get(String(c._id)) || [], grants: gBy.get(String(c._id)) || [] })]));
 }
 
-const subscriptionView = (client, sub) => sub
-  ? { status: sub.status, plan: sub.plan || null, currentPeriodEnd: sub.currentPeriodEnd || null, willCancelAtPeriodEnd: Boolean(sub.willCancelAtPeriodEnd) }
-  : {
-      status: client.subscription?.status && client.subscription.status !== 'none' ? client.subscription.status : 'none',
-      plan: client.subscription?.plan || null,
-      currentPeriodEnd: client.subscription?.currentPeriodEnd || null,
-    };
+const subscriptionView = (client, ent) => ({
+  status: ent?.subscription?.status || 'none',
+  plan: ent?.subscription?.plan || null,
+  currentPeriodEnd: ent?.subscription?.currentPeriodEnd || null,
+  willCancelAtPeriodEnd: Boolean(ent?.subscription?.willCancelAtPeriodEnd),
+  trialEnd: ent?.subscription?.trialEnd || null,
+  trialUsed: Boolean(client.trialUsed),
+  hasAccess: Boolean(ent?.billingActive),
+  accessSource: ent?.stripeActive ? 'stripe' : ent?.coupon ? 'coupon' : null,
+  coupon: ent?.coupon ? { code: ent.coupon.code, freeUntil: ent.coupon.freeUntil } : null,
+});
 
 /**
  * Who referred these clients, by referrer id. The referrer may be the
@@ -392,6 +404,7 @@ async function listClients(input = {}) {
       return {
         ...clientIdentity(c, referrers),
         setupComplete: setup.configured,
+        targetsSource: setup.targetsSource ?? null,
         subscription: subscriptionView(c, subs.get(String(c._id))),
         recent: {
           activeDays: s.activeDays, plannedDays: s.plannedDays, completedDays: s.completedDays,
@@ -418,7 +431,7 @@ async function getClientSummary({ clientId, ...input }) {
     range,
     client: clientIdentity(client, referrers),
     goal: profile?.goal || null,
-    setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts },
+    setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts, targetsSource: setup.targetsSource ?? null },
     subscription: subscriptionView(client, subs.get(String(client._id))),
     planner: await plannerUsage([client], range),
     stats: publicStats(dayStats(setup, daysByUser.get(String(client._id)))),
@@ -437,7 +450,7 @@ async function getClientDays({ clientId, ...input }) {
   return {
     range,
     client: clientIdentity(client, referrers),
-    setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts },
+    setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts, targetsSource: setup.targetsSource ?? null },
     days: days.map((d) => {
       const c = computeClientDay(setup, d);
       return {
@@ -502,11 +515,11 @@ async function getClientProgress({ clientId, ...input }) {
   return {
     range,
     client: clientIdentity(client, referrers),
-    setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts },
+    setup: { complete: setup.configured, targets: setup.targets, mealCounts: setup.mealCounts, targetsSource: setup.targetsSource ?? null },
     overall: publicStats(dayStats(setup, daysMap)),
     weeklyBuckets: buckets,
     planner: await plannerUsage([client], range),
-    note: 'Meal adherence only, against current targets. This app stores no weight, activity or health data.',
+    note: 'Meal adherence only, against current targets. Insights read meals and setup only; optional macro-calculator body stats may be stored on a profile but are never read here.',
   };
 }
 

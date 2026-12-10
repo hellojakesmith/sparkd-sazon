@@ -14,6 +14,8 @@ const { MEAL_WEIGHTS, SLOT_TYPES, DEFAULT_MEAL_COUNTS, isPaywallEnabled } = requ
 const engine = require('./engine');
 const ingredientsSvc = require('./ingredients');
 const { calculateFiberTarget } = require('../macroTargets');
+const { validateCalculatorInputs } = require('./macroCalculator');
+const { isRealDateString } = require('../../utils/dates');
 
 const TABS = {
   breakfasts: { categories: ['breakfast'], slotTypes: ['breakfast'] },
@@ -35,17 +37,22 @@ function httpError(statusCode, message) {
 
 function validDate(value) {
   const date = value || new Date().toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
-    throw httpError(400, 'date must be YYYY-MM-DD');
-  }
+  // Round-trip check: 2026-02-31 parses as March in JS, it is not a date.
+  if (!isRealDateString(date)) throw httpError(400, 'date must be a real YYYY-MM-DD date');
   return String(date);
 }
+
+// Sane ceilings, far above any real client: a typo'd extra zero is a 400,
+// not a 18,000-calorie day ledger.
+const TARGET_CEILINGS = { calories: 10000, protein: 1000, carbs: 1500, fat: 600 };
 
 function validateTargets(targets) {
   const out = {};
   for (const key of engine.MACRO_KEYS) {
     const n = Number(targets?.[key]);
-    if (!Number.isFinite(n) || n <= 0) throw httpError(400, `targets.${key} must be a positive number`);
+    if (!Number.isFinite(n) || n <= 0 || n > TARGET_CEILINGS[key]) {
+      throw httpError(400, `targets.${key} must be a positive number up to ${TARGET_CEILINGS[key]}`);
+    }
     out[key] = n;
   }
   return engine.roundMacros(out);
@@ -64,6 +71,29 @@ function validateMealCounts(mealCounts) {
     throw httpError(400, 'Configure at least one meal');
   }
   return out;
+}
+
+/**
+ * Past-day setup snapshots (SazonDayPlan.setupSnapshot). A plan stores the
+ * targets + meal counts at its first write, refreshed on writes while the
+ * day is today/future (UTC); a past date computes from its snapshot, so a
+ * later target change never rewrites history. saveSetup with the client's
+ * own date refreshes that day explicitly, which also covers a client
+ * whose today is already yesterday in UTC. Pre-snapshot plans (absent or
+ * invalid snapshot) keep using the current setup.
+ */
+const utcToday = () => new Date().toISOString().slice(0, 10);
+const snapshotOf = (setup) => ({ targets: { ...setup.targets }, mealCounts: { ...setup.mealCounts } });
+
+function effectiveSetup(setup, plan, date) {
+  if (!plan?.setupSnapshot || date >= utcToday()) return setup;
+  try {
+    return {
+      ...setup, configured: true,
+      targets: validateTargets(plan.setupSnapshot.targets),
+      mealCounts: validateMealCounts(plan.setupSnapshot.mealCounts),
+    };
+  } catch (_) { return setup; }
 }
 
 // ── Setup (entered targets, shared with logger/planner via UserProfile) ────
@@ -88,6 +118,10 @@ function setupFromProfile(profile) {
   return {
     configured,
     targets: configured ? engine.roundMacros(targets) : null,
+    // Pre-calculator profiles were all coach-entered. Body stats are NOT
+    // echoed here: coach insights read getSetup, and calculator inputs are
+    // the client's own profile detail, not setup data.
+    targetsSource: configured ? (profile.targetsSource || 'coach') : null,
     mealCounts,
     weights: { ...MEAL_WEIGHTS },
   };
@@ -97,24 +131,46 @@ async function getSetup(userId, tenantId) {
   return setupFromProfile(await UserProfile.findOne({ userId, tenantId }).lean());
 }
 
-async function saveSetup(userId, tenantId, { targets, mealCounts, date } = {}) {
+async function saveSetup(userId, tenantId, { targets, mealCounts, date, targetsSource, calculatorInputs } = {}) {
   const cleanTargets = validateTargets(targets);
   const cleanCounts = validateMealCounts(mealCounts);
+  if (targetsSource !== undefined && !['coach', 'calculated'].includes(targetsSource)) {
+    throw httpError(400, "targetsSource must be 'coach' or 'calculated'");
+  }
   const existing = await UserProfile.findOne({ userId, tenantId }).lean();
+  // Absent source (older client): keep what is stored, else coach — every
+  // pre-calculator target was coach-entered. The targets themselves are
+  // stored exactly as confirmed either way: a calculated result the client
+  // then edited is never recomputed back over their edit.
+  const source = targetsSource || existing?.targetsSource || 'coach';
+  // Calculator inputs are stored only with a calculated save, into the
+  // profile's existing body-stat fields (height cm, weight kg). A coach
+  // save neither writes nor clears them; a calculated re-save without new
+  // inputs keeps the ones already there.
+  const inputs = source === 'calculated' && calculatorInputs
+    ? validateCalculatorInputs(calculatorInputs)
+    : null;
   const profile = await UserProfile.findOneAndUpdate(
     { userId, tenantId },
     {
       $set: {
         dailyCalories: cleanTargets.calories,
+        targetsSource: source,
+        ...(inputs ? {
+          height: inputs.heightCm, weight: inputs.weightKg, age: inputs.age,
+          gender: inputs.gender, activityLevel: inputs.activityLevel, goal: inputs.goal,
+        } : {}),
         macros: {
           protein: cleanTargets.protein,
           carbs: cleanTargets.carbs,
           fat: cleanTargets.fat,
-          // Fiber is the one derived goal (never entered): keep an existing
-          // one, else derive it so fresh clients don't see a 0g fiber target.
-          fiber: Number(existing?.macros?.fiber) > 0
-            ? Number(existing.macros.fiber)
-            : calculateFiberTarget(cleanTargets.calories),
+          // Fiber is the one derived goal (never entered). A calculated
+          // save always re-derives it from the confirmed calories, so a
+          // stale fiber goal never rides along; a coach save keeps an
+          // existing one, else derives it (no 0g fiber target).
+          fiber: source === 'calculated' || !(Number(existing?.macros?.fiber) > 0)
+            ? calculateFiberTarget(cleanTargets.calories)
+            : Number(existing.macros.fiber),
         },
         mealPreferences: {
           breakfast: cleanCounts.breakfast,
@@ -129,9 +185,15 @@ async function saveSetup(userId, tenantId, { targets, mealCounts, date } = {}) {
   ).lean();
   const setup = setupFromProfile(profile);
   // Targets/counts changed: keep filled meals that still exist and reflow
-  // that one day (the client's today when supplied). Other days, past
-  // included, stay snapshot-fixed.
-  if (date) await reflowDay(userId, tenantId, validDate(date), null).catch(() => {});
+  // that one day (the client's today when supplied), refreshing its setup
+  // snapshot to the new targets first. Other days, past included, stay
+  // snapshot-fixed.
+  if (date) {
+    const day = validDate(date);
+    await SazonDayPlan.updateOne({ userId, tenantId, date: day },
+      { $set: { setupSnapshot: snapshotOf(setup) } });
+    await reflowDay(userId, tenantId, day, null).catch(() => {});
+  }
   return setup;
 }
 
@@ -191,7 +253,7 @@ async function loadDay(userId, tenantId, date, setup) {
     name: m.foodItem?.name || 'Logged food',
     macros: mealMacros(m),
   }));
-  return { plan, selections, loggedMeals, setup };
+  return { plan, selections, loggedMeals, setup: effectiveSetup(setup, plan, date), currentSetup: setup };
 }
 
 const dayObject = (date, setup, selections, loggedMeals) => ({
@@ -201,9 +263,19 @@ const dayObject = (date, setup, selections, loggedMeals) => ({
 
 async function getToday(userId, tenantId, dateInput) {
   const date = validDate(dateInput);
-  const setup = await requireSetup(userId, tenantId);
-  const { selections, loggedMeals } = await loadDay(userId, tenantId, date, setup);
+  const { selections, loggedMeals, setup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
   return dayObject(date, setup, selections, loggedMeals);
+}
+
+/** Does that day have this slot? Current setup, or a past day's snapshot. */
+async function slotExistsForDate(userId, tenantId, date, slotId) {
+  const current = await getSetup(userId, tenantId);
+  const plan = date && isRealDateString(date)
+    ? await SazonDayPlan.findOne({ userId, tenantId, date }).lean() : null;
+  const setup = plan ? effectiveSetup(current, plan, date) : current;
+  if (!setup.configured) return true; // no setup to check against (plain logger)
+  return engine.buildSlots(setup.mealCounts).some((s) => s.id === slotId);
 }
 
 /**
@@ -234,7 +306,8 @@ function budgetForSlot(setup, selections, loggedMeals, slotId) {
  *  - Logged food never moves; unassigned food always deducts.
  *  - Recipe selections at/before the changed slot are completed — fixed.
  *    Selections AFTER it are upcoming and re-scaled. afterSlotId=null
- *    (setup/target change) reflows every recipe selection that day.
+ *    (setup change, or unassigned logged food with no slot to anchor
+ *    "upcoming") reflows every recipe selection that day.
  *  - Slots are walked in eating order. The pool is targets minus fixed
  *    actuals; each flexible slot (empty, or upcoming recipe) gets its
  *    weight share of the pool left among flexible slots not yet walked.
@@ -245,9 +318,14 @@ function budgetForSlot(setup, selections, loggedMeals, slotId) {
  *  - Only the acted-on date is touched; past/other days stay snapshots.
  */
 async function reflowDay(userId, tenantId, date, afterSlotId) {
-  const setup = await getSetup(userId, tenantId);
+  const { plan, selections, loggedMeals, setup, currentSetup } =
+    await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   if (!setup.configured) return null;
-  const { selections, loggedMeals } = await loadDay(userId, tenantId, date, setup);
+  // A write to today/future keeps the plan's snapshot at the current setup.
+  if (plan && currentSetup.configured && date >= utcToday()) {
+    await SazonDayPlan.updateOne({ userId, tenantId, date },
+      { $set: { setupSnapshot: snapshotOf(currentSetup) } });
+  }
   const day = dayObject(date, setup, selections, loggedMeals);
   const afterIndex = afterSlotId ? day.slots.findIndex((s) => s.id === afterSlotId) : -1;
   if (afterSlotId && afterIndex < 0) return day;
@@ -272,8 +350,13 @@ async function reflowDay(userId, tenantId, date, afterSlotId) {
     const budget = engine.distributeBudgets(pool, remainingFlexible).get(slot.id);
     remainingFlexible.shift();
     const recipe = slot.status === 'recipe' ? recipeMap.get(String(slot.selection.recipeId)) : null;
+    let scaled = null;
     if (recipe) {
-      const scaled = await scaledRecipe(recipe, budget, foodMap);
+      // A recipe whose food was deleted keeps its snapshot (like a vanished
+      // recipe) instead of failing the whole day's reflow.
+      try { scaled = await scaledRecipe(recipe, budget, foodMap); } catch (_) { scaled = null; }
+    }
+    if (scaled) {
       updates.set(slot.id, {
         slotId: slot.id, recipeId: recipe._id, name: scaled.name, photoUrl: scaled.photoUrl,
         macros: scaled.macros, ingredients: scaled.ingredients, instructions: scaled.instructions,
@@ -445,11 +528,12 @@ function recipeByIdQuery(id) {
 // ── Client menu / selections ─────────────────────────────────────────────────
 
 async function resolveBudget(userId, tenantId, { date, slotId, slotTypes }) {
-  const setup = await requireSetup(userId, tenantId);
-  const { selections, loggedMeals } = await loadDay(userId, tenantId, date, setup);
+  const { selections, loggedMeals, setup } =
+    await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
   if (slotId) {
-    const { budget } = budgetForSlot(setup, selections, loggedMeals, slotId);
-    return { setup, slotId, budget };
+    const { slot, budget } = budgetForSlot(setup, selections, loggedMeals, slotId);
+    return { setup, slotId, slotType: slot.type, budget };
   }
   const day = dayObject(date, setup, selections, loggedMeals);
   const empty = day.slots.find((s) => s.status === 'empty' && slotTypes.includes(s.type));
@@ -472,12 +556,23 @@ async function getMenu(userId, tenantId, { tab, date: dateInput, slotId }) {
   // the alphabetical tail. The best-fit badge is still computed from fit.
   recipes.sort((a, b) =>
     (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name));
-  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
-  const scaled = [];
-  for (const recipe of recipes) scaled.push(await scaledRecipe(recipe, resolved.budget, foodMap));
+  // An explicitly chosen slot only offers recipes that can fill it (a
+  // lunch-only dish is not dinner); browsing the tab shows the whole tab.
+  const offered = slotId
+    ? recipes.filter((r) => eligibleOf(r).includes(resolved.slotType)) : recipes;
+  const foodMap = await foodsById(offered.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
+  const scaled = []; const unavailable = [];
+  for (const recipe of offered) {
+    try { scaled.push(await scaledRecipe(recipe, resolved.budget, foodMap)); }
+    catch (err) {
+      // One broken recipe (deleted food) must not 400 the whole menu.
+      unavailable.push({ id: String(recipe._id), name: recipe.name,
+        message: 'This recipe is temporarily unavailable.', error: err.message });
+    }
+  }
   const best = scaled.reduce((m, r) => (!m || r.fit.score > m.fit.score ? r : m), null);
   scaled.forEach((r) => { r.isBestFit = r === best; });
-  return { tab, slotId: resolved.slotId, budget: resolved.budget, recipes: scaled };
+  return { tab, slotId: resolved.slotId, budget: resolved.budget, recipes: scaled, unavailable };
 }
 
 async function getClientRecipe(userId, tenantId, id, { date: dateInput, slotId }) {
@@ -490,15 +585,21 @@ async function getClientRecipe(userId, tenantId, id, { date: dateInput, slotId }
 
 async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeId } = {}) {
   const date = validDate(dateInput);
-  const setup = await requireSetup(userId, tenantId);
   const recipe = await CoachRecipe.findOne({ ...recipeByIdQuery(recipeId), status: 'published' }).lean();
   if (!recipe) throw httpError(404, 'Recipe not found');
-  const { selections, loggedMeals } = await loadDay(userId, tenantId, date, setup);
-  const { budget } = budgetForSlot(setup, selections, loggedMeals, slotId);
+  const { selections, loggedMeals, setup, currentSetup } =
+    await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
+  const { slot, budget } = budgetForSlot(setup, selections, loggedMeals, slotId);
+  if (!eligibleOf(recipe).includes(slot.type)) {
+    throw httpError(400, `${recipe.name} cannot fill a ${slot.type} slot`);
+  }
   const scaled = await scaledRecipe(recipe, budget);
 
   const plan = (await SazonDayPlan.findOne({ userId, tenantId, date }))
-    || new SazonDayPlan({ userId, tenantId, date, selections: [] });
+    || new SazonDayPlan({ userId, tenantId, date, selections: [], setupSnapshot: snapshotOf(setup) });
+  if (!plan.setupSnapshot) plan.setupSnapshot = snapshotOf(setup);
+  else if (date >= utcToday() && currentSetup.configured) plan.setupSnapshot = snapshotOf(currentSetup);
   plan.selections = [
     ...plan.selections.filter((s) => s.slotId !== slotId),
     {
@@ -530,13 +631,16 @@ async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeI
  */
 async function clearSlot(userId, tenantId, slotId, dateInput) {
   const date = validDate(dateInput);
-  const setup = await requireSetup(userId, tenantId);
+  const { setup, currentSetup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
   if (!engine.buildSlots(setup.mealCounts).some((s) => s.id === slotId)) {
     throw httpError(400, `Unknown slot ${slotId} for the configured meals`);
   }
   await SazonDayPlan.updateOne(
     { userId, tenantId, date },
-    { $pull: { selections: { slotId } } }
+    { $pull: { selections: { slotId } },
+      ...(date >= utcToday() && currentSetup.configured
+        ? { $set: { setupSnapshot: snapshotOf(currentSetup) } } : {}) }
   );
   await Meal.updateMany(
     { userId, tenantId, sazonDate: date, sazonSlotId: slotId },
@@ -571,10 +675,39 @@ async function searchCoachFoods(q) {
   }));
 }
 
+/**
+ * A recipe whose food was deleted, flagged instead of 400ing the whole
+ * panel. Macros are zeroed only so list UIs render; `broken` + `error`
+ * say plainly they are not real, and publish re-validates before it can
+ * reach a client.
+ */
+function brokenCoachRecipe(r, err) {
+  return {
+    id: String(r._id), name: r.name, description: r.description || '',
+    category: r.category, status: r.status, photoUrl: photoUrlFor(r),
+    prepTimeMinutes: r.prepTimeMinutes || 0, cookTimeMinutes: r.cookTimeMinutes || 0,
+    instructions: r.instructions || [],
+    ingredients: (r.ingredients || []).map((i) => ({
+      foodId: i.foodId, name: i.foodId, amount: i.amount, unit: '',
+      tag: i.tag || 'fixed', macros: engine.zeroMacros(),
+    })),
+    macros: engine.zeroMacros(), broken: true, error: err.message,
+    eligibleCategories: eligibleOf(r), tags: r.tags || [], alcohol: Boolean(r.alcohol),
+    servingsMade: r.servingsMade ?? null, servingDefinition: r.servingDefinition || null,
+    statedMacros: r.statedMacros || null, variancePercent: r.variancePercent ?? null,
+    source: r.source || null, sourceIngredients: r.sourceIngredients || [],
+    unquantifiedIngredients: r.unquantifiedIngredients || [], reviewFlags: r.reviewFlags || [],
+    externalId: r.externalId || null, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  };
+}
+
 async function listCoachRecipes() {
   const recipes = await CoachRecipe.find({}).sort({ category: 1, name: 1 }).lean();
   const out = [];
-  for (const r of recipes) out.push(await serializeCoachRecipe(r));
+  for (const r of recipes) {
+    try { out.push(await serializeCoachRecipe(r)); }
+    catch (err) { out.push(brokenCoachRecipe(r, err)); }
+  }
   return out;
 }
 
@@ -586,16 +719,72 @@ async function getCoachRecipe(id) {
 
 async function createCoachRecipe(coachId, body) {
   const data = validateRecipeBody(body);
+  // Draft-first, always: a create body cannot publish itself. Publishing
+  // is the explicit publish step, which re-validates the foods.
+  data.status = 'draft';
+  if (data.eligibleCategories && !data.eligibleCategories.includes(data.category)) {
+    data.eligibleCategories = [data.category, ...data.eligibleCategories];
+  }
   await assertFoodsExist(data.ingredients);
   const recipe = await CoachRecipe.create({ ...data, coachId });
   return serializeCoachRecipe(recipe.toObject());
 }
 
+const PROVENANCE = ['originalText', 'writtenQuantity', 'writtenUnit', 'normalizedAmount',
+  'normalizedUnit', 'wholeRecipeAmount', 'prepNote', 'optional', 'substitution',
+  'conversion', 'scaleBounds', 'purchaseFoodId'];
+
 async function updateCoachRecipe(id, body) {
+  const existing = await getCoachRecipe(id);
   const data = validateRecipeBody(body, { partial: true });
+  delete data.status; // status moves only through publish/unpublish
   await assertFoodsExist(data.ingredients);
+  const category = data.category || existing.category;
+  if (data.eligibleCategories) {
+    if (!data.eligibleCategories.includes(category)) {
+      data.eligibleCategories = [category, ...data.eligibleCategories];
+    }
+  } else if (data.category && data.category !== existing.category) {
+    // A category move without explicit eligibility: lunch<->dinner keeps a
+    // dual dish dual; any other move resets to the new category alone, so
+    // a breakfast never stays eligible for dinner by stale data.
+    const was = eligibleOf(existing);
+    data.eligibleCategories = was.includes('lunch') && was.includes('dinner')
+      && ['lunch', 'dinner'].includes(category) ? was : [category];
+  }
+  if (data.ingredients) {
+    // Menu-import provenance survives a panel edit of the same food: the
+    // line as Diana wrote it and its scale bounds always; the written/
+    // normalized amounts only when the amount itself did not change
+    // (they would be stale numbers otherwise).
+    const prior = [...(existing.ingredients || [])];
+    data.ingredients = data.ingredients.map((ing) => {
+      const i = prior.findIndex((p) => p.foodId === ing.foodId);
+      if (i < 0) return ing;
+      const [old] = prior.splice(i, 1);
+      const keep = ing.amount === old.amount ? PROVENANCE
+        : ['originalText', 'prepNote', 'optional', 'substitution', 'scaleBounds', 'purchaseFoodId'];
+      return { ...Object.fromEntries(keep.filter((k) => old[k] !== undefined).map((k) => [k, old[k]])), ...ing };
+    });
+  }
   const recipe = await CoachRecipe.findOneAndUpdate(recipeByIdQuery(id), { $set: data }, { new: true, runValidators: true }).lean();
   if (!recipe) throw httpError(404, 'Recipe not found');
+  return serializeCoachRecipe(recipe);
+}
+
+/** Panel publish/unpublish. Publishing validates every food BEFORE the
+ * status changes, so a broken recipe can never reach the client menu. */
+async function setCoachRecipePublished(id, published) {
+  const existing = await getCoachRecipe(id);
+  if (published) {
+    if (!existing.ingredients?.length) throw httpError(400, 'At least one ingredient is required');
+    await assertFoodsExist(existing.ingredients);
+  }
+  const recipe = await CoachRecipe.findOneAndUpdate(
+    recipeByIdQuery(id),
+    { $set: { status: published ? 'published' : 'draft' } },
+    { new: true }
+  ).lean();
   return serializeCoachRecipe(recipe);
 }
 
@@ -627,6 +816,8 @@ module.exports = {
   serializeCoachRecipe,
   createCoachRecipe,
   updateCoachRecipe,
+  setCoachRecipePublished,
+  slotExistsForDate,
   previewRecipe,
   recipeByIdQuery,
   // Shared with planner.js (same engine, same food records)

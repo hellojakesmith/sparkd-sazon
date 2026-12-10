@@ -18,16 +18,16 @@
  *                           /resubscribe.
  *
  * So to push a user to the pay/reactivate screen we keep isActive:true and mark
- * their subscription expired with a currentPeriodEnd in the past. The status
- * endpoint prioritises currentPeriodEnd over the status string
- * (see stripeBilling.isActive), which is why we MUST backdate
- * the period end rather than only changing the status text.
+ * their Stripe subscriptions canceled (a real Stripe status — the old
+ * 'expired' was outside the user enum and 400'd AFTER a partial write).
+ * Subscription records are the only truth; the deprecated embedded
+ * users.subscription is never touched. Coupon grants are not revoked here.
  *
  * All routes require the x-internal-api-key header.
  *
  * Mounted at: /api/v1/admin/subscriptions
  *
- *   POST /deactivate   — expire a user's subscription (body: { email } or { userId })
+ *   POST /deactivate   — cancel a user's Stripe subscription records (body: { email } or { userId })
  *
  * Stripe webhooks may later restore a genuinely active subscription.
  */
@@ -91,10 +91,8 @@ async function findUser({ email, userId }) {
  *
  * Body: { "email": "user@example.com" }  — or  { "userId": "<mongo id>" }
  *
- * Expires the user's subscription (status:"expired", currentPeriodEnd:yesterday)
- * across both the Subscription collection and the embedded user.subscription
- * summary, while leaving user.isActive untouched so they can still log in and
- * be routed to /resubscribe.
+ * Cancels the user's Subscription records, leaving user.isActive untouched
+ * so they can still log in and be routed to /resubscribe.
  */
 router.post('/deactivate', async (req, res, next) => {
   try {
@@ -111,36 +109,23 @@ router.post('/deactivate', async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
 
-    // Expiration = one day before now, so every downstream "currentPeriodEnd > now"
-    // check evaluates to false and the user is treated as lapsed.
-    const expiredAt = new Date();
-    expiredAt.setDate(expiredAt.getDate() - 1);
-
-    // 1. Source-of-truth Subscription records (may be 0, 1, or several).
+    const now = new Date();
+    // Source-of-truth Subscription records only (may be 0, 1, or several).
+    // 'canceled' is a valid Stripe status; entitlement gives it no access
+    // whatever the period end says. No embedded user summary is written.
     const subResult = await Subscription.updateMany(
       { userId: user._id },
-      { $set: { status: 'expired', currentPeriodEnd: expiredAt, willCancelAtPeriodEnd: true } }
+      { $set: { status: 'canceled', canceledAt: now, endedAt: now, willCancelAtPeriodEnd: false } }
     );
-
-    // 2. Embedded summary on the user — covers the fallback path used when no
-    //    dedicated Subscription record exists (accounts without a record).
-    //    isActive is intentionally left as-is so login keeps working.
-    user.subscription = {
-      ...(user.subscription?.toObject ? user.subscription.toObject() : (user.subscription || {})),
-      status: 'expired',
-      currentPeriodEnd: expiredAt,
-    };
-    await user.save();
 
     return res.status(200).json({
       success: true,
-      message: 'Subscription expired. User will be routed to /resubscribe on next app open.',
+      message: 'Stripe subscription records canceled. User will be routed to /resubscribe on next app open (unexpired coupon grants, if any, still apply).',
       data: {
         userId: user._id,
         email: user.email,
         isActive: user.isActive,              // unchanged — confirms login still works
-        subscriptionStatus: 'expired',
-        currentPeriodEnd: expiredAt,
+        subscriptionStatus: 'canceled',
         subscriptionRecordsUpdated: subResult.modifiedCount ?? subResult.nModified ?? 0,
       },
     });

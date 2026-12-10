@@ -4,11 +4,21 @@ const Meal = require('../models/Meal');
 const mixpanel = require('../config/mixpanel');
 const sazon = require('../services/sazon/sazonService');
 
-// Off-menu food in a slot changes the Sazon day: upcoming selected recipes
-// re-scale around it. Never blocks/fails the logger itself.
-async function reflowForMeal(req, meal) {
-  if (!meal?.sazonDate || !meal?.sazonSlotId) return;
-  await sazon.reflowDay(req.user._id, req.tenantId, meal.sazonDate, meal.sazonSlotId).catch(() => {});
+// Off-menu food changes the Sazon day. In a slot: recipes chosen after it
+// re-scale around it. Unassigned (a date, no slot): it still deducts from
+// the ledger, and with no slot to anchor "upcoming" every selected recipe
+// that day re-scales around it (afterSlotId=null). Never blocks/fails the
+// logger itself. Several meals (an edit that moved date/slot) reflow each
+// distinct day once.
+async function reflowForMeal(req, ...meals) {
+  const seen = new Set();
+  for (const meal of meals) {
+    if (!meal?.sazonDate) continue;
+    const key = `${meal.sazonDate}|${meal.sazonSlotId || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    await sazon.reflowDay(req.user._id, req.tenantId, meal.sazonDate, meal.sazonSlotId || null).catch(() => {});
+  }
 }
 
 const STREAK_MILESTONES = new Set([3, 7, 14, 30, 60, 100, 180, 365]);
@@ -94,13 +104,14 @@ const createMeal = async (req, res, next) => {
 // @access  Private
 const updateMeal = async (req, res, next) => {
   try {
+    const before = await Meal.findOne({ _id: req.params.id, userId: req.user._id, tenantId: req.tenantId }).lean().catch(() => null);
     const meal = await mealService.updateMeal(
       req.params.id,
       req.user._id,
       req.tenantId,
       req.body
     );
-    await reflowForMeal(req, meal);
+    await reflowForMeal(req, before, meal);
 
     res.status(200).json({
       success: true,

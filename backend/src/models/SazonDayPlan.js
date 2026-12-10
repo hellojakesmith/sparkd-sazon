@@ -8,6 +8,12 @@ const mongoose = require('mongoose');
  * reference as chosen. Editing or unpublishing a coach recipe never rewrites
  * a day that already happened. Logged (off-menu) food is not copied here —
  * Meal records stay the source of truth and are matched by sazonDate/slot.
+ *
+ * setupSnapshot is the targets + meal counts the day was planned under,
+ * stored at the plan's first write (and refreshed while the day is still
+ * today/future). A past date computes from its snapshot, so changing
+ * targets later never rewrites history. Absent on pre-snapshot plans,
+ * which keep computing from the current setup.
  */
 const macrosSchema = new mongoose.Schema(
   { calories: Number, protein: Number, carbs: Number, fat: Number },
@@ -19,6 +25,19 @@ const sazonDayPlanSchema = new mongoose.Schema(
     tenantId: { type: String, required: true, index: true },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     date: { type: String, required: true, match: [/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'] },
+    setupSnapshot: {
+      type: new mongoose.Schema({
+        targets: { type: macrosSchema, required: true },
+        mealCounts: {
+          type: new mongoose.Schema(
+            { breakfast: Number, lunch: Number, dinner: Number, snack: Number },
+            { _id: false }
+          ),
+          required: true,
+        },
+      }, { _id: false }),
+      default: null,
+    },
     selections: [
       {
         _id: false,
@@ -38,5 +57,7 @@ const sazonDayPlanSchema = new mongoose.Schema(
 );
 
 sazonDayPlanSchema.index({ tenantId: 1, userId: 1, date: 1 }, { unique: true });
+// Coach insights / planner recents query by user(s) + date range, no tenant.
+sazonDayPlanSchema.index({ userId: 1, date: 1 });
 
 module.exports = mongoose.model('SazonDayPlan', sazonDayPlanSchema);

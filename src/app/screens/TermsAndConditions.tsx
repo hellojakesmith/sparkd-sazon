@@ -177,7 +177,26 @@ export function TermsAndConditions() {
           <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>4.2 Billing</p>
           <P>
             Payment is processed by Stripe; we never receive your card number. Subscriptions renew
-            automatically until canceled in the Stripe Billing Portal (Settings → Manage Subscription).
+            automatically at the then-current price for your plan until canceled in the Stripe
+            Billing Portal (Settings → Manage Subscription). If a renewal payment fails, access
+            pauses until payment succeeds.
+          </P>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>4.3 Free Trial</p>
+          <P>
+            New subscribers get a <strong>7-day free trial</strong> on either plan, once per user.
+            A payment card is required to start the trial. <strong>Unless you cancel before the
+            trial ends, your card is charged automatically when the trial ends</strong> and the
+            subscription then auto-renews as above. Cancel anytime in the Billing Portal;
+            canceling during the trial means no charge. Resubscribing after a previous
+            subscription or trial does not include another trial.
+          </P>
+          <p style={{ fontWeight: 700, color: 'var(--sazon-burgundy)', fontSize: 15, margin: '0 0 8px' }}>4.4 Coupons</p>
+          <P>
+            Diana may issue in-app coupon codes worth a stated period of free access. No card is
+            needed to redeem one, coupon time stacks, and it does not use up your free trial.
+            Coupons have the limits and validity dates set when issued, cannot be redeemed while
+            a Stripe subscription is active, have no cash value, and free time already granted is
+            not revoked if a code is later deactivated.
           </P>
         </Section>
 

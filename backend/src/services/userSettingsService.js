@@ -2,13 +2,12 @@ const UserSettings = require('../models/UserSettings');
 
 // Get user settings (returns defaults if not yet created)
 const getUserSettings = async (userId, tenantId) => {
-  let settings = await UserSettings.findOne({ userId, tenantId });
-
-  if (!settings) {
-    settings = await UserSettings.create({ userId, tenantId });
-  }
-
-  return settings;
+  // Atomic first-GET: concurrent loads must not race the unique index.
+  return UserSettings.findOneAndUpdate(
+    { userId, tenantId },
+    { $setOnInsert: { userId, tenantId } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
 };
 
 // Update user settings (upsert)

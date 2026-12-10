@@ -48,5 +48,8 @@ const mealSchema = new mongoose.Schema(
 // Create compound indexes
 mealSchema.index({ tenantId: 1, userId: 1, timestamp: -1 });
 mealSchema.index({ tenantId: 1, userId: 1, sazonDate: 1 });
+// Coach insights / account deletion query by user(s) alone, no tenant.
+mealSchema.index({ userId: 1, sazonDate: 1 });
+mealSchema.index({ userId: 1, timestamp: -1 });
 
 module.exports = mongoose.model('Meal', mealSchema);

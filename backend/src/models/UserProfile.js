@@ -1,9 +1,12 @@
 const mongoose = require('mongoose');
 
-// Spark'd Sazon: dailyCalories + macros are the client's ENTERED targets
-// (PUT /sazon/setup writes them here so the logger/planner share one
-// ledger) and mealPreferences holds the slot counts. Body stats are
-// optional profile detail — nothing calculates targets from them.
+// Spark'd Sazon: dailyCalories + macros are the targets the client
+// confirmed in setup (PUT /sazon/setup writes them here so the
+// logger/planner share one ledger) and mealPreferences holds the slot
+// counts. targetsSource says where they came from: assigned by the coach
+// (the main path) or the optional calculator the client applied. Body
+// stats are optional profile detail; the calculator's inputs land in them
+// only when a calculated result is actually saved.
 
 const userProfileSchema = new mongoose.Schema(
   {
@@ -50,6 +53,12 @@ const userProfileSchema = new mongoose.Schema(
     },
     dailyCalories: {
       type: Number,
+    },
+    // Where dailyCalories/macros came from. Absent on pre-calculator
+    // profiles (all coach-entered); setup defaults those to 'coach'.
+    targetsSource: {
+      type: String,
+      enum: ['coach', 'calculated'],
     },
     macros: {
       protein: { type: Number, default: 0 },

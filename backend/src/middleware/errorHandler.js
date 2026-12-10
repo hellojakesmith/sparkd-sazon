@@ -1,44 +1,39 @@
-// Error handler middleware
+// Error handler middleware. Expected client errors (4xx) get one log line
+// and never a stack in the response; 5xx log the stack so real bugs are
+// diagnosable (stack in the body only in development).
 const errorHandler = (err, req, res, next) => {
-  let error = { ...err };
-  error.message = err.message;
+  let statusCode = err.statusCode || err.status || 500;
+  let message = err.message || 'Server Error';
 
-  // Log error for debugging
-  console.error('Error:', err);
-
-  // Mongoose bad ObjectId
-  if (err.name === 'CastError') {
-    const message = 'Resource not found';
-    error = { message, statusCode: 404 };
+  if (err.name === 'CastError') { // Mongoose bad ObjectId
+    statusCode = 404; message = 'Resource not found';
+  } else if (err.code === 11000) { // Mongoose duplicate key
+    statusCode = 409; message = 'Duplicate field value entered';
+  } else if (err.name === 'ValidationError') {
+    statusCode = 400;
+    message = Object.values(err.errors || {}).map((val) => val.message).join('; ') || message;
+  } else if (err.name === 'JsonWebTokenError') {
+    statusCode = 401; message = 'Invalid token';
+  } else if (err.name === 'TokenExpiredError') {
+    statusCode = 401; message = 'Token expired';
+  } else if (err.name === 'MulterError') {
+    statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+  } else if (err.type === 'entity.too.large') {
+    statusCode = 413; message = 'Request body too large';
+  } else if (err instanceof SyntaxError && statusCode === 400) {
+    message = 'Invalid JSON body';
   }
 
-  // Mongoose duplicate key
-  if (err.code === 11000) {
-    const message = 'Duplicate field value entered';
-    error = { message, statusCode: 400 };
+  if (statusCode < 500) {
+    console.warn(`${req.method} ${req.originalUrl} -> ${statusCode} ${message}`);
+  } else {
+    console.error('Error:', err);
   }
 
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
-    const message = Object.values(err.errors).map((val) => val.message);
-    error = { message, statusCode: 400 };
-  }
-
-  // JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    const message = 'Invalid token';
-    error = { message, statusCode: 401 };
-  }
-
-  if (err.name === 'TokenExpiredError') {
-    const message = 'Token expired';
-    error = { message, statusCode: 401 };
-  }
-
-  res.status(error.statusCode || 500).json({
+  res.status(statusCode).json({
     success: false,
-    message: error.message || 'Server Error',
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
+    message,
+    ...(statusCode >= 500 && process.env.NODE_ENV === 'development' && { stack: err.stack }),
   });
 };
 

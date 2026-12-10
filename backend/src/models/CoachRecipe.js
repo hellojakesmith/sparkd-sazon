@@ -75,6 +75,8 @@ const coachRecipeSchema = new mongoose.Schema(
 );
 
 coachRecipeSchema.index({ status: 1, category: 1, name: 1 });
+// Menu tabs match published recipes by eligible slot (multikey).
+coachRecipeSchema.index({ status: 1, eligibleCategories: 1 });
 coachRecipeSchema.index(
   { coachId: 1, externalId: 1 },
   { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } }
