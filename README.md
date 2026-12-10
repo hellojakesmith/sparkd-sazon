@@ -1,6 +1,6 @@
 # Spark'd Sazon
 
-Diana's coach recipe and macro mini app. This is a tool, not a full food tracker.
+Diana's coach recipe and macro mini app.
 
 Diana uploads her own recipes by category (breakfast, lunch, dinner, snacks) in a coach
 control panel. Her clients already know their daily calorie and macro targets: they enter
@@ -9,6 +9,14 @@ meals from three menu tabs — **Breakfasts**, **Lunch / Dinners**, and **Snacks
 recipe is scaled to that meal's share of the day, and the macros still remaining are
 redistributed across the meals left that day. Wake up, pick a breakfast, eat exactly that
 portion; come back later and pick a lunch the same way.
+
+Nutra Vida's food logger is kept, not cut: food search, AI describe, barcode scan, and
+quick add stay in the app for off-menu food. Logged food and chosen Sazon recipes share
+one daily macro ledger, so anything a client logs comes out of the same remaining macros
+the recipe menu redistributes across the meals left that day. Progress, Metrics, weight,
+activity, and Apple Health are also kept. Whether the subscription/paywall stays is still
+undecided, and the rest of the keep-or-cut list is being decided separately — nothing was
+removed in this foundation port.
 
 ## Status: foundation port, features not built yet
 
@@ -35,8 +43,10 @@ The port was disconnected from Nutra Vida production before the first commit:
 
 **Inherited and working as a foundation:** React + Vite + TypeScript + Tailwind/Radix UI,
 Capacitor iOS shell, Node/Express + Mongoose backend, JWT auth (register/login/refresh,
-biometric unlock), user profiles/settings, Recipe/Meal/food models and routes, AI provider
-plumbing, Stripe and Apple IAP plumbing, email (Resend), i18n.
+biometric unlock), user profiles/settings, the food logger (search, AI describe, barcode
+scan, quick add), Recipe/Meal/food models and routes, Progress/Metrics, weight and
+activity, Apple Health, AI provider plumbing, Stripe and Apple IAP plumbing, email
+(Resend), i18n.
 
 **Still to build (the actual Spark'd Sazon product):**
 
@@ -46,9 +56,11 @@ plumbing, Stripe and Apple IAP plumbing, email (Resend), i18n.
 3. Today screen: meal slots with reserved macro budgets, remaining macros at a glance.
 4. Three-tab menu (Breakfasts, Lunch / Dinners, Snacks) with portions scaled per client.
 5. Macro engine: reserve a budget per meal slot, deduct actuals on selection, redistribute
-   what's left across remaining slots on add/swap/remove.
-6. Strip or hide inherited Nutra Vida surfaces that don't belong here (food logging,
-   barcode, workouts, community, AI coach) and replace legal/marketing copy and app icon.
+   what's left across remaining slots on add/swap/remove — on the same daily ledger as the
+   kept food logger, so off-menu logged food reduces what the remaining meals get.
+6. Apply the keep-or-cut decisions for the other inherited Nutra Vida surfaces once they are
+   settled (food logger, Progress, Metrics, weight, activity, and Apple Health are kept;
+   subscription/paywall undecided), and replace legal/marketing copy and app icon.
 
 Customer-facing design is being done in Figma first.
 
