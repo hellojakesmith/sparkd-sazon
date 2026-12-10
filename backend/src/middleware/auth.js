@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { ensureUserHasUsername } = require('../services/usernameService');
+const { ensureUserHasReferralCode } = require('../services/referralService');
 const mixpanel = require('../config/mixpanel');
 
 // Fire `user_daily_active` at most once per user per UTC day. The
@@ -65,8 +66,9 @@ const protect = async (req, res, next) => {
         });
       }
 
-      // Backfill legacy users that predate handle generation.
+      // Backfill legacy users that predate handle / referral-code generation.
       await ensureUserHasUsername(req.user);
+      await ensureUserHasReferralCode(req.user);
 
       // Add tenantId to request for multi-tenancy
       req.tenantId = req.user.tenantId;

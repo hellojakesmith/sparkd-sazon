@@ -15,7 +15,6 @@ import {
   Check,
   Ruler,
   CreditCard,
-  Utensils,
   Camera,
   Copy,
   TrendingUp,
@@ -24,6 +23,7 @@ import {
   Facebook,
   Music2,
   Share2,
+  Phone,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -40,7 +40,7 @@ import {
   DialogFooter,
 } from '../components/ui/dialog';
 import { toast } from 'sonner';
-import { profileService } from '../services/profileService';
+import { profileService, type ProfileUpdate } from '../services/profileService';
 import { userSettingsService, UserSettings } from '../services/userSettingsService';
 import { UserProfile } from '../types';
 import { formatHeight, formatWeight, cmToFtIn, ftInToCm, kgToLbs, lbsToKg } from '../utils/units';
@@ -50,6 +50,7 @@ import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib
 import { caloriesFromMacros } from '../lib/macros';
 import { subscriptionService } from '../services/subscriptionService';
 import { PAYWALL_ENABLED } from '../lib/paywall';
+import { normalizeInstagramHandle } from '../lib/contact';
 
 const staggerContainer = staggerContainerFactory(0.06);
 
@@ -152,7 +153,7 @@ function Toggle({
 
 export function Settings() {
   const navigate = useNavigate();
-  const { user, logout, refreshUser } = useAuth();
+  const { user, logout, refreshUser, updateUser } = useAuth();
   const { userProfile, setUserProfile, units, updateUnits } = useApp();
   const { t } = useTranslation();
 
@@ -171,7 +172,6 @@ export function Settings() {
   const [impFt, setImpFt] = useState(0);
   const [impIn, setImpIn] = useState(0);
   const [impLbs, setImpLbs] = useState(0);
-  const [savingDietaryPref, setSavingDietaryPref] = useState(false);
   const [savingMealPreferences, setSavingMealPreferences] = useState(false);
 
   const [editingMacros, setEditingMacros] = useState(false);
@@ -201,20 +201,23 @@ export function Settings() {
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [usernameDraft, setUsernameDraft] = useState(user?.username ?? '');
   const [savingUsername, setSavingUsername] = useState(false);
-  const [socialDraft, setSocialDraft] = useState({
-    instagram: user?.socialLinks?.instagram ?? '',
+  const [contactDraft, setContactDraft] = useState({
+    instagram: normalizeInstagramHandle(user?.socialLinks?.instagram ?? ''),
+    phone:     user?.phoneNumber ?? '',
     tiktok:    user?.socialLinks?.tiktok    ?? '',
     facebook:  user?.socialLinks?.facebook  ?? '',
   });
-  const [savingSocial, setSavingSocial] = useState(false);
+  const [savingContact, setSavingContact] = useState(false);
+  const [copiedReferral, setCopiedReferral] = useState(false);
 
   useEffect(() => {
-    setSocialDraft({
-      instagram: user?.socialLinks?.instagram ?? '',
+    setContactDraft({
+      instagram: normalizeInstagramHandle(user?.socialLinks?.instagram ?? ''),
+      phone:     user?.phoneNumber ?? '',
       tiktok:    user?.socialLinks?.tiktok    ?? '',
       facebook:  user?.socialLinks?.facebook  ?? '',
     });
-  }, [user?.socialLinks?.instagram, user?.socialLinks?.tiktok, user?.socialLinks?.facebook]);
+  }, [user?.socialLinks?.instagram, user?.socialLinks?.tiktok, user?.socialLinks?.facebook, user?.phoneNumber]);
 
   useEffect(() => {
     userSettingsService
@@ -230,6 +233,109 @@ export function Settings() {
       navigate('/login');
     } catch {
       // ignore
+    }
+  };
+
+  // Seed the edit form from the saved profile — the draft is always metric
+  // (cm/kg); the imperial fields are derived from it for display/input.
+  const startEditingProfile = () => {
+    setProfileDraft({
+      height: userProfile?.height,
+      weight: userProfile?.weight,
+      age: userProfile?.age,
+      // The select shows "Other" when unset, so draft what the UI shows.
+      gender: userProfile?.gender ?? 'other',
+    });
+    const { ft, inches } = userProfile?.height ? cmToFtIn(userProfile.height) : { ft: 0, inches: 0 };
+    setImpFt(ft);
+    setImpIn(inches);
+    setImpLbs(userProfile?.weight ? kgToLbs(userProfile.weight) : 0);
+    setEditingProfile(true);
+  };
+
+  const handleSaveProfile = async () => {
+    // Imperial inputs convert into the metric draft on every change
+    // (ftInToCm / lbsToKg), so the draft is canonical in either unit system.
+    const { height, weight, age, gender } = profileDraft;
+    if (
+      (height !== undefined && (!Number.isFinite(height) || height < 0)) ||
+      (weight !== undefined && (!Number.isFinite(weight) || weight < 0))
+    ) {
+      toast.error('Height and weight must be positive numbers');
+      return;
+    }
+    if (age !== undefined && age !== 0 && (!Number.isInteger(age) || age < 1 || age > 120)) {
+      toast.error('Age must be between 1 and 120');
+      return;
+    }
+    // Stats only, never the whole cached profile: POST /profile preserves
+    // omitted fields, so targets saved through /sazon/setup can't be
+    // overwritten by a stale copy. A cleared field (0) sends null.
+    const updates: ProfileUpdate = {};
+    if (gender) updates.gender = gender;
+    if (height !== undefined) updates.height = height > 0 ? height : null;
+    if (weight !== undefined) updates.weight = weight > 0 ? weight : null;
+    if (age !== undefined) updates.age = age > 0 ? age : null;
+
+    setSavingProfile(true);
+    try {
+      const updated = await profileService.saveProfile(updates);
+      await setUserProfile(updated);
+      setEditingProfile(false);
+      toast.success(t('settings.profileUpdated'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('settings.errorProfile'));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  // Optimistic settings save: apply locally, persist the patch, confirm with
+  // the server's values for just those keys (so a toggle still in flight
+  // isn't clobbered), and revert those keys with a toast on failure.
+  const patchSettings = async (patch: Partial<UserSettings>) => {
+    const keys = Object.keys(patch) as (keyof UserSettings)[];
+    const pick = (source: UserSettings) =>
+      Object.fromEntries(keys.map((k) => [k, source[k]])) as Partial<UserSettings>;
+    const previous = pick(appSettings);
+    setAppSettings((cur) => ({ ...cur, ...patch }));
+    try {
+      const updated = await userSettingsService.updateSettings(patch);
+      setAppSettings((cur) => ({ ...cur, ...pick(updated) }));
+    } catch {
+      setAppSettings((cur) => ({ ...cur, ...previous }));
+      toast.error(t('settings.errorPreference'));
+    }
+  };
+
+  const handleChangePassword = async () => {
+    const errors: typeof passwordErrors = {};
+    if (!passwordForm.current) errors.current = 'Current password is required';
+    // Backend rule (changePasswordValidation): at least 6 characters.
+    if (passwordForm.next.length < 6) errors.newPassword = t('settings.passwordTooShort');
+    if (passwordForm.confirm !== passwordForm.next) errors.confirm = t('settings.passwordMismatch');
+    setPasswordErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    setSavingPassword(true);
+    try {
+      await userSettingsService.changePassword(passwordForm.current, passwordForm.next);
+      setPasswordForm({ current: '', next: '', confirm: '' });
+      setPasswordErrors({});
+      setShowPasswordForm(false);
+      // The backend revokes every refresh token on a password change.
+      toast.success(t('settings.passwordChanged'), {
+        description: 'Other sessions will need to sign in again.',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : t('settings.errorPassword');
+      if (message.includes('Current password is incorrect')) {
+        setPasswordErrors({ current: message });
+      } else {
+        toast.error(message);
+      }
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -349,20 +455,47 @@ export function Settings() {
     }
   };
 
-  const handleSaveSocialLinks = async () => {
-    setSavingSocial(true);
+  const handleSaveContact = async () => {
+    setSavingContact(true);
     try {
-      await authService.updateSocialLinks({
-        instagram: socialDraft.instagram.trim() || null,
-        tiktok:    socialDraft.tiktok.trim()    || null,
-        facebook:  socialDraft.facebook.trim()  || null,
+      // Instagram + phone first: '' clears a field (see PUT /auth/contact).
+      const contact = await authService.updateContact({
+        instagramHandle: normalizeInstagramHandle(contactDraft.instagram),
+        phoneNumber: contactDraft.phone.trim(),
       });
-      await refreshUser();
-      toast.success('Social links updated');
+      try {
+        // TikTok/Facebook live on social-links; send the server-confirmed
+        // Instagram back so a full-object save can never wipe it.
+        const links = await authService.updateSocialLinks({
+          instagram: contact.socialLinks?.instagram ?? null,
+          tiktok:    contactDraft.tiktok.trim()    || null,
+          facebook:  contactDraft.facebook.trim()  || null,
+        });
+        updateUser({ socialLinks: links, phoneNumber: contact.phoneNumber });
+      } catch (err) {
+        updateUser({ socialLinks: contact.socialLinks, phoneNumber: contact.phoneNumber });
+        toast.error(
+          `Instagram and phone saved, but TikTok/Facebook could not be: ${err instanceof Error ? err.message : 'please try again'}`,
+        );
+        return;
+      }
+      toast.success('Contact details updated');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update social links');
+      toast.error(err instanceof Error ? err.message : 'Failed to update contact details');
     } finally {
-      setSavingSocial(false);
+      setSavingContact(false);
+    }
+  };
+
+  const handleCopyReferral = async () => {
+    if (!user?.referralCode) return;
+    try {
+      await navigator.clipboard.writeText(user.referralCode);
+      setCopiedReferral(true);
+      toast.success('Referral code copied');
+      window.setTimeout(() => setCopiedReferral(false), 1800);
+    } catch {
+      toast.error('Could not copy your referral code');
     }
   };
 
@@ -484,47 +617,121 @@ export function Settings() {
           </SettingsCard>
         </motion.div>
 
-        <motion.div variants={fadeUp}>
-          <SectionHeader icon={Utensils} title="Dietary Preference" />
-          <SettingsCard>
-            <div className="p-5 space-y-3">
-              <p className="text-sm text-gray-600">
-                Select your dietary preference, so Diana knows how you eat.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {([
-                  { value: 'no_restrictions', label: 'No Restrictions' },
-                  { value: 'vegetarian', label: 'Vegetarian' },
-                  { value: 'vegan', label: 'Vegan' },
-                  { value: 'pescatarian', label: 'Pescatarian' },
-                  { value: 'keto', label: 'Keto' },
-                  { value: 'dairy_free', label: 'Dairy-Free' },
-                  { value: 'gluten_free', label: 'Gluten-Free' },
-                  { value: 'high_protein', label: 'High-Protein' },
-                ] as const).map(({ value, label }) => {
-                  const selected = (profileDraft.dietaryPreference ?? 'no_restrictions') === value;
-                  return (
-                    <motion.button
-                      key={value}
-                      type="button"
-                      whileTap={tap.button}
-                      transition={spring.snappy}
-                      disabled={savingDietaryPref || !userProfile}
-                      onClick={() => handleSaveDietaryPreference(value)}
-                      className={`px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
-                        selected
-                          ? 'bg-[var(--sazon-burgundy)] text-white border-[var(--sazon-burgundy)]'
-                          : 'bg-white text-gray-700 border-[var(--sazon-border)] hover:border-[var(--sazon-burgundy)] hover:text-[var(--sazon-burgundy)]'
-                      } disabled:opacity-50`}
-                    >
-                      {label}
-                    </motion.button>
-                  );
-                })}
+        {user?.referralCode && (
+          <motion.div variants={fadeUp}>
+            <SectionHeader icon={Share2} title="Your Referral Code" />
+            <SettingsCard>
+              <div className="p-5 space-y-3">
+                <div className="flex items-center gap-3">
+                  <p className="flex-1 min-w-0 truncate rounded-[12px] bg-[var(--sazon-surface)] border border-[var(--sazon-border)] px-4 py-3 text-[17px] font-black tracking-[0.14em] text-[var(--sazon-espresso)]">
+                    {user.referralCode}
+                  </p>
+                  <motion.button
+                    type="button"
+                    whileTap={tap.button}
+                    transition={spring.snappy}
+                    onClick={handleCopyReferral}
+                    aria-label="Copy your referral code"
+                    className="flex items-center gap-2 rounded-[12px] border border-[var(--sazon-burgundy)] px-4 h-11 text-sm font-semibold text-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy)]/5 transition-colors flex-shrink-0"
+                  >
+                    {copiedReferral ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    {copiedReferral ? 'Copied' : 'Copy'}
+                  </motion.button>
+                </div>
+                <p className="text-sm text-gray-600 leading-relaxed">
+                  Share it with a friend — they can enter it when they create their account.
+                </p>
               </div>
-              {savingDietaryPref && (
-                <p className="text-xs text-gray-500">Saving…</p>
-              )}
+            </SettingsCard>
+          </motion.div>
+        )}
+
+        <motion.div variants={fadeUp}>
+          <SectionHeader icon={Phone} title="Contact" />
+          <SettingsCard>
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-gray-600 leading-relaxed">
+                Optional, so Diana can reach you. Only you and Diana can see this —
+                never other clients. Clear a field and save to remove it.
+              </p>
+              <div>
+                <label htmlFor="settings-instagram" className="text-xs text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1.5">
+                  <Instagram className="w-3.5 h-3.5" /> Instagram
+                </label>
+                <div className="relative">
+                  <span aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-[16px]">@</span>
+                  <Input
+                    id="settings-instagram"
+                    type="text"
+                    value={contactDraft.instagram}
+                    onChange={(e) => setContactDraft((d) => ({ ...d, instagram: e.target.value.replace(/^@+/, '') }))}
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="yourhandle"
+                    className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all pl-9"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="settings-phone" className="text-xs text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5" /> Phone number
+                </label>
+                <Input
+                  id="settings-phone"
+                  type="tel"
+                  value={contactDraft.phone}
+                  onChange={(e) => setContactDraft((d) => ({ ...d, phone: e.target.value }))}
+                  autoComplete="tel"
+                  inputMode="tel"
+                  placeholder="(555) 555-5555"
+                  className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-4 border-t border-[var(--sazon-border)] pt-4">
+                <div>
+                  <label htmlFor="settings-tiktok" className="text-xs text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1.5">
+                    <Music2 className="w-3.5 h-3.5" /> TikTok <span className="normal-case tracking-normal text-gray-400">(optional)</span>
+                  </label>
+                  <Input
+                    id="settings-tiktok"
+                    type="text"
+                    value={contactDraft.tiktok}
+                    onChange={(e) => setContactDraft((d) => ({ ...d, tiktok: e.target.value }))}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="@yourhandle"
+                    className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-facebook" className="text-xs text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-1.5">
+                    <Facebook className="w-3.5 h-3.5" /> Facebook <span className="normal-case tracking-normal text-gray-400">(optional)</span>
+                  </label>
+                  <Input
+                    id="settings-facebook"
+                    type="text"
+                    value={contactDraft.facebook}
+                    onChange={(e) => setContactDraft((d) => ({ ...d, facebook: e.target.value }))}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="Your Facebook profile"
+                    className="bg-[var(--sazon-surface)] border-[var(--sazon-border)] rounded-[12px] h-11 focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
+                  />
+                </div>
+              </div>
+              <motion.div whileTap={tap.button} transition={spring.snappy}>
+                <Button
+                  onClick={handleSaveContact}
+                  disabled={savingContact}
+                  className="w-full bg-[var(--sazon-burgundy)] hover:bg-[var(--sazon-burgundy-deep)] text-white font-bold rounded-[16px] h-11 shadow-[0_10px_20px_rgb(var(--sazon-burgundy-rgb)/0.18)]"
+                >
+                  {savingContact ? t('common.saving') : 'Save contact details'}
+                </Button>
+              </motion.div>
             </div>
           </SettingsCard>
         </motion.div>
@@ -542,7 +749,7 @@ export function Settings() {
                   <motion.button
                     whileTap={tap.button}
                     transition={spring.snappy}
-                    onClick={() => setEditingProfile(true)}
+                    onClick={startEditingProfile}
                     className="w-full py-2.5 rounded-[16px] border border-[var(--sazon-burgundy)] text-[var(--sazon-burgundy)] text-sm font-semibold hover:bg-[var(--sazon-burgundy)]/5 transition-colors"
                   >
                     {t('settings.editStats')}

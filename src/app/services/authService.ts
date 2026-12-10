@@ -15,7 +15,9 @@ export interface User {
   tenantId: string;
   role?: 'client' | 'coach';
   isActive: boolean;
-  dietaryPreference?: string;
+  /** This user's own stable referral code, to share with friends. */
+  referralCode?: string;
+  phoneNumber?: string | null;
   profilePhotoUrl?: string | null;
   socialLinks?: SocialLinks | null;
   createdAt: string;
@@ -33,7 +35,22 @@ export interface RegisterData {
   password: string;
   firstName?: string;
   lastName?: string;
-  dietaryPreference?: string;
+  /** Optional code of the person who referred them (not their own code). */
+  referralCode?: string;
+  instagramHandle?: string;
+  phoneNumber?: string;
+}
+
+export interface ContactUpdate {
+  /** '' or null clears the stored handle. */
+  instagramHandle?: string | null;
+  /** '' or null clears the stored number. */
+  phoneNumber?: string | null;
+}
+
+export interface ContactInfo {
+  socialLinks: SocialLinks;
+  phoneNumber: string | null;
 }
 
 export interface LoginData {
@@ -97,6 +114,15 @@ export const authService = {
       throw new Error(response.message || 'Failed to update social links');
     }
     return response.data.socialLinks;
+  },
+
+  /** Instagram handle + phone. ''/null clears a field. */
+  async updateContact(contact: ContactUpdate): Promise<ContactInfo> {
+    const response = await apiClient.put<ContactInfo>('/auth/contact', contact);
+    if (!response.success || !response.data) {
+      throw new Error(response.message || 'Failed to update contact details');
+    }
+    return response.data;
   },
 
   /** Profile photo (moved here from the removed community service). */

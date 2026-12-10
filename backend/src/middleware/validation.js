@@ -48,6 +48,13 @@ const registerValidation = [
     .withMessage('Password must be at least 6 characters'),
   body('firstName').optional().trim().notEmpty().withMessage('First name cannot be empty'),
   body('lastName').optional().trim().notEmpty().withMessage('Last name cannot be empty'),
+  // Optional signup detail. Only the type is checked here; the real rules
+  // (known referral code, canonical handle, E.164 phone) live in
+  // services/referralService.js + utils/contactFields.js so registration,
+  // contact edit and social links can never drift apart.
+  body('referralCode').optional({ nullable: true }).isString().withMessage('Referral code must be text'),
+  body('instagramHandle').optional({ nullable: true }).isString().withMessage('Instagram handle must be text'),
+  body('phoneNumber').optional({ nullable: true }).isString().withMessage('Phone number must be text'),
 ];
 
 const loginValidation = [
@@ -60,10 +67,6 @@ const profileValidation = [
   body('height').optional({ nullable: true }).isNumeric().withMessage('Height must be a number'),
   body('weight').optional({ nullable: true }).isNumeric().withMessage('Weight must be a number'),
   body('age').optional({ nullable: true }).isInt({ min: 1, max: 120 }).withMessage('Age must be between 1 and 120'),
-  body('dietaryPreference')
-    .optional()
-    .isIn(['no_restrictions', 'vegetarian', 'vegan', 'pescatarian', 'keto', 'dairy_free', 'gluten_free', 'high_protein'])
-    .withMessage('Invalid dietary preference'),
   body('gender').optional({ nullable: true }).isIn(['male', 'female', 'other']).withMessage('Invalid gender'),
   body('activityLevel').optional({ nullable: true })
     .isIn(['sedentary', 'light', 'moderate', 'active', 'very-active'])

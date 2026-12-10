@@ -274,6 +274,30 @@ const resetPassword = async (req, res, next) => {
   }
 };
 
+// @desc    Update own Instagram handle and/or phone number (''/null clears)
+// @route   PUT /api/v1/auth/contact
+// @access  Private
+const updateContact = async (req, res, next) => {
+  try {
+    const data = await authService.updateContact(req.user._id, req.body || {});
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update own social links (Settings screen)
+// @route   PUT /api/v1/auth/social-links
+// @access  Private
+const updateSocialLinks = async (req, res, next) => {
+  try {
+    const data = await authService.updateSocialLinks(req.user._id, req.body || {});
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   register,
   login,
@@ -284,4 +308,6 @@ module.exports = {
   deleteAccount,
   forgotPassword,
   resetPassword,
+  updateContact,
+  updateSocialLinks,
 };

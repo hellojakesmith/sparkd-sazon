@@ -23,7 +23,7 @@ function caloriesFromMacros(macros) {
   return Math.round(p * 4 + c * 4 + f * 9);
 }
 
-function normalizeMacros(macros, fallbackMacros = null, dailyCalories = null, dietaryPreference = 'no_restrictions') {
+function normalizeMacros(macros, fallbackMacros = null, dailyCalories = null) {
   const resolvedDailyCalories = Number(dailyCalories ?? 0);
   const fiber = Number(macros?.fiber ?? fallbackMacros?.fiber);
   return {
@@ -33,9 +33,16 @@ function normalizeMacros(macros, fallbackMacros = null, dailyCalories = null, di
     fiber: Number.isFinite(fiber) && fiber > 0
       ? fiber
       : resolvedDailyCalories > 0
-        ? calculateFiberTarget(resolvedDailyCalories, dietaryPreference)
+        ? calculateFiberTarget(resolvedDailyCalories)
         : 0,
   };
+}
+
+/** Response shape: normalized macros, and no legacy dietaryPreference. */
+function profileView(profile) {
+  const plain = profile.toObject ? profile.toObject() : { ...profile };
+  delete plain.dietaryPreference;
+  return { ...plain, macros: normalizeMacros(plain.macros, null, plain.dailyCalories) };
 }
 
 // Create or update user profile
@@ -47,12 +54,13 @@ const saveUserProfile = async (userId, tenantId, profileData) => {
     ...(profileData.mealPreferences || {}),
   };
   const normalizedData = { ...profileData };
+  // Removed from the product: never accepted back in, even from an old client.
+  delete normalizedData.dietaryPreference;
   if (profileData.macros) {
     normalizedData.macros = normalizeMacros(
       profileData.macros,
       existingProfile?.macros,
-      profileData.dailyCalories ?? existingProfile?.dailyCalories,
-      normalizedData.dietaryPreference || existingProfile?.dietaryPreference
+      profileData.dailyCalories ?? existingProfile?.dailyCalories
     );
   }
   const profile = await UserProfile.findOneAndUpdate(
@@ -60,16 +68,14 @@ const saveUserProfile = async (userId, tenantId, profileData) => {
     { ...normalizedData, mealPreferences: normalizedMealPreferences, userId, tenantId },
     { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
   );
-  const plain = profile.toObject ? profile.toObject() : profile;
-  return { ...plain, macros: normalizeMacros(plain.macros, null, plain.dailyCalories, plain.dietaryPreference) };
+  return profileView(profile);
 };
 
 // Get user profile
 const getUserProfile = async (userId, tenantId) => {
   const profile = await UserProfile.findOne({ userId, tenantId });
   if (!profile) return null;
-  const plain = profile.toObject ? profile.toObject() : profile;
-  return { ...plain, macros: normalizeMacros(plain.macros, null, plain.dailyCalories, plain.dietaryPreference) };
+  return profileView(profile);
 };
 
 // Delete user profile

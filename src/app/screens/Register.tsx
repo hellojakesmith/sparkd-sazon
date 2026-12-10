@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { spring, tap, staggerContainer as staggerContainerFactory } from '../lib/motion';
 import { PAYWALL_ENABLED } from '../lib/paywall';
+import { normalizeInstagramHandle, normalizeReferralCode } from '../lib/contact';
 
 const staggerContainer = staggerContainerFactory(0.08);
 
@@ -23,34 +24,15 @@ const fadeUp = {
   },
 };
 
-type DietaryPreference =
-  | 'no_restrictions'
-  | 'vegetarian'
-  | 'vegan'
-  | 'pescatarian'
-  | 'keto'
-  | 'dairy_free'
-  | 'gluten_free'
-  | 'high_protein';
-
-const DIETARY_OPTIONS: { value: DietaryPreference; label: string }[] = [
-  { value: 'no_restrictions', label: 'No Restrictions' },
-  { value: 'vegetarian', label: 'Vegetarian' },
-  { value: 'vegan', label: 'Vegan' },
-  { value: 'pescatarian', label: 'Pescatarian' },
-  { value: 'keto', label: 'Keto' },
-  { value: 'dairy_free', label: 'Dairy-Free' },
-  { value: 'gluten_free', label: 'Gluten-Free' },
-  { value: 'high_protein', label: 'High-Protein' },
-];
-
 interface FormData {
   email: string;
   password: string;
   confirmPassword: string;
   firstName: string;
   lastName: string;
-  dietaryPreference: DietaryPreference;
+  referralCode: string;
+  instagramHandle: string;
+  phoneNumber: string;
 }
 
 interface AccountStepProps {
@@ -207,29 +189,65 @@ function AccountStep({ formData, onChange, onNext, paymentStep }: AccountStepPro
       </motion.div>
 
       <motion.div variants={fadeUp}>
-        <label className="text-gray-700 mb-2 block text-sm font-medium">
-          Dietary Preference
-        </label>
-        <div className="flex flex-wrap gap-2">
-          {DIETARY_OPTIONS.map(({ value, label }) => {
-            const selected = formData.dietaryPreference === value;
-            return (
-              <motion.button
-                key={value}
-                type="button"
-                whileTap={tap.button}
-                transition={spring.snappy}
-                onClick={() => onChange({ dietaryPreference: value })}
-                className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
-                  selected
-                    ? 'bg-[var(--sazon-burgundy)] text-white border-[var(--sazon-burgundy)]'
-                    : 'bg-[var(--sazon-surface)] text-gray-700 border-[var(--sazon-border)] hover:border-[var(--sazon-burgundy)] hover:text-[var(--sazon-burgundy)]'
-                }`}
-              >
-                {label}
-              </motion.button>
-            );
-          })}
+        <Label htmlFor="referralCode" className="text-gray-700 mb-2 block text-sm">
+          Referral code <span className="text-gray-400 font-normal">(optional)</span>
+        </Label>
+        <Input
+          id="referralCode"
+          type="text"
+          value={formData.referralCode}
+          onChange={(e) => onChange({ referralCode: e.target.value.toUpperCase() })}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          className="bg-white border-[var(--sazon-border)] text-gray-900 h-12 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all tracking-[0.12em]"
+          placeholder="A friend's code"
+        />
+      </motion.div>
+
+      <motion.div variants={fadeUp} className="rounded-[20px] border border-[var(--sazon-border)] bg-white p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-900">
+            Stay in touch <span className="text-gray-400 font-normal">(optional)</span>
+          </h2>
+          <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+            So Diana can reach you. Only you and Diana can see this — never other clients.
+          </p>
+        </div>
+        <div>
+          <Label htmlFor="instagramHandle" className="text-gray-700 mb-2 block text-sm">
+            Instagram
+          </Label>
+          <div className="relative">
+            <span aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-[16px]">@</span>
+            <Input
+              id="instagramHandle"
+              type="text"
+              value={formData.instagramHandle}
+              onChange={(e) => onChange({ instagramHandle: e.target.value.replace(/^@+/, '') })}
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="bg-white border-[var(--sazon-border)] text-gray-900 h-12 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all pl-9"
+              placeholder="yourhandle"
+            />
+          </div>
+        </div>
+        <div>
+          <Label htmlFor="phoneNumber" className="text-gray-700 mb-2 block text-sm">
+            Phone number
+          </Label>
+          <Input
+            id="phoneNumber"
+            type="tel"
+            value={formData.phoneNumber}
+            onChange={(e) => onChange({ phoneNumber: e.target.value })}
+            autoComplete="tel"
+            inputMode="tel"
+            className="bg-white border-[var(--sazon-border)] text-gray-900 h-12 rounded-[16px] focus:border-[var(--sazon-burgundy)] focus:ring-2 focus:ring-[var(--sazon-burgundy)]/20 transition-all"
+            placeholder="(555) 555-5555"
+          />
         </div>
       </motion.div>
 
@@ -323,7 +341,9 @@ function WebRegister() {
     confirmPassword: '',
     firstName: '',
     lastName: '',
-    dietaryPreference: 'no_restrictions',
+    referralCode: '',
+    instagramHandle: '',
+    phoneNumber: '',
   });
 
 
@@ -340,7 +360,10 @@ function WebRegister() {
         password: formData.password,
         firstName: formData.firstName || undefined,
         lastName: formData.lastName || undefined,
-        dietaryPreference: formData.dietaryPreference,
+        // Blank optional fields are omitted, never sent as empty junk.
+        referralCode: normalizeReferralCode(formData.referralCode) || undefined,
+        instagramHandle: normalizeInstagramHandle(formData.instagramHandle) || undefined,
+        phoneNumber: formData.phoneNumber.trim() || undefined,
       });
       toast.success(t('register.success'));
       navigate(PAYWALL_ENABLED ? '/resubscribe' : '/onboarding');

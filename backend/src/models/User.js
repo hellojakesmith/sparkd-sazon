@@ -55,11 +55,34 @@ const userSchema = new mongoose.Schema(
     // expose live reset links. Cleared on successful reset or when expired.
     passwordResetTokenHash: { type: String, default: null, select: false },
     passwordResetExpires:   { type: Date,   default: null, select: false },
-    dietaryPreference: {
+    // Referral attribution only (services/referralService.js): this user's
+    // own stable server-generated code, and who referred them at signup.
+    // No rewards/coupons hang off either field. Sparse + no default, so
+    // legacy docs without the field coexist until the backfill claims one
+    // (a stored null would be indexed and collide).
+    referralCode: {
       type: String,
-      enum: ['no_restrictions', 'vegetarian', 'vegan', 'pescatarian', 'keto', 'dairy_free', 'gluten_free', 'high_protein'],
-      default: 'no_restrictions',
+      unique: true,
+      sparse: true,
+      uppercase: true,
+      trim: true,
     },
+    // Coach-insights only: stripped from every client auth response below.
+    referredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
+    // Optional contact detail the client chooses to share (registration or
+    // Settings). Instagram is the bare lowercase handle, no "@"; phone is
+    // E.164. Both canonicalized in utils/contactFields.js on every write.
+    socialLinks: {
+      instagram: { type: String, default: null },
+      tiktok: { type: String, default: null },
+      facebook: { type: String, default: null },
+    },
+    phoneNumber: { type: String, default: null },
     // Spark'd Sazon: Diana (coach) publishes recipes; everyone else is a client.
     role: {
       type: String,
@@ -108,7 +131,22 @@ const userSchema = new mongoose.Schema(
       transform: function (doc, ret) {
         delete ret.password;
         delete ret.refreshTokens;
+        delete ret.passwordResetTokenHash;
+        delete ret.passwordResetExpires;
+        // Attribution is coach-facing (MCP insights read it lean); a client
+        // response never names another client.
+        delete ret.referredBy;
+        // Removed from the product; a legacy DB value must never resurface.
+        delete ret.dietaryPreference;
         delete ret.__v;
+        // Stable client contract, legacy docs included: always the full
+        // socialLinks object and an explicit phoneNumber (null when unset).
+        ret.socialLinks = {
+          instagram: ret.socialLinks?.instagram ?? null,
+          tiktok: ret.socialLinks?.tiktok ?? null,
+          facebook: ret.socialLinks?.facebook ?? null,
+        };
+        ret.phoneNumber = ret.phoneNumber ?? null;
         return ret;
       },
     },

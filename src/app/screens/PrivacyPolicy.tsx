@@ -76,6 +76,8 @@ export function PrivacyPolicy() {
           <SubHeading>2.1 Information You Provide Directly</SubHeading>
           <ul style={listStyle}>
             <li><strong>Account data:</strong> name, email address, and hashed password when you register.</li>
+            <li><strong>Optional contact details:</strong> a phone number and Instagram handle (and any other social handles you add in Settings), if you choose to provide them. You can edit or clear them at any time in Settings.</li>
+            <li><strong>Referral attribution:</strong> your own referral code, and the referral code you entered when you registered, if any, so we know who referred you.</li>
             <li><strong>Targets & setup:</strong> the daily macro targets and meals per day you enter.</li>
             <li><strong>Food & nutrition logs:</strong> meals, food items, portion sizes, and nutritional information you log manually, via barcode scan, or through food search.</li>
             <li><strong>User-generated content:</strong> notes, custom recipes, and feedback you submit.</li>
@@ -102,7 +104,10 @@ export function PrivacyPolicy() {
           <P>
             Spark'd Sazon is Diana's coaching app. Diana (your coach) has read-only access to your
             app activity: your targets and meal setup, recipes you choose, food you log,
-            daily totals, adherence and planner use. She uses this only to coach you and
+            daily totals, adherence and planner use, along with the optional phone number,
+            Instagram handle and referral attribution described above, so she can reach you.
+            Those contact details are visible only to you and Diana — never to other clients
+            and never public. She uses this only to coach you and
             improve her menu. Other clients cannot see your data. This product stores no
             weight, activity or health data, and your data is never used for advertising
             and never sold.

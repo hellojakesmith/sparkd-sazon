@@ -15,6 +15,12 @@ const { roleForEmail } = require('./sazon/config');
 const crypto = require('crypto');
 const { generateUniqueUsername } = require('../utils/usernameGenerator');
 const { ensureUserHasUsername } = require('./usernameService');
+const {
+  resolveReferrer, generateReferralCodeExcept, ensureUserHasReferralCode,
+} = require('./referralService');
+const {
+  normalizeInstagramHandle, normalizePhoneNumber, normalizeSocialText, socialLinksView,
+} = require('../utils/contactFields');
 
 // Generate access token
 const generateAccessToken = (userId) => {
@@ -35,14 +41,42 @@ const generateRefreshToken = (userId) => {
 // is enabled entitlement is enforced separately on Sazon data routes, so a
 // plain web account has no client access until it subscribes in the app.
 // Coach role (COACH_EMAILS) bypasses entitlement entirely.
+// Optional signup detail, all validated BEFORE anything is created, so a
+// bad referral code / handle / phone never leaves a half-made account:
+//   referralCode    the code they were given (case/spaces/hyphens forgiven);
+//                   unknown -> 400, known -> referredBy attribution only
+//   instagramHandle "@name", "name" or an instagram.com URL -> bare handle
+//   phoneNumber     US or +international -> E.164
+// The new user always gets their OWN fresh referralCode in the response.
 const registerUser = async (userData) => {
-  const { email, password, firstName, lastName, dietaryPreference = 'no_restrictions' } = userData;
+  const { email, password, firstName, lastName } = userData;
+  const { code: enteredCode, referrer } = await resolveReferrer(userData.referralCode);
+  const instagram = normalizeInstagramHandle(userData.instagramHandle);
+  const phoneNumber = normalizePhoneNumber(userData.phoneNumber);
   if (await User.findOne({ email })) throw new Error('User already exists with this email');
-  const user = await User.create({
-    tenantId: crypto.randomUUID(), email, password, firstName, lastName,
-    dietaryPreference, username: await generateUniqueUsername(User),
-    role: roleForEmail(email),
-  });
+
+  // Unique indexes are the real guarantee; a generated-code (or username)
+  // collision just mints another. The own code is also never the entered
+  // one, so self-referral cannot be constructed even by collision.
+  let user = null;
+  let username = await generateUniqueUsername(User);
+  for (let attempt = 0; attempt < 10 && !user; attempt += 1) {
+    try {
+      user = await User.create({
+        tenantId: crypto.randomUUID(), email, password, firstName, lastName,
+        username,
+        role: roleForEmail(email),
+        referralCode: generateReferralCodeExcept(enteredCode),
+        referredBy: referrer?._id || null,
+        socialLinks: { instagram },
+        phoneNumber,
+      });
+    } catch (err) {
+      if (err?.code !== 11000 || !(err.keyPattern?.referralCode || err.keyPattern?.username)) throw err;
+      if (err.keyPattern?.username) username = await generateUniqueUsername(User);
+      if (attempt === 9) throw err;
+    }
+  }
   const accessToken = generateAccessToken(user._id);
   const refreshToken = generateRefreshToken(user._id);
   user.refreshTokens.push({ token: refreshToken });
@@ -114,6 +148,10 @@ const loginUser = async (email, password) => {
     throw new Error('Invalid credentials');
   }
 
+  // Legacy/demo accounts predate referral codes; claim a stable one now
+  // that the password has checked out.
+  await ensureUserHasReferralCode(user);
+
   if (user.role !== 'coach' && roleForEmail(user.email) === 'coach') user.role = 'coach';
 
   // Update last login
@@ -158,6 +196,7 @@ const refreshAccessToken = async (refreshToken) => {
     if (!tokenExists) {
       throw new Error('Invalid refresh token');
     }
+    await ensureUserHasReferralCode(user);
 
     // Generate new access token
     const accessToken = generateAccessToken(user._id);
@@ -249,6 +288,41 @@ const deleteAccount = async (userId) => {
   return { deleted: true };
 };
 
+/**
+ * PUT /auth/contact — the client's own Instagram handle / phone. Either
+ * key may be sent alone; '' or null clears that field, an absent key is
+ * left alone. Both are validated before either is saved.
+ */
+const updateContact = async (userId, body = {}) => {
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+  const instagram = has('instagramHandle') ? normalizeInstagramHandle(body.instagramHandle) : undefined;
+  const phoneNumber = has('phoneNumber') ? normalizePhoneNumber(body.phoneNumber) : undefined;
+  const user = await User.findById(userId);
+  if (!user) throw new Error('User not found');
+  if (instagram !== undefined) user.socialLinks.instagram = instagram;
+  if (phoneNumber !== undefined) user.phoneNumber = phoneNumber;
+  await user.save();
+  return { socialLinks: socialLinksView(user), phoneNumber: user.phoneNumber ?? null };
+};
+
+/**
+ * PUT /auth/social-links — the Settings screen's three fields. Instagram
+ * goes through the same canonicalization as everywhere else; TikTok and
+ * Facebook stay free-form. Absent keys are preserved, ''/null clears.
+ */
+const updateSocialLinks = async (userId, body = {}) => {
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+  const next = {};
+  if (has('instagram')) next.instagram = normalizeInstagramHandle(body.instagram);
+  if (has('tiktok')) next.tiktok = normalizeSocialText(body.tiktok, 'TikTok');
+  if (has('facebook')) next.facebook = normalizeSocialText(body.facebook, 'Facebook');
+  const user = await User.findById(userId);
+  if (!user) throw new Error('User not found');
+  Object.assign(user.socialLinks, next);
+  await user.save();
+  return { socialLinks: socialLinksView(user) };
+};
+
 module.exports = {
   registerUser,
   loginUser,
@@ -256,4 +330,6 @@ module.exports = {
   logoutUser,
   changePassword,
   deleteAccount,
+  updateContact,
+  updateSocialLinks,
 };

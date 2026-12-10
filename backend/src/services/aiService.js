@@ -9,17 +9,6 @@ const { buildGetSparkdReference } = require('../data/getsparkdFoods');
 
 const GS_FOOD_REFERENCE = buildGetSparkdReference();
 
-const DIETARY_LABELS = {
-  no_restrictions: 'No dietary restrictions',
-  vegetarian: 'Vegetarian',
-  vegan: 'Vegan',
-  pescatarian: 'Pescatarian (fish/seafood only, no meat)',
-  keto: 'Ketogenic (very low carb, high fat)',
-  dairy_free: 'Dairy-free',
-  gluten_free: 'Gluten-free',
-  high_protein: 'High-protein focus',
-};
-
 /**
  * Conversational meal logging — asks follow-up questions until it has enough detail,
  * then calls the ready_to_log tool to return structured food items.
@@ -27,13 +16,10 @@ const DIETARY_LABELS = {
  * @param {string} message   - Latest user message
  * @param {Array}  history   - Prior { role, content } turns (not including this message)
  * @param {string} mealType  - 'breakfast' | 'lunch' | 'dinner' | 'snack'
- * @param {object} profile   - UserProfile document
  * @returns {{ done: boolean, reply: string, items?: [...] }}
  */
-const chatAndParseLog = async (message, history, mealType, profile, todayConsumed = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }, images = []) => {
+const chatAndParseLog = async (message, history, mealType, todayConsumed = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }, images = []) => {
   console.log('[aiService] chatAndParseLog called', { mealType, imageCount: images?.length || 0 });
-  const dietaryPreference = profile?.dietaryPreference || 'no_restrictions';
-  const dietaryLabel = DIETARY_LABELS[dietaryPreference] || dietaryPreference;
   const hasImages = Array.isArray(images) && images.length > 0;
 
   const systemPrompt = `You are a nutrition logging assistant for the Spark'd Sazon app. Your job is to help users accurately log what they ate for ${mealType}.
@@ -62,7 +48,6 @@ GETSPARKD VERIFIED FOOD DATABASE — use EXACT values
 ${GS_FOOD_REFERENCE}
 
 
-User's dietary preference: ${dietaryLabel}
 - Already consumed today: ${Math.round(todayConsumed.calories)} kcal | ${Math.round(todayConsumed.protein)}g P | ${Math.round(todayConsumed.carbs)}g C | ${Math.round(todayConsumed.fat)}g F | ${Math.round(todayConsumed.fiber ?? 0)}g fiber`;
 
   let userContent;
@@ -144,10 +129,8 @@ User's dietary preference: ${dietaryLabel}
   return { done: false, reply: text || "Could you tell me a bit more about what you ate?" };
 };
 
-const photoOnlyParseLog = async (mealType, profile, todayConsumed = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }, images = []) => {
+const photoOnlyParseLog = async (mealType, todayConsumed = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }, images = []) => {
   console.log('[aiService] photoOnlyParseLog called', { mealType, imageCount: images?.length || 0 });
-  const dietaryPreference = profile?.dietaryPreference || 'no_restrictions';
-  const dietaryLabel = DIETARY_LABELS[dietaryPreference] || dietaryPreference;
   const hasImages = Array.isArray(images) && images.length > 0;
 
   if (!hasImages) {
@@ -170,7 +153,6 @@ MACRO RULES:
 - Express all quantities in grams (g) or ml. Convert from other units.
 - Scale macros proportionally when the user's quantity differs from the reference serving size.
 
-User's dietary preference: ${dietaryLabel}
 - Already consumed today: ${Math.round(todayConsumed.calories)} kcal | ${Math.round(todayConsumed.protein)}g P | ${Math.round(todayConsumed.carbs)}g C | ${Math.round(todayConsumed.fat)}g F | ${Math.round(todayConsumed.fiber ?? 0)}g fiber
 
 ═══════════════════════════════════════════════════
@@ -243,13 +225,10 @@ ${GS_FOOD_REFERENCE}
  * Parse a natural-language meal description into structured food items with macros.
  *
  * @param {string} description  - e.g. "2 eggs, toast with butter, and a glass of OJ"
- * @param {object} profile      - UserProfile document (for dietary context)
  * @returns {{ name, quantity, unit, calories, protein, carbs, fat, fiber }[]}
  */
-const parseNaturalMealLog = async (description, profile) => {
+const parseNaturalMealLog = async (description) => {
   console.log('[aiService] parseNaturalMealLog called');
-  const dietaryPreference = profile?.dietaryPreference || 'no_restrictions';
-  const dietaryLabel = DIETARY_LABELS[dietaryPreference] || dietaryPreference;
 
   const systemPrompt = `You are a nutrition expert AI for the Spark'd Sazon app. Parse a user's natural language description of what they ate into individual food items with accurate macro data.
 
@@ -260,7 +239,6 @@ RULES:
 - Use COOKED weight for proteins and grains (chicken, beef, rice, pasta, eggs, etc.).
 - Provide accurate macro data scaled to the exact quantity specified.
 - If the user mentions a branded product (e.g. "Snickers bar"), use real data for that product.
-- The user's dietary preference is: ${dietaryLabel} — use this for context only.
 
 COOKED macro references (per 100g cooked weight):
 - Chicken breast: 165 kcal, 31g P, 0g C, 3.6g F
