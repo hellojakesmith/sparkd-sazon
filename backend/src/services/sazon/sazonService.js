@@ -12,6 +12,7 @@ const CoachRecipe = require('../../models/CoachRecipe');
 const SazonDayPlan = require('../../models/SazonDayPlan');
 const { MEAL_WEIGHTS, SLOT_TYPES, DEFAULT_MEAL_COUNTS, isPaywallEnabled } = require('./config');
 const engine = require('./engine');
+const ingredientsSvc = require('./ingredients');
 const { calculateFiberTarget } = require('../macroTargets');
 
 const TABS = {
@@ -19,6 +20,12 @@ const TABS = {
   lunch_dinners: { categories: ['lunch', 'dinner'], slotTypes: ['lunch', 'dinner'] },
   snacks: { categories: ['snack'], slotTypes: ['snack'] },
 };
+
+const eligibleOf = (r) => (r?.eligibleCategories?.length ? r.eligibleCategories : [r?.category].filter(Boolean));
+const inCategories = (categories) => ({ $or: [
+  { eligibleCategories: { $in: categories } },
+  { category: { $in: categories }, $or: [{ eligibleCategories: { $size: 0 } }, { eligibleCategories: { $exists: false } }] },
+] });
 
 function httpError(statusCode, message) {
   const err = new Error(message);
@@ -341,6 +348,12 @@ async function serializeCoachRecipe(recipe) {
       macros: engine.roundMacros(i.baseMacros),
     })),
     macros: engine.roundMacros(engine.sumMacros(base.map((i) => i.baseMacros))),
+    eligibleCategories: eligibleOf(recipe), tags: recipe.tags || [], alcohol: Boolean(recipe.alcohol),
+    servingsMade: recipe.servingsMade ?? null, servingDefinition: recipe.servingDefinition || null,
+    statedMacros: recipe.statedMacros || null, variancePercent: recipe.variancePercent ?? null,
+    source: recipe.source || null, sourceIngredients: recipe.sourceIngredients || [],
+    unquantifiedIngredients: recipe.unquantifiedIngredients || [], reviewFlags: recipe.reviewFlags || [],
+    externalId: recipe.externalId || null,
     createdAt: recipe.createdAt,
     updatedAt: recipe.updatedAt,
   };
@@ -362,6 +375,9 @@ async function scaledRecipe(recipe, budget, foodMap) {
     macros: scaled.macros,
     fit: scaled.fit,
     isBestFit: scaled.fit.label === 'best',
+    eligibleCategories: eligibleOf(recipe), tags: recipe.tags || [], alcohol: Boolean(recipe.alcohol),
+    servingDefinition: recipe.servingDefinition || null,
+    unquantifiedIngredients: recipe.unquantifiedIngredients || [],
     ingredients: scaled.ingredients,
   };
 }
@@ -400,6 +416,15 @@ function validateRecipeBody(body = {}, { partial = false } = {}) {
       return { foodId: String(ing.foodId), amount: Number(ing.amount), tag: ing.tag || 'fixed' };
     });
   }
+  if (body.eligibleCategories !== undefined) {
+    if (!Array.isArray(body.eligibleCategories) || !body.eligibleCategories.length
+      || body.eligibleCategories.some((c) => !SLOT_TYPES.includes(c))) {
+      throw httpError(400, 'eligibleCategories must be a non-empty list of breakfast, lunch, dinner, snack');
+    }
+    out.eligibleCategories = [...new Set(body.eligibleCategories)];
+  }
+  if (body.tags !== undefined) out.tags = Array.isArray(body.tags) ? body.tags.map(String) : [];
+  if (body.alcohol !== undefined) out.alcohol = Boolean(body.alcohol);
   if (body.status !== undefined) {
     if (!['draft', 'published'].includes(body.status)) throw httpError(400, 'status must be draft or published');
     out.status = body.status;
@@ -440,7 +465,7 @@ async function getMenu(userId, tenantId, { tab, date: dateInput, slotId }) {
   if (!TABS[tab]) throw httpError(400, 'tab must be breakfasts, lunch_dinners or snacks');
   const date = validDate(dateInput);
   const resolved = await resolveBudget(userId, tenantId, { date, slotId, slotTypes: TABS[tab].slotTypes });
-  const recipes = await CoachRecipe.find({ status: 'published', category: { $in: TABS[tab].categories } })
+  const recipes = await CoachRecipe.find({ status: 'published', ...inCategories(TABS[tab].categories) })
     .sort({ name: 1 })
     .lean();
   // Diana's menu order (MCP reorder_menu) wins; never-ordered recipes keep
@@ -459,7 +484,7 @@ async function getClientRecipe(userId, tenantId, id, { date: dateInput, slotId }
   const recipe = await CoachRecipe.findOne({ ...recipeByIdQuery(id), status: 'published' }).lean();
   if (!recipe) throw httpError(404, 'Recipe not found');
   const date = validDate(dateInput);
-  const { budget } = await resolveBudget(userId, tenantId, { date, slotId, slotTypes: [recipe.category] });
+  const { budget } = await resolveBudget(userId, tenantId, { date, slotId, slotTypes: eligibleOf(recipe) });
   return scaledRecipe(recipe, budget);
 }
 
@@ -530,6 +555,7 @@ async function searchCoachFoods(q) {
     query.$or = [{ name: new RegExp(escaped, 'i') }, { aliases: new RegExp(escaped, 'i') }, { brand: new RegExp(escaped, 'i') }];
   }
   const foods = await GetSparkdFood.find(query).sort({ name: 1 }).limit(50).lean();
+  const cats = await ingredientsSvc.catalogById(foods.map((f) => f.gsId));
   return foods.map((f) => ({
     foodId: f.gsId,
     name: f.name,
@@ -541,6 +567,7 @@ async function searchCoachFoods(q) {
     servingSize: f.servingSize,
     servingUnit: f.servingUnit,
     servingNote: f.servingNote || '',
+    catalog: ingredientsSvc.completenessOf(cats.get(f.gsId)),
   }));
 }
 
@@ -603,5 +630,5 @@ module.exports = {
   previewRecipe,
   recipeByIdQuery,
   // Shared with planner.js (same engine, same food records)
-  requireSetup, foodsById, baseIngredients, scaledRecipe, photoUrlFor,
+  requireSetup, foodsById, baseIngredients, scaledRecipe, photoUrlFor, eligibleOf, inCategories,
 };

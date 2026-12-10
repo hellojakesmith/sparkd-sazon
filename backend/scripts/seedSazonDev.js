@@ -5,7 +5,8 @@
  *
  * Idempotent: foods are inserted only when missing (the ported verified food
  * list plus a few staples it lacks), demo users are found-or-created, and
- * demo recipes are upserted by coach + name.
+ * Demo recipes are OPT-IN (--demo-recipes): Diana's real menu is
+ * scripts/seedMenu.js, and the two must never mix by accident.
  *
  *   coach   diana@sazon.local  / sazon-demo-coach
  *   client  client@sazon.local / sazon-demo-client  (1800/150/170/58, 1/1/1/2)
@@ -171,7 +172,8 @@ async function main() {
     'Salmón con Camote': 'salmon.webp',
     'Yogur con Fruta y Nueces': 'yogurt.webp',
   };
-  for (const recipe of RECIPES) {
+  const demoRecipes = process.argv.includes('--demo-recipes') ? RECIPES : [];
+  for (const recipe of demoRecipes) {
     const doc = await CoachRecipe.findOneAndUpdate(
       { coachId: coach._id, name: recipe.name },
       { $set: { ...recipe, coachId: coach._id } },
@@ -189,7 +191,7 @@ async function main() {
       await doc.save();
     }
   }
-  console.log(`Coach diana@sazon.local, client client@sazon.local (1800/150/170/58, 1/1/1/2), ${RECIPES.length} recipes (${RECIPES.filter((r) => r.status === 'draft').length} draft)`);
+  console.log(`Coach diana@sazon.local, client client@sazon.local (1800/150/170/58, 1/1/1/2), ${demoRecipes.length} demo recipes (real menu: npm run seed:menu)`);
   await mongoose.connection.close();
 }
 

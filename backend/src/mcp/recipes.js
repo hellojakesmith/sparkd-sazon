@@ -14,6 +14,7 @@
 const CoachRecipe = require('../models/CoachRecipe');
 const GetSparkdFood = require('../models/GetSparkdFood');
 const sazon = require('../services/sazon/sazonService');
+const ingredientsSvc = require('../services/sazon/ingredients');
 const { SCALE_MIN, SCALE_MAX } = require('../services/sazon/config');
 const { ToolError, notFound, invalid, toToolError, errorPayload } = require('./errors');
 
@@ -80,7 +81,7 @@ async function getMenu({ tab } = {}) {
   const keys = tab ? [tab] : Object.keys(TABS);
   const tabs = {};
   for (const key of keys) {
-    const recipes = await CoachRecipe.find({ category: { $in: TABS[key].categories } }).lean();
+    const recipes = await CoachRecipe.find(sazon.inCategories(TABS[key].categories)).lean();
     const published = recipes.filter((r) => r.status === 'published').sort(menuOrder);
     const drafts = recipes.filter((r) => r.status !== 'published')
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -184,7 +185,9 @@ async function validateRecipe({ recipe, targets, mealCounts }) {
     valid: true,
     recipe: clean,
     baseMacros: base.macros,
-    warnings: recipeWarnings(recipe),
+    warnings: [...recipeWarnings(recipe),
+      ...(await ingredientsSvc.validateCompleteness(recipe.ingredients.map((i) => i.foodId)))
+        .ingredients.flatMap((i) => i.issues.map((x) => `${i.name || i.foodId}: ${x}`))],
     scalingPreview: {
       forTargets: targets || EXAMPLE_TARGETS,
       forMealCounts: mealCounts || EXAMPLE_COUNTS,
@@ -354,7 +357,7 @@ async function reorderMenu({ tab, recipeIds }) {
     throw invalid('recipeIds contains a duplicate.', { field: 'recipeIds' });
   }
   const published = (await CoachRecipe.find({
-    status: 'published', category: { $in: TABS[tab].categories },
+    status: 'published', ...sazon.inCategories(TABS[tab].categories),
   }).lean()).sort(menuOrder);
   const byId = new Map(published.map((r) => [String(r._id), r]));
   for (const [index, id] of recipeIds.entries()) {

@@ -59,9 +59,11 @@ budgets and portions exactly as returned.
   or month, portioned to the client's targets by the tagged engine. Times
   per recipe default to an even split of the period's occasions and stay
   editable; coverage is a quiet line and never blocks adding. Same food
-  across every recipe is one grocery line; shopper counts (2 onions) only
-  from real unit-weight data, rounded up with exact grams secondary,
-  otherwise honest g/kg/ml/L. Check-off persists server-side; unpublished
+  across every recipe is one grocery line on the purchase ingredient
+  (cooked chicken shops as raw, cooked rice as dry); retail packages
+  (loaves, cartons, tortilla packs, cans, pounds) round up with exact need
+  and leftover, pantry staples say check the pantry, and anything without
+  a known package stays exact g/kg/ml/L, flagged. Check-off persists server-side; unpublished
   recipes are flagged and not shopped; Planner never overwrites Today.
 
 ### Core invariant: your portion, always
@@ -126,7 +128,8 @@ cd backend
 cp .env.example .env   # set MONGODB_URI=mongodb://127.0.0.1:27099/sazon-dev
                        # and local JWT_SECRET / JWT_REFRESH_SECRET values
 npm install
-npm run seed:sazon-dev # dev-only, refuses NODE_ENV=production, idempotent
+npm run seed:sazon-dev # dev-only users/foods (demo recipes opt-in: -- --demo-recipes)
+npm run seed:menu      # Diana's REAL 56-recipe menu + catalog + photos (docs/menu.md)
 npm start
 
 # 3. Frontend on 5173 (separate terminal, repo root)
@@ -134,11 +137,15 @@ npm install
 VITE_API_URL=http://localhost:8000/api/v1 npm run dev
 ```
 
-Demo logins from the seed: coach `diana@sazon.local` / `sazon-demo-coach`,
-client `client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/2;
-9 recipes, 1 draft). Four seeded recipes carry dev-only photos from the
-Figma reference (`backend/scripts/seed-photos/`, only when a recipe has no
-photo) — real recipes get Diana's own photos through the coach panel.
+Demo logins from the dev seed: coach `diana@sazon.local` / `sazon-demo-coach`,
+client `client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/2).
+`seed:menu` is the production menu seed (not mock): Diana's 56 book recipes
+(55 published, Protein Pilones draft pending her serving call, 55 photos —
+the watermarked Tostones photo withheld), a canonical ingredient catalog
+with conversions, retail packages and cooked-to-purchase yields, idempotent
+by book+page ID and insert-only by default so her edits survive. Full
+architecture, package coverage and printed-vs-computed variance:
+[docs/menu.md](docs/menu.md).
 
 Coach promotion: `COACH_EMAILS=a@x.com,b@x.com` in `backend/.env` (applied on
 register/login), or `node scripts/promoteCoach.js someone@example.com`.
@@ -147,7 +154,7 @@ register/login), or `node scripts/promoteCoach.js someone@example.com`.
 
 ```bash
 cd backend && SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm test
-# 33/33 (drops that throwaway DB — never point it at real data)
+# engine + API + MCP + real-menu tests (drops throwaway DBs — never real data)
 npm run build   # repo root; Vite production build
 ```
 
@@ -193,9 +200,11 @@ health data. Client data is never used for advertising.
 
 ## Diana's Claude MCP
 
-<!-- Coordinator: finalize link to docs/mcp-diana.md -->
 Menu updates and read-only client insights for Diana's Claude live in the MCP
-area (`backend/src/mcp/`); see the MCP doc once finalized.
+area (`backend/src/mcp/`, 24 tools, remote Streamable HTTP at `POST /mcp`
+with a revocable coach token; not connected until deployed on public HTTPS).
+Full setup, tokens and example prompts: [docs/mcp-diana.md](docs/mcp-diana.md).
+Real menu architecture and Diana review flags: [docs/menu.md](docs/menu.md).
 
 ## Environment variables
 
@@ -211,7 +220,9 @@ Resend/Sentry/Mixpanel keys. New Spark'd Sazon values only, never Nutra Vida's.
   database, fresh secrets, food DB seeded/imported (the Daily Food Dataset
   CSV is not in the repo: `DAILY_FOOD_CSV=... node src/seeds/seedDailyFoodDataset.js`).
 - Stripe dashboard setup above (test, then live), high-resolution
-  logo master, legal pages reviewed, Diana's real recipes and photos.
+  logo master, legal pages reviewed, Diana's review of the menu flags in
+  docs/menu.md (Pilones serving, Tostones photo, >15% printed-macro gaps,
+  photo usage rights).
 
 ## Known gaps
 

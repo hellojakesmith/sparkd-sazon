@@ -160,8 +160,9 @@ maybe('protocol: tools, resources, prompts, instructions', async () => {
     'get_client_progress', 'get_client_summary', 'get_food', 'get_menu',
     'get_menu_analytics', 'get_recipe', 'get_user_overview', 'import_recipes',
     'list_clients', 'list_recipes', 'preview_recipe_scaling', 'publish_recipe',
-    'reorder_menu', 'search_foods', 'unpublish_recipe', 'update_menu',
-    'update_recipe', 'validate_recipe',
+    'reorder_menu', 'search_foods', 'search_ingredients', 'unpublish_recipe',
+    'update_menu', 'update_recipe', 'upsert_ingredient_catalog',
+    'validate_ingredient_completeness', 'validate_recipe',
   ]);
   assert.ok(!names.some((n) => n.includes('delete')));
   const { resources } = await client.listResources();
@@ -398,7 +399,7 @@ maybe('stdio smoke: same server, local transport', async () => {
     stderr: 'pipe',
   }));
   try {
-    assert.equal((await stdio.listTools()).tools.length, 21);
+    assert.equal((await stdio.listTools()).tools.length, 24);
     const res = await stdio.callTool({ name: 'get_menu', arguments: { tab: 'snacks' } });
     assert.equal(JSON.parse(res.content[0].text).tabs.snacks.onMenu.length, 1);
   } finally {
