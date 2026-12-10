@@ -11,7 +11,11 @@ export interface SubscriptionStatus {
 }
 export interface BillingConfig {
   configured: boolean; testMode: boolean; publishableKey: string | null; trialDays: number; paywallEnabled: boolean;
-  plans: Array<{ id: 'monthly' | 'yearly'; label: string; period: string; intended: string; price: string | null }>;
+  anyAvailable: boolean;
+  plans: Array<{ id: 'monthly' | 'yearly'; label: string; period: string; intended: string;
+    price: string | null; amount: number | null; available: boolean;
+    reason: 'key_missing' | 'id_missing' | 'inactive' | 'unavailable' | null;
+    differsFromIntended: boolean }> ;
 }
 export interface Coupon {
   id: string; code: string; description: string;

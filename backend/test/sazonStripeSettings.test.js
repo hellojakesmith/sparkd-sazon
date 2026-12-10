@@ -306,3 +306,23 @@ maybe('webhook/sync/resync: effective DB ID first, old price by interval, metada
     [subObj(`sub_resync${++seq}`, r, { priceId: 'price_dbyear', interval: 'year', customer: 'cus_settings_resync' })]);
   assert.equal((await billing.resync(r)).plan, 'yearly');
 });
+
+maybe("Jake's screen: $7 monthly in Stripe, yearly missing — monthly purchasable, reasons named", async () => {
+  await reset();
+  delete process.env.STRIPE_PRICE_YEARLY;
+  process.env.STRIPE_PRICE_MONTHLY = 'price_seven';
+  const cfg = (await call('GET', '/billing/config')).json.data; // public, no token
+  const [m, y] = cfg.plans;
+  assert.equal(m.price, '$7.00'); // Stripe's real amount, never intended $5
+  assert.equal(m.available, true); assert.equal(m.differsFromIntended, true);
+  assert.equal(y.price, null); assert.equal(y.available, false); assert.equal(y.reason, 'id_missing');
+  assert.equal(cfg.anyAvailable, true); assert.equal(cfg.configured, false);
+  const { user } = await makeUser('sevenbucks');
+  await billing.checkout(user, 'monthly', 'registration'); // one good plan checks out
+  assert.equal(mock.checkouts.at(-1).line_items[0].price, 'price_seven');
+  // Test/live-style mismatch and inactive get their own reasons.
+  process.env.STRIPE_PRICE_YEARLY = 'price_notinthismode';
+  assert.equal((await billing.config()).plans[1].reason, 'unavailable');
+  process.env.STRIPE_PRICE_YEARLY = 'price_inactive';
+  assert.equal((await billing.config()).plans[1].reason, 'inactive');
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -27,12 +27,51 @@ export function Resubscribe({ registration = false }: { registration?: boolean }
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<SubscriptionStatus | null>(null);
   const [code, setCode] = useState('');
+  const [loadingConfig, setLoadingConfig] = useState(true);
+  const [configError, setConfigError] = useState(false);
+
+  // Nutra Vida's resolved product-load pattern: spinner, safety timeout so
+  // it can never spin forever, diagnostics on failure, tap to retry, and the
+  // price shown is the store's (Stripe's) or nothing.
+  const loadConfig = useCallback(async () => {
+    setLoadingConfig(true); setConfigError(false);
+    try {
+      const c = await Promise.race([subscriptionService.getConfig(),
+        new Promise<null>((r) => setTimeout(() => r(null), 10000))]);
+      if (!c) throw new Error('config timeout');
+      setConfig(c);
+      const first = c.plans.find((p) => p.available);
+      if (first) setSelected((cur) => (c.plans.find((p) => p.id === cur)?.available ? cur : first.id));
+      if (!c.anyAvailable) console.error('[Paywall] no plan available:', c.plans.map((p) => `${p.id}:${p.reason}`));
+    } catch (err) { console.error('[Paywall] config failed:', err); setConfigError(true); }
+    finally { setLoadingConfig(false); }
+  }, []);
 
   useEffect(() => {
-    subscriptionService.getConfig().then(setConfig).catch(() => setConfig(null));
+    void loadConfig();
+    // Already active (paid on another device / webhook landed): bounce in.
+    // Status unreadable = stay here, fail closed. (Nutra Vida Resubscribe.)
     subscriptionService.getStatus()
       .then((s) => { setStatus(s); if (s.isActive) navigate('/', { replace: true }); }).catch(() => {});
-  }, [navigate]);
+  }, [navigate, loadConfig]);
+
+  // Restore, Stripe edition: re-read this customer's subscriptions.
+  const restore = async () => {
+    setBusy(true);
+    try {
+      const s = await subscriptionService.resync(); setStatus(s);
+      if (s.isActive) { toast.success('Subscription found — welcome in.'); navigate('/onboarding', { replace: true }); }
+      else toast.error('No active subscription found for this account yet.');
+    } catch { toast.error('Could not check Stripe just now.'); }
+    setBusy(false);
+  };
+  const diagnostic = user?.role === 'coach' || import.meta.env.DEV;
+  const REASONS: Record<string, string> = {
+    key_missing: 'Stripe secret key is not set on the server',
+    id_missing: 'no Price ID set (coach panel or env)',
+    inactive: 'the Stripe price is inactive/archived',
+    unavailable: 'Stripe could not return that Price ID (wrong ID, or test ID with a live key / live ID with a test key)',
+  };
 
   const trial = Boolean(status?.trialEligible);
   const redeem = async () => {
@@ -77,33 +116,50 @@ export function Resubscribe({ registration = false }: { registration?: boolean }
             </div>
           ))}
         </div>
+        {loadingConfig ? (
+          <p className="text-center text-sm text-[var(--sazon-muted)] py-6">Loading plans…</p>
+        ) : configError || !config ? (
+          <div className="text-center space-y-2 py-4">
+            <p className="text-sm font-semibold text-amber-700">Plans couldn't load.</p>
+            <button className="text-sm font-bold text-[var(--sazon-burgundy)] underline" onClick={() => void loadConfig()}>Tap to retry</button>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-2.5">
-          {(config?.plans ?? [
-            { id: 'monthly' as const, label: 'Monthly', period: '/month', intended: '$5', price: null },
-            { id: 'yearly' as const, label: 'Yearly', period: '/year', intended: '$50', price: null },
-          ]).map((plan) => (
-            <button key={plan.id} type="button" onClick={() => setSelected(plan.id)} aria-pressed={selected === plan.id}
-              className={`rounded-[20px] border bg-white p-4 text-left ${selected === plan.id ? 'border-[var(--sazon-espresso)] shadow-[0_10px_24px_rgba(17,17,16,0.08)]' : 'border-[var(--sazon-border)]'}`}>
+          {config.plans.map((plan) => (
+            <button key={plan.id} type="button" disabled={!plan.available}
+              onClick={() => setSelected(plan.id)} aria-pressed={selected === plan.id}
+              className={`rounded-[20px] border bg-white p-4 text-left ${!plan.available ? 'opacity-55 border-[var(--sazon-border)]' : selected === plan.id ? 'border-[var(--sazon-espresso)] shadow-[0_10px_24px_rgba(17,17,16,0.08)]' : 'border-[var(--sazon-border)]'}`}>
               <p className="text-[11px] font-extrabold uppercase tracking-widest text-[var(--sazon-muted)]">{plan.label}</p>
-              <p className="text-[26px] font-extrabold text-[var(--sazon-espresso)] mt-1">
-                {plan.price ?? plan.intended}
-                <span className="text-[12px] font-semibold text-[var(--sazon-muted)]">{plan.period}</span>
+              {plan.available ? (
+                <p className="text-[26px] font-extrabold text-[var(--sazon-espresso)] mt-1">
+                  {plan.price}
+                  <span className="text-[12px] font-semibold text-[var(--sazon-muted)]">{plan.period}</span>
+                </p>
+              ) : <p className="text-[15px] font-bold text-[var(--sazon-muted)] mt-2">Not available yet</p>}
+              <p className="text-[11px] text-[var(--sazon-faint)] mt-1">
+                {plan.available ? (trial ? '7 days free, then auto-renews' : 'Auto-renewing') : `${plan.label} isn't set up`}
               </p>
-              <p className="text-[11px] text-[var(--sazon-faint)] mt-1">{trial ? '7 days free, then auto-renews' : 'Auto-renewing'}</p>
             </button>
           ))}
         </div>
-        {config && !config.plans.some((p) => p.price) && (
-          <p className="text-center text-[12px] font-semibold text-amber-700 leading-relaxed">
-            {user?.role === 'coach' ? (
-              <>Stripe checkout isn't fully configured yet. Check the price IDs and status in the{' '}
-                <Link to="/coach#billing-stripe" className="underline text-[var(--sazon-burgundy)]">
-                  coach panel under Billing — Stripe price IDs</Link>.</>
-            ) : "Subscriptions aren't available right now. Please try again soon."}
-          </p>
+        )}
+        {config && diagnostic && config.plans.some((p) => !p.available || p.differsFromIntended) && (
+          <div className="rounded-[16px] bg-amber-50 border border-amber-200 p-4 text-[12px] text-amber-800 space-y-1">
+            <p className="font-extrabold uppercase tracking-widest text-[10px]">Setup diagnostic{config.testMode ? ' · Stripe test mode' : ''}</p>
+            {config.plans.filter((p) => !p.available).map((p) => (
+              <p key={p.id}>{p.label}: {REASONS[p.reason ?? ''] ?? p.reason}.</p>
+            ))}
+            {config.plans.filter((p) => p.differsFromIntended).map((p) => (
+              <p key={p.id}>{p.label} in Stripe is {p.price}{p.period}, not the intended {p.intended}{p.period} — the Stripe amount is what clients are charged.</p>
+            ))}
+            {user?.role === 'coach' && <p><Link to="/coach#billing-stripe" className="underline font-bold">Coach panel → Billing — Stripe price IDs</Link></p>}
+          </div>
+        )}
+        {config && !config.anyAvailable && !diagnostic && (
+          <p className="text-center text-[12px] font-semibold text-amber-700">Subscriptions aren't set up yet — a coupon below still works.</p>
         )}
         <Button variant="exotic" className="w-full" size="lg"
-          disabled={busy || !config?.plans.find((p) => p.id === selected)?.price}
+          disabled={busy || loadingConfig || !config?.plans.find((p) => p.id === selected)?.available}
           onClick={() => void go(() => subscriptionService.checkout(selected, registration ? 'registration' : undefined))}>
           {busy ? 'Opening Stripe…' : trial ? 'Start 7-day free trial' : 'Subscribe with Stripe'}
         </Button>
@@ -117,6 +173,10 @@ export function Resubscribe({ registration = false }: { registration?: boolean }
             <Button onClick={() => void redeem()} disabled={busy || !code.trim()} className="h-11 rounded-[16px] font-semibold shrink-0">Redeem</Button>
           </div>
         </div>
+        <p className="text-center">
+          <button className="text-sm font-semibold text-[var(--sazon-burgundy)]" disabled={busy}
+            onClick={() => void restore()}>Already paid? Check again</button>
+        </p>
         {status?.hasStripeCustomer && (
           <p className="text-center">
             <button className="text-sm font-semibold text-[var(--sazon-burgundy)]" disabled={busy}

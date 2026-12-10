@@ -227,20 +227,30 @@ async function config() {
   const prices = await effectivePrices();
   const plans = [];
   for (const [id, p] of Object.entries(PLANS)) {
-    let price = null;
-    if (stripeUsable() && prices[id].effectivePriceId) {
+    // Per plan, Nutra Vida style: the amount shown is the STORE's amount or
+    // nothing — never our intended $5/$50 dressed up as real. One good plan
+    // is purchasable even when the other is broken, and the reason code lets
+    // coach/dev see exactly which piece is missing (no IDs or secrets here).
+    let price = null; let amount = null; let reason = null;
+    if (!stripeUsable()) reason = 'key_missing';
+    else if (!prices[id].effectivePriceId) reason = 'id_missing';
+    else {
       try {
         const obj = await stripe().prices.retrieve(prices[id].effectivePriceId);
-        if (obj.active && obj.unit_amount != null) price = formatAmount(obj.unit_amount, obj.currency);
-      } catch { /* unavailable below — clients see not-configured, no IDs */ }
+        if (!obj.active) reason = 'inactive';
+        else if (obj.unit_amount == null) reason = 'unavailable';
+        else { amount = obj.unit_amount; price = formatAmount(obj.unit_amount, obj.currency); }
+      } catch { reason = 'unavailable'; } // wrong ID, or test ID with live key (or reverse)
     }
-    plans.push({ id, label: p.label, period: p.period, intended: p.intended, price });
+    plans.push({ id, label: p.label, period: p.period, intended: p.intended, price, amount,
+      available: Boolean(price), reason,
+      differsFromIntended: amount != null && amount !== p.expectedAmount });
   }
   return { configured: (await configured(prices)) && plans.every((p) => p.price),
     testMode: isTestMode(),
     publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null, trialDays: TRIAL_DAYS, plans,
     // THE source of truth: the frontend reads this, no Vite flag to forget.
-    paywallEnabled: isPaywallEnabled() };
+    anyAvailable: plans.some((p) => p.available), paywallEnabled: isPaywallEnabled() };
 }
 
 /** Once per user: trialUsed (webhook-stamped) or ANY prior Stripe
