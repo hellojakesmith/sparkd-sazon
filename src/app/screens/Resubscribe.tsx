@@ -93,7 +93,7 @@ export function Resubscribe({ registration = false }: { registration?: boolean }
             </button>
           ))}
         </div>
-        {!config?.configured && (
+        {config && !config.plans.some((p) => p.price) && (
           <p className="text-center text-[12px] font-semibold text-amber-700 leading-relaxed">
             {user?.role === 'coach' ? (
               <>Stripe checkout isn't fully configured yet. Check the price IDs and status in the{' '}
