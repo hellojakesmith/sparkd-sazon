@@ -93,6 +93,15 @@ profile/settings/billing stay open.
   interval, and the out-of-order guard (`lastEventCreated/Id/Type`,
   `lastSyncedAt`). Trial: new subscribers only, 7 days, card required,
   once per user (`trialUsed` or any prior subscription = no trial).
+- **appsettings** — ONE singleton (`key: 'app'`, unique): the Stripe Price
+  IDs the coach pasted in the panel Billing section
+  (`stripePriceMonthly` / `stripePriceYearly`, null = unset), `updatedBy`,
+  timestamps. Read on every billing call (no cache, no restart); a stored ID
+  overrides the `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_YEARLY` env fallback,
+  clearing it returns to env. IDs are verified against Stripe on save when
+  a secret key is configured (active, recurring, right interval; amount
+  mismatch = warning). Price IDs are not secrets — Stripe secret/webhook
+  keys are env only and never stored here.
 - **stripewebhookevents** — idempotency ledger, unique `eventId`:
   processing → processed | failed, attempts, last error. Failed or
   stale-processing events are reclaimable on Stripe retry; unknown-user
