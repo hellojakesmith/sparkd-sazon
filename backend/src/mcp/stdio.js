@@ -10,7 +10,7 @@
  *
  * stdout is the MCP channel: everything human-readable goes to stderr.
  */
-require('dotenv').config();
+require('../config/loadEnv');
 const mongoose = require('mongoose');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { createMcpServer } = require('./server');

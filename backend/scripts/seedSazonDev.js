@@ -14,7 +14,7 @@
  *   coach   diana@sazon.local  / sazon-demo-coach
  *   client  client@sazon.local / sazon-demo-client  (1800/150/170/58, 1/1/1/2)
  */
-require('dotenv').config();
+require('../src/config/loadEnv');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const fs = require('fs');

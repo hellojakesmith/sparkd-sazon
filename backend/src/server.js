@@ -1,7 +1,7 @@
 // Sentry must initialize before any other require so it can instrument modules.
 const Sentry = require('./config/sentry');
 
-require('dotenv').config();
+require('./config/loadEnv');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');

@@ -1,6 +1,8 @@
 # Vercel deployment (Services, beta)
 
-One Vercel project, two services, one domain. **Not deployed yet** — this
+One GitHub repo, one Vercel project, two services, one domain, one shared
+dashboard env (the same names as the single root `.env` locally; Vite only
+exposes `VITE_`-prefixed names and this app needs none). **Not deployed yet** — this
 configuration is prepared in `vercel.json` and must be confirmed before the
 first deploy. Vercel Services is in beta on all plans
 (https://vercel.com/docs/services).
@@ -47,7 +49,7 @@ signature).
 - Frontend API base is one place (`src/app/services/apiBase.ts`): default
   same-origin `/api/v1`; `VITE_API_URL` overrides. Locally the Vite dev
   proxy forwards `/api`, `/mcp`, `/health` to `localhost:8000`, so
-  `npm run dev` + backend on 8000 works unchanged.
+  root `npm run dev` (concurrently, both) works unchanged.
 - Express exports the app (`module.exports = app`); `listen` only runs when
   `src/server.js` is the main module. On Vercel (`VERCEL` env) the first
   request in an instance validates env and awaits one cached Mongo
@@ -112,7 +114,6 @@ and Stripe test mode, never production.
 Seeds run from a local machine against Atlas, not on Vercel:
 
 ```bash
-cd backend
 MONGODB_URI='<atlas uri>' npm run seed:menu
 MONGODB_URI='<atlas uri>' npm run seed:foods
 ```
@@ -148,4 +149,6 @@ production. Coach promotion via `COACH_EMAILS`, MCP token via
 
 `vercel dev --local` runs both services together without Vercel auth (needs
 the Vercel CLI and a local Mongo + env). Ordinary split dev
-(`backend: npm start`, root: `npm run dev`) keeps working via the Vite proxy.
+(root `npm run dev`, concurrently) keeps working via the Vite proxy. The
+app service pins `devCommand: vite` / `buildCommand: vite build` so Vercel
+never runs the root both-servers script inside the frontend service.

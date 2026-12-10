@@ -10,7 +10,7 @@
  * The plaintext token is printed ONCE at creation. Only its SHA-256 hash is
  * stored, so a lost token means revoke + create a new one, never a lookup.
  */
-require('dotenv').config();
+require('../src/config/loadEnv');
 const mongoose = require('mongoose');
 const User = require('../src/models/User');
 const CoachApiToken = require('../src/mcp/CoachApiToken');

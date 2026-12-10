@@ -15,7 +15,7 @@
  * user must already exist (MENU_COACH_EMAIL, else the first COACH_EMAILS,
  * else the only coach in the DB).
  */
-require('dotenv').config();
+require('../src/config/loadEnv');
 const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');

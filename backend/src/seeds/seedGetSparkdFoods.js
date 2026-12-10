@@ -8,7 +8,7 @@
  *   node backend/src/seeds/seedGetSparkdFoods.js
  */
 
-require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+require('../config/loadEnv');
 const mongoose = require('mongoose');
 const GetSparkdFood = require('../models/GetSparkdFood');
 const { GETSPARKD_FOODS } = require('../data/getsparkdFoods');

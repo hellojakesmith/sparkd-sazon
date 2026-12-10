@@ -10,7 +10,7 @@ function validateEnv(env = process.env) {
   if (missing.length) {
     throw new Error(
       `Missing required environment variable(s): ${missing.join(', ')}. `
-      + 'Copy backend/.env.example to backend/.env and fill them in (see README).'
+      + 'Copy the root .env.example to .env and fill them in (see README).'
     );
   }
   if (!/^mongodb(\+srv)?:\/\//.test(String(env.MONGODB_URI))) {

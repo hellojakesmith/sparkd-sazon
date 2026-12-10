@@ -83,7 +83,7 @@ let listenersAttached = false;
 
 async function connectAndInitialize() {
   if (!process.env.MONGODB_URI) {
-    throw new Error('MONGODB_URI is not set (see backend/.env.example).');
+    throw new Error('MONGODB_URI is not set (see .env.example).');
   }
   if (mongoose.connection.readyState !== 1) {
     // Small pool: many concurrent serverless instances each holding the

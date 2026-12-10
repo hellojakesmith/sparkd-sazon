@@ -121,6 +121,17 @@ of an unsaved draft scaled to sample targets. Clients never see drafts
   pixels only, never redrawn. The source JPEG is small — get a vector or
   high-resolution master before launch.
 
+## One repo, one .env, one Vercel project
+
+Frontend (repo root) and backend (`backend/`) already live in this one
+GitHub repo. Locally there is ONE root `.env` for both, and on Vercel
+Services it is one project, one domain, one shared dashboard env
+(docs/vercel.md). Vite only exposes `VITE_`-prefixed names to the browser;
+every secret is unprefixed and server-only, and the frontend normally needs
+no `VITE_` vars at all (same-origin `/api/v1`, paywall from the backend).
+Precedence: shell/dashboard > root `.env` > legacy `backend/.env` — move
+old `backend/.env` values into the root file and delete the backend one.
+
 ## Run locally
 
 One setup, Mac or Linux. Prereqs: Node 18+ and MongoDB.
@@ -132,23 +143,18 @@ One setup, Mac or Linux. Prereqs: Node 18+ and MongoDB.
 #    mongod --dbpath /tmp/sazon-mongo --port 27099 --bind_ip 127.0.0.1 --fork --logpath /tmp/sazon-mongo.log
 #    (then use port 27099 in MONGODB_URI below)
 
-# 2. Backend on 8000
-cd backend
+# 2. One .env, one install, seeds and both servers — all from the root
 cp .env.example .env
 #    Edit .env — boot REQUIRES these three (clear error, no listen, without):
 #      MONGODB_URI=mongodb://127.0.0.1:27017/sazon-dev
-#      JWT_SECRET=<any long random local string>
-#      JWT_REFRESH_SECRET=<a different long random local string>
+#      JWT_SECRET=<long random string>
+#      JWT_REFRESH_SECRET=<different long random string>
 #    Everything else can stay unset locally (paywall off, no AI/Stripe keys).
-npm install
+npm run setup          # installs root + backend
 npm run seed:sazon-dev # demo coach+client (prints their referral codes, labeled)
 npm run seed:menu      # Diana's REAL 56-recipe menu + catalog + photos (docs/menu.md)
 npm run seed:foods     # verified food DB into Mongo (coach food picker is DB-only)
-npm start              # connects, backfills, builds indexes, then listens
-
-# 3. Frontend on 5173 (separate terminal, repo root)
-npm install
-npm run dev            # same-origin /api/v1; Vite proxy forwards to :8000
+npm run dev            # concurrently: backend :8000 + Vite :5173 (proxy /api)
 ```
 
 Check it: `curl localhost:8000/health` → `database:"up"` with
@@ -180,7 +186,7 @@ by book+page ID and insert-only by default so her edits survive. Full
 architecture, package coverage and printed-vs-computed variance:
 [docs/menu.md](docs/menu.md). Database: [docs/database.md](docs/database.md).
 
-Coach promotion: `COACH_EMAILS=a@x.com,b@x.com` in `backend/.env` (applied on
+Coach promotion: `COACH_EMAILS=a@x.com,b@x.com` in the root `.env` (applied on
 register/login), or `node scripts/promoteCoach.js someone@example.com`.
 
 Registration (`POST /api/v1/auth/register`) has **no diet preference** — it is
@@ -213,7 +219,7 @@ address, honest headers) apply when marketing email actually sends.
 ## Tests
 
 ```bash
-cd backend && SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm test
+SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm test
 # engine + API + MCP + real-menu + registration tests (drops throwaway DBs — never real data)
 npm run build   # repo root; Vite production build
 ```
@@ -331,8 +337,8 @@ Real menu architecture and Diana review flags: [docs/menu.md](docs/menu.md).
 
 ## Environment variables
 
-Frontend: `VITE_API_URL` only (paywall comes from the backend). Backend: see
-`backend/.env.example` — `MONGODB_URI`, JWT secrets, `CORS_ORIGIN`,
+One root `.env` (see `.env.example`); frontend reads no `VITE_` vars normally
+(optional `VITE_API_URL` override only). Server names: `MONGODB_URI`, JWT secrets, `CORS_ORIGIN`,
 `COACH_EMAILS`, `PAYWALL_ENABLED`, the Stripe variables above,
 `PUBLIC_API_BASE_URL` (origin only), `PUBLIC_WEB_URL`, plus optional AI/USDA/
 Resend/Sentry/Mixpanel keys. New Spark'd Sazon values only, never Nutra Vida's.

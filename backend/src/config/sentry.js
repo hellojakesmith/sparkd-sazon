@@ -1,6 +1,6 @@
 // Sentry must initialize BEFORE any other require so it can instrument
 // http/express modules. server.js imports this file on its very first line.
-require('dotenv').config();
+require('./loadEnv');
 const Sentry = require('@sentry/node');
 
 if (process.env.SENTRY_DSN) {
