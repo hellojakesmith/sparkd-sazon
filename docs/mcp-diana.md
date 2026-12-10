@@ -27,6 +27,9 @@ validation, server-computed macros and scaling are the app's own):
 | --- | --- |
 | `get_menu` | All three client tabs (Breakfasts, Lunch / Dinners, Snacks) or one, in exact client order, drafts separated |
 | `search_foods`, `get_food` | Real food-database records; ingredient IDs must come from here |
+| `search_ingredients` | Canonical catalog: aisle, raw/cooked, default role, conversions, retail packages, purchase form, grams-only flag |
+| `validate_ingredient_completeness` | What is missing before publishing shops well (no catalog / no package = grams-only) |
+| `upsert_ingredient_catalog` | Coach-only create/update of catalog metadata; never invent a package |
 | `list_recipes`, `get_recipe` | Compact rows / full recipe with computed macros |
 | `validate_recipe` | Full check + scaling preview, writes nothing |
 | `create_recipe_draft` | One draft, idempotent with an `externalId` |

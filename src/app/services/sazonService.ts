@@ -59,6 +59,8 @@ export interface ScaledRecipe {
   fit: { score: number; label: string; deltas: Macros } | null;
   isBestFit: boolean;
   ingredients: ScaledIngredient[];
+  eligibleCategories?: SlotType[]; tags?: string[]; alcohol?: boolean;
+  servingDefinition?: string | null; unquantifiedIngredients?: string[];
 }
 
 export interface SlotSelection {
@@ -105,6 +107,7 @@ export interface PlannerRecipe {
   photoUrl: string | null; budget: Macros; macros: Macros;
   fit: { score: number; label: string; deltas: Macros };
   ingredients: ScaledIngredient[]; ingredientNames: string[];
+  eligibleCategories?: SlotType[]; plannerKind?: SlotType; tags?: string[]; alcohol?: boolean;
 }
 export interface SazonPlanner {
   days: 1 | 7 | 30; targets: Macros; mealCounts: MealCounts;
@@ -114,6 +117,9 @@ export interface SazonPlanner {
   recentIds: string[];
   groceries: Array<{ key: string; foodId: string; name: string; unit: string; amount: number;
     display: string; exact: string; count: { n: number; label: string } | null; group: string; servingNote: string; household: string | null; checked: boolean;
+    need?: { amount: number; unit: string; display: string };
+    buy?: { packages: number; packageLabel: string; leftover: number; packageUnit: string; display: string; basis: string } | null;
+    checkPantry?: boolean; gramsOnly?: boolean; purchaseNote?: string | null;
     contributors: Array<{ recipeId: string; name: string; photoUrl: string | null; category: SlotType;
       times: number; unit: string; amountPerPortion: number; amount: number; display: string }> }>;
   coverage: Array<{ kind: SlotType; occasions: number; planned: number; unplanned: number; over: number }>;
@@ -131,6 +137,9 @@ export interface CoachFood {
   servingSize: number;
   servingUnit: string;
   servingNote?: string | null;
+  catalog?: { hasCatalog: boolean; aisle: string | null; defaultRole: IngredientTag | null;
+    packages: Array<{ label: string }>; purchase: { foodId: string; cookedYield: number } | null;
+    pantryStaple: boolean; gramsOnly: boolean };
 }
 
 export interface CoachRecipeIngredient {
@@ -154,6 +163,9 @@ export interface CoachRecipe {
   instructions: string[];
   ingredients: CoachRecipeIngredient[];
   macros: Macros;
+  eligibleCategories?: SlotType[]; tags?: string[]; alcohol?: boolean;
+  reviewFlags?: string[]; statedMacros?: Macros | null; variancePercent?: number | null;
+  servingDefinition?: string | null; unquantifiedIngredients?: string[];
 }
 
 export interface CoachRecipeBody {

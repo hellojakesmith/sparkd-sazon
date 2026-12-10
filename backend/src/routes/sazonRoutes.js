@@ -8,6 +8,7 @@ const { requireEntitlement } = require('../middleware/entitlement');
 const CoachRecipe = require('../models/CoachRecipe');
 const sazon = require('../services/sazon/sazonService');
 const planner = require('../services/sazon/planner');
+const ingredientsSvc = require('../services/sazon/ingredients');
 
 /**
  * Spark'd Sazon API (base /api/v1, standard {success, data}).
@@ -88,6 +89,14 @@ router.get('/recipes/:id/photo', async (req, res, next) => {
 router.use('/coach', requireCoach);
 
 router.get('/coach/foods', handle(async (req) => ({ data: await sazon.searchCoachFoods(req.query.q) })));
+// Canonical ingredients: conversions, packages, purchase form, completeness.
+router.get('/coach/ingredients', handle(async (req) => ({ data: await ingredientsSvc.searchIngredients(req.query.q || '') })));
+router.post('/coach/ingredients/validate', handle(async (req) => ({
+  data: await ingredientsSvc.validateCompleteness(Array.isArray(req.body?.foodIds) ? req.body.foodIds : []),
+})));
+router.put('/coach/ingredients/:foodId', handle(async (req) => ({
+  data: await ingredientsSvc.upsertIngredientCatalog({ ...req.body, foodId: req.params.foodId }),
+})));
 router.get('/coach/recipes', handle(async () => ({ data: await sazon.listCoachRecipes() })));
 router.post('/coach/recipes', handle(async (req) => ({
   status: 201, data: await sazon.createCoachRecipe(req.user._id, req.body),

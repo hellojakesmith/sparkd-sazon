@@ -28,8 +28,38 @@ const coachRecipeSchema = new mongoose.Schema(
         foodId: { type: String, required: true, trim: true }, // GetSparkdFood.gsId
         amount: { type: Number, required: true, min: 0 },     // in the food's servingUnit
         tag: { type: String, enum: ['protein', 'carb', 'fat', 'fixed'], default: 'fixed' },
+        // Menu-import provenance (absent for panel-created recipes): the line
+        // as written, its normalization into the food unit for ONE serving,
+        // the whole-recipe amount, and the store form when it differs.
+        originalText: { type: String, default: null },
+        writtenQuantity: { type: Number, default: null },
+        writtenUnit: { type: String, default: null },
+        normalizedAmount: { type: Number, default: null },
+        normalizedUnit: { type: String, default: null },
+        wholeRecipeAmount: { type: Number, default: null },
+        prepNote: { type: String, default: '' },
+        optional: { type: Boolean, default: false },
+        substitution: { type: String, default: null },
+        conversion: { type: String, default: null },
+        scaleBounds: { type: mongoose.Schema.Types.Mixed, default: null },
+        purchaseFoodId: { type: String, default: null },
       },
     ],
+    // Lunch & Dinner book dishes: category stays the primary slot, this is
+    // every slot the dish can fill (scaled to that slot). Empty = [category].
+    eligibleCategories: { type: [String], default: [] },
+    tags: { type: [String], default: [] },
+    alcohol: { type: Boolean, default: false },
+    servingsMade: { type: Number, default: null },
+    servingDefinition: { type: String, default: null },
+    // Printed book macros, preserved for review only — scaling always uses
+    // macros computed from ingredients. variancePercent = computed vs printed kcal.
+    statedMacros: { type: mongoose.Schema.Types.Mixed, default: null },
+    variancePercent: { type: Number, default: null },
+    source: { type: mongoose.Schema.Types.Mixed, default: null }, // {book, page, section, notes}
+    sourceIngredients: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    unquantifiedIngredients: { type: [String], default: [] },
+    reviewFlags: { type: [String], default: [] },
     // Stable caller-supplied ID for idempotent MCP imports (src/mcp).
     // Null for recipes created in the coach panel; unique per coach below.
     externalId: { type: String, default: null, trim: true },

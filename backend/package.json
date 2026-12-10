@@ -11,7 +11,8 @@
     "seed:foods": "node src/seeds/seedGetSparkdFoods.js",
     "import:foods": "node scripts/importGetSparkdFoods.js",
     "mcp:token": "node scripts/coachMcpToken.js",
-    "mcp:stdio": "node src/mcp/stdio.js"
+    "mcp:stdio": "node src/mcp/stdio.js",
+    "seed:menu": "node scripts/seedMenu.js"
   },
   "keywords": [
     "sparkd-sazon",

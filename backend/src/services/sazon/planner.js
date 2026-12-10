@@ -7,8 +7,11 @@
  * split the period's occasions evenly among a kind's selections (7
  * breakfasts / 3 recipes = 3/2/2; more recipes than occasions = 1 each,
  * coverage shown honestly). Counts are editable; groceries shop the
- * explicit counts, consolidated by food ID + unit. No package sizes or
- * prices. Planner never writes Today.
+ * explicit counts, consolidated on the PURCHASE ingredient (cooked chicken
+ * shops as raw, cooked rice as dry, via IngredientCatalog yields). Retail
+ * packages round up with exact need + leftover; pantry staples say check
+ * the pantry; no known package = exact grams/ml, flagged. No prices.
+ * Planner never writes Today.
  */
 const mongoose = require('mongoose');
 const CoachRecipe = require('../../models/CoachRecipe');
@@ -16,6 +19,7 @@ const SazonPlanner = require('../../models/SazonPlanner');
 const SazonDayPlan = require('../../models/SazonDayPlan');
 const engine = require('./engine');
 const sazon = require('./sazonService');
+const ingredientsSvc = require('./ingredients');
 
 const KINDS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const fingerprint = (s) => JSON.stringify([s.targets, s.mealCounts]);
@@ -65,10 +69,13 @@ async function catalog(setup, valid, foodMap) {
   const budgets = budgetsByKind(setup);
   const rows = [];
   for (const r of valid) {
-    const portion = await sazon.scaledRecipe(r, budgets[r.category], foodMap);
+    const eligible = sazon.eligibleOf(r);
+    const plannerKind = eligible.find((k) => (setup.mealCounts[k] || 0) > 0) || r.category;
+    const portion = await sazon.scaledRecipe(r, budgets[plannerKind], foodMap);
     rows.push({
       id: String(r._id), name: r.name, description: r.description || '',
-      category: r.category, photoUrl: sazon.photoUrlFor(r),
+      category: r.category, eligibleCategories: eligible, plannerKind,
+      tags: r.tags || [], alcohol: Boolean(r.alcohol), photoUrl: sazon.photoUrlFor(r),
       budget: portion.budget, macros: portion.macros, fit: portion.fit,
       ingredients: portion.ingredients,
       ingredientNames: portion.ingredients.map((i) => i.name),
@@ -106,6 +113,9 @@ async function compute(userId, tenantId, plan, setup) {
   const { valid, foodMap } = await publishedValid();
   const rows = await catalog(setup, valid, foodMap);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const catMap = await ingredientsSvc.catalogWithPurchases([...foodMap.keys()]);
+  const extra = await sazon.foodsById([...catMap.keys()].filter((id) => !foodMap.has(id)));
+  for (const [k, v] of extra) foodMap.set(k, v);
   const groceries = new Map();
   let totalMacros = engine.zeroMacros(); let portions = 0;
   const selections = []; const unavailable = [];
@@ -121,44 +131,57 @@ async function compute(userId, tenantId, plan, setup) {
     totalMacros = engine.addMacros(totalMacros, engine.scaleMacros(recipe.macros, sel.times));
     for (const ing of recipe.ingredients) {
       if (!sel.times) continue;
-      const key = `${ing.foodId}|${ing.unit}`; const food = foodMap.get(ing.foodId);
-      if (!groceries.has(key)) groceries.set(key, { key, foodId: ing.foodId, name: ing.name,
-        unit: ing.unit, amount: 0, group: groupFor(food), servingNote: ing.servingNote || '',
-        servingSize: food?.servingSize || null, food, contributors: new Map() });
+      const cat = catMap.get(ing.foodId);
+      if (cat?.groceryExclude) continue; // water, reserved broth
+      // Aggregate on the store form: cooked -> raw/dry through the yield.
+      const purchaseId = cat?.purchase?.foodId || ing.foodId;
+      const purchaseCat = catMap.get(purchaseId) || cat;
+      const food = foodMap.get(purchaseId) || foodMap.get(ing.foodId);
+      const unit = food?.servingUnit || ing.unit;
+      const perPortion = cat?.purchase?.cookedYield
+        ? ing.amount / cat.purchase.cookedYield : ing.amount;
+      const key = `${purchaseId}|${unit}`;
+      if (!groceries.has(key)) groceries.set(key, { key, foodId: purchaseId,
+        name: food?.name || ing.name, unit, amount: 0,
+        group: purchaseCat?.aisle || groupFor(food), servingNote: '',
+        servingSize: food?.servingSize || null, food, cat: purchaseCat,
+        purchaseNote: cat?.purchase?.note || null, contributors: new Map() });
       const line = groceries.get(key);
-      line.amount = round1(line.amount + ing.amount * sel.times);
-      // Recipe-photo provenance for the grocery UI (menu phase fills photos).
+      if (cat?.purchase?.note && !line.purchaseNote) line.purchaseNote = cat.purchase.note;
+      line.amount = round1(line.amount + perPortion * sel.times);
       const prior = line.contributors.get(recipe.id);
       line.contributors.set(recipe.id, {
         recipeId: recipe.id, name: recipe.name, photoUrl: recipe.photoUrl || null,
-        category: recipe.category, times: sel.times, unit: ing.unit,
-        amountPerPortion: round1((prior?.amountPerPortion || 0) + ing.amount),
-        amount: round1((prior?.amount || 0) + ing.amount * sel.times),
+        category: recipe.category, times: sel.times, unit,
+        amountPerPortion: round1((prior?.amountPerPortion || 0) + perPortion),
+        amount: round1((prior?.amount || 0) + perPortion * sel.times),
       });
     }
   }
   const checked = new Set(plan.checked);
-  const groceryRows = [...groceries.values()].map(({ food, contributors, ...g }) => {
-    // Shopper count only from real unit-weight data, rounded up; exact
-    // amount stays secondary. Missing data = grams/ml only.
+  const groceryRows = [...groceries.values()].map(({ food, cat, contributors, ...g }) => {
+    const buy = ingredientsSvc.packageFor(g.amount, g.unit, cat);
     let count = null;
-    if (String(g.unit).toLowerCase() === 'g' && food?.groceryUnitGrams > 0 && food.groceryUnitLabel) {
+    if (!buy && String(g.unit).toLowerCase() === 'g' && food?.groceryUnitGrams > 0 && food.groceryUnitLabel) {
       const n = Math.ceil(g.amount / food.groceryUnitGrams);
       count = { n, label: n === 1 ? food.groceryUnitLabel : (food.groceryUnitPlural || `${food.groceryUnitLabel}s`) };
-    } else if (!['g', 'kg', 'ml', 'l'].includes(String(g.unit).toLowerCase())) {
+    } else if (!buy && !['g', 'kg', 'ml', 'l'].includes(String(g.unit).toLowerCase())) {
       count = { n: Math.ceil(g.amount), label: g.unit };
     }
+    const checkPantry = Boolean(cat?.pantryStaple);
     return { ...g, count, exact: display(g.amount, g.unit),
+    need: { amount: g.amount, unit: g.unit, display: display(g.amount, g.unit) },
+    buy, checkPantry, pantryStaple: checkPantry,
+    gramsOnly: !buy && !count,
     contributors: [...contributors.values()].map((c) => ({ ...c, display: display(c.amount, c.unit) }))
       .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
-    display: count ? `${count.n} ${count.label}` : display(g.amount, g.unit),
+    display: buy ? buy.display : count ? `${count.n} ${count.label}` : display(g.amount, g.unit),
     checked: checked.has(g.key),
-    household: g.servingSize && !['g', 'kg', 'ml', 'l'].includes(String(g.unit).toLowerCase())
-      ? `${g.servingSize} ${g.unit} per serving` : null };
+    household: null };
   }).sort((a, b) => a.name.localeCompare(b.name));
   const coverage = KINDS.map((kind) => {
     const occasions = (setup.mealCounts[kind] || 0) * plan.days;
-    const planned = selections.filter((s) => s.recipe.category === kind)
+    const planned = selections.filter((s) => (s.recipe.plannerKind || s.recipe.category) === kind)
       .reduce((a, s) => a + s.times, 0);
     return { kind, occasions, planned, unplanned: Math.max(0, occasions - planned),
       over: Math.max(0, planned - occasions) };
@@ -213,7 +236,7 @@ async function savePlanner(userId, tenantId, { days, selections } = {}) {
     if (times != null && (!Number.isInteger(times) || times < 0 || times > 500)) {
       throw sazon.httpError(400, 'times must be a whole number 0-500');
     }
-    clean.push({ recipeId: id, times, category: byId.get(id).category });
+    clean.push({ recipeId: id, times, category: sazon.eligibleOf(byId.get(id)).find((k) => (setup.mealCounts[k] || 0) > 0) || byId.get(id).category });
   }
   // A kind sent with all-null times gets the even default split.
   for (const kind of KINDS) {

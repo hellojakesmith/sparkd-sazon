@@ -85,7 +85,7 @@ export function CoachRecipes() {
 
   const shown = CATEGORIES
     .filter((c) => filter === 'all' || filter === c)
-    .map((c) => ({ category: c, items: recipes.filter((r) => r.category === c) }))
+    .map((c) => ({ category: c, items: recipes.filter((r) => filter === 'all' ? r.category === c : (r.eligibleCategories ?? [r.category]).includes(c)) }))
     .filter((g) => g.items.length > 0 || filter !== 'all');
 
   return (
@@ -126,7 +126,7 @@ export function CoachRecipes() {
         ) : shown.map(({ category, items }) => (
           <section key={category} className="space-y-3">
             <h2 className="text-[13px] font-black uppercase tracking-widest text-[var(--sazon-faint)]">
-              {SLOT_PLURALS[category]} · {items.length}
+              {filter === 'all' && category === 'lunch' ? 'Lunches / Dinners' : SLOT_PLURALS[category]} · {items.length}
             </h2>
             {items.length === 0 ? (
               <EmptyCard title={`No ${SLOT_PLURALS[category].toLowerCase()} yet`} />
@@ -143,7 +143,7 @@ export function CoachRecipes() {
                       </div>
                       <p className="text-xs font-bold uppercase tracking-wider text-[var(--sazon-faint)]">As written</p>
                       <MacroLine macros={r.macros} />
-                      <p className="text-xs text-[var(--sazon-faint)]">{r.ingredients.length} ingredients</p>
+                      <p className="text-xs text-[var(--sazon-faint)]">{r.ingredients.length} ingredients{r.alcohol ? ' · alcohol' : ''}{r.reviewFlags?.length ? ` · ${r.reviewFlags.length} review notes` : ''}</p>
                     </div>
                   </Link>
                 ))}
@@ -278,7 +278,7 @@ export function CoachRecipeEditor() {
       name: food.brand ? `${food.name} (${food.brand})` : food.name,
       unit: food.servingUnit,
       amount: String(serving),
-      tag: 'fixed',
+      tag: food.catalog?.defaultRole ?? 'fixed',
       perUnit: scaleMacros(
         { calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat }, 1 / serving),
       servingNote: food.servingNote,
@@ -431,6 +431,9 @@ export function CoachRecipeEditor() {
                         </span>
                         <span className="block text-xs text-[var(--sazon-faint)]">
                           {fmtAmount(f.servingSize)} {f.servingUnit}{f.servingNote ? ` · ${f.servingNote}` : ''} — {r0(f.calories)} cal, {r0(f.protein)}g P, {r0(f.carbs)}g C, {r0(f.fat)}g F
+                          {f.catalog && <span className="block">{f.catalog.hasCatalog
+                            ? `${f.catalog.aisle} · ${f.catalog.purchase ? 'shops as its purchase form' : f.catalog.packages[0]?.label ?? 'grams-only groceries'}${f.catalog.pantryStaple ? ' · pantry staple' : ''}`
+                            : 'No catalog yet — grams-only groceries'}</span>}
                         </span>
                       </span>
                       <Plus className="w-5 h-5 text-[var(--sazon-burgundy)] flex-shrink-0" />

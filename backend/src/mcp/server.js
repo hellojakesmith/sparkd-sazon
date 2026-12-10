@@ -12,6 +12,7 @@ const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { z } = require('zod');
 const recipes = require('./recipes');
 const insights = require('./insights');
+const ingredientsSvc = require('../services/sazon/ingredients');
 const { toToolError, errorPayload, ToolError } = require('./errors');
 const { audit } = require('./audit');
 
@@ -35,7 +36,13 @@ logged off-menu deducts from the same day.
   the preview, then apply with dryRun=false only when she agrees.
 
 ## Recipes
-- Categories: breakfast, lunch, dinner, snack.
+- Categories: breakfast, lunch, dinner, snack. A Lunch & Dinner dish sets
+  eligibleCategories ["lunch","dinner"] and can fill either slot, scaled to it.
+- Ingredients have a canonical catalog (aisle, raw/cooked, default role,
+  per-ingredient conversions, retail packages, purchase form): check
+  search_ingredients / validate_ingredient_completeness before publishing.
+  No known package = grams-only groceries, flagged — never invent a pack.
+  Alcohol ingredients are always fixed.
 - Ingredients must be real foods from search_foods (foodId), an amount in
   that food's servingUnit, and a tag: protein / carb / fat (the ingredient
   the scaler may move to hit that macro) or fixed (never moves — salsa,
@@ -110,6 +117,9 @@ const recipeFields = {
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
   category,
+  eligibleCategories: z.array(category).min(1).max(4).optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  alcohol: z.boolean().optional(),
   prepTimeMinutes: z.number().int().min(0).max(1440).optional(),
   cookTimeMinutes: z.number().int().min(0).max(1440).optional(),
   instructions: z.array(z.string().max(1000)).max(50).optional(),
@@ -121,6 +131,9 @@ const patchSchema = z.strictObject({
   name: recipeFields.name.optional(),
   description: recipeFields.description,
   category: category.optional(),
+  eligibleCategories: recipeFields.eligibleCategories,
+  tags: recipeFields.tags,
+  alcohol: recipeFields.alcohol,
   prepTimeMinutes: recipeFields.prepTimeMinutes,
   cookTimeMinutes: recipeFields.cookTimeMinutes,
   instructions: recipeFields.instructions,
@@ -283,6 +296,47 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
       dryRun: z.boolean().default(false),
     },
   }, (a) => recipes.importRecipes(auth.coachId, a));
+
+
+  tool('search_ingredients', 'read', {
+    title: 'Search canonical ingredients and packages',
+    description: 'Foods with their catalog metadata: aisle, raw/cooked state, default macro role, culinary conversions, retail packages (verified vs typical US), purchase form, and whether groceries would be grams-only.',
+    inputSchema: { query: z.string().max(200).optional() },
+  }, async (a) => ({ ingredients: await ingredientsSvc.searchIngredients(a.query || '') }));
+
+  tool('validate_ingredient_completeness', 'read', {
+    title: 'Check ingredient shopping completeness',
+    description: 'For foodIds, what is missing before publishing shops well: no catalog row or no retail package (grams-only). Writes nothing.',
+    inputSchema: { foodIds: z.array(id('foodId')).min(1).max(100) },
+  }, (a) => ingredientsSvc.validateCompleteness(a.foodIds));
+
+  tool('upsert_ingredient_catalog', 'write', {
+    title: 'Create/update ingredient catalog metadata',
+    description: 'Coach-only catalog metadata for an EXISTING food: aisle, state, default role, conversions (per ingredient, with confidence), retail packages (label verified packages with sourceUrl; typical US packages must say so), purchase form and cooked yield. Never invent a package — leave packages empty for grams-only.',
+    inputSchema: {
+      foodId: id('Existing foodId from search_foods'),
+      aisle: z.string().max(60).optional(), state: z.string().max(40).optional(),
+      defaultRole: z.enum(['protein', 'carb', 'fat', 'fixed']).optional(),
+      nutritionSource: z.string().max(200).optional(),
+      confidence: z.enum(['high', 'medium', 'low']).optional(),
+      note: z.string().max(500).optional(),
+      pantryStaple: z.boolean().optional(), groceryExclude: z.boolean().optional(), alcohol: z.boolean().optional(),
+      conversions: z.array(z.strictObject({
+        unit: z.string(), gramsPerUnit: z.number().positive().nullable().optional(),
+        mlPerUnit: z.number().positive().nullable().optional(), edibleNote: z.string().optional(),
+        source: z.string().optional(), confidence: z.enum(['high', 'medium', 'low']).optional(),
+      })).max(20).optional(),
+      packages: z.array(z.strictObject({
+        type: z.string(), label: z.string(), brand: z.string().nullable().optional(), form: z.string().nullable().optional(),
+        netGrams: z.number().positive().nullable().optional(), netMl: z.number().positive().nullable().optional(),
+        unitsPerPackage: z.number().positive().nullable().optional(), unitLabel: z.string().nullable().optional(),
+        serving: z.string().nullable().optional(), isDefault: z.boolean().optional(),
+        basis: z.enum(['verified', 'typical-us']).optional(), sourceUrl: z.string().nullable().optional(),
+        verifiedDate: z.string().nullable().optional(), confidence: z.enum(['high', 'medium', 'low']).optional(),
+      })).max(10).optional(),
+      purchase: z.strictObject({ foodId: z.string(), cookedYield: z.number().positive(), note: z.string().optional() }).nullable().optional(),
+    },
+  }, (a) => ingredientsSvc.upsertIngredientCatalog(a));
 
   // ── Clients, read-only ─────────────────────────────────────────────────────
   tool('get_user_overview', 'read', {

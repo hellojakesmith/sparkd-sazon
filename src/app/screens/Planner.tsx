@@ -59,9 +59,9 @@ export function Planner() {
   const matches = (r: PlannerRecipe) => !needle || r.name.toLowerCase().includes(needle)
     || r.category.includes(needle) || r.ingredientNames.some((n) => n.toLowerCase().includes(needle));
   const kinds = TABS.find((t) => t.key === tab)!.kinds;
-  const visible = needle ? plan.catalog.filter(matches) : plan.catalog.filter((r) => kinds.includes(r.category));
+  const visible = needle ? plan.catalog.filter(matches) : plan.catalog.filter((r) => (r.eligibleCategories ?? [r.category]).some((k) => kinds.includes(k)));
   const recents = plan.recentIds.map((id) => plan.catalog.find((r) => r.id === id)).filter(Boolean) as PlannerRecipe[];
-  const groups = ['Produce', 'Protein & dairy', 'Pantry'];
+  const groups = ['Produce', 'Protein & dairy', 'Bakery', 'Frozen', 'Pantry', 'Alcohol'];
 
   const card = (r: PlannerRecipe) => {
     const sel = selected.get(r.id);
@@ -71,7 +71,7 @@ export function Planner() {
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
             <div className="flex-1 min-w-0">
-              <p className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--sazon-faint)]">{SLOT_LABELS[r.category]} · {fitLabel(r.fit.label)}</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--sazon-faint)]">{(r.eligibleCategories?.length ?? 0) > 1 ? 'Lunch / Dinner' : SLOT_LABELS[r.category]}{r.alcohol ? ' · Alcohol' : ''} · {fitLabel(r.fit.label)}</p>
               <h3 className="font-extrabold text-[15px] leading-tight">{r.name}</h3>
             </div>
             <button aria-pressed={Boolean(sel)} disabled={busy} onClick={() => toggle(r)}
@@ -120,7 +120,13 @@ export function Planner() {
           </div>
           <p className="text-[12px] text-[var(--sazon-muted)] mt-3">
             {plan.summary.portions} portions added
-            {plan.coverage.filter((c) => c.occasions || c.planned).map((c) => ` · ${SLOT_LABELS[c.kind]} ${c.planned}/${c.occasions}`).join('')}
+            {(() => { const ld = plan.coverage.filter((c) => c.kind === 'lunch' || c.kind === 'dinner');
+              const rows = [...plan.coverage.filter((c) => c.kind === 'breakfast'),
+                ...(ld.some((c) => c.occasions || c.planned) ? [{ kind: 'lunch' as SlotType,
+                  occasions: ld.reduce((a, c) => a + c.occasions, 0), planned: ld.reduce((a, c) => a + c.planned, 0) }] : []),
+                ...plan.coverage.filter((c) => c.kind === 'snack')];
+              return rows.filter((c) => c.occasions || c.planned)
+                .map((c) => ` · ${c.kind === 'lunch' ? 'Lunch / Dinner' : SLOT_LABELS[c.kind]} ${c.planned}/${c.occasions}`).join(''); })()}
           </p>
         </section>
 
@@ -206,8 +212,14 @@ export function Planner() {
                           className="w-[18px] h-[18px] accent-[var(--sazon-burgundy)] flex-shrink-0"
                           onChange={(e) => void save(() => sazonService.savePlannerChecks(
                             plan.groceries.filter((y) => y.key === x.key ? e.target.checked : y.checked).map((y) => y.key)))} />
-                        <span className={`flex-1 min-w-0 ${x.checked ? 'line-through text-[var(--sazon-faint)]' : 'font-semibold'}`}>
-                          {x.name}{x.servingNote ? <span className="block text-[11px] font-normal text-[var(--sazon-faint)]">{x.servingNote}</span> : null}
+                        <span className={`flex-1 min-w-0 break-words ${x.checked ? 'line-through text-[var(--sazon-faint)]' : 'font-semibold'}`}>
+                          {x.name}
+                          {(x.checkPantry || x.gramsOnly || x.purchaseNote) && (
+                            <span className="block text-[11px] font-normal text-[var(--sazon-faint)]">
+                              {[x.checkPantry ? 'Check pantry first' : null,
+                                x.gramsOnly ? 'No standard package known — exact amount' : null,
+                                x.purchaseNote].filter(Boolean).join(' · ')}
+                            </span>)}
                         </span>
                         {photos.length > 0 && (
                           <button type="button" aria-expanded={open} aria-label={`Recipes using ${x.name}`}
@@ -219,8 +231,8 @@ export function Planner() {
                             {photos.length > 3 && <span className="text-[11px] font-extrabold ml-1">+{photos.length - 3}</span>}
                           </button>
                         )}
-                        <span className="text-right flex-shrink-0"><span className="font-extrabold tabular-nums block">{x.display}</span>
-                          {x.count && x.exact !== x.display && <span className="text-[11px] text-[var(--sazon-faint)] tabular-nums">{x.exact}</span>}</span>
+                        <span className="text-right w-[40%] flex-shrink-0"><span className="font-extrabold tabular-nums block leading-snug">{x.display}</span>
+                          {(x.buy || x.count) && <span className="text-[11px] text-[var(--sazon-faint)] tabular-nums block">need {x.exact}{x.buy && x.buy.leftover > 0 ? ` · ${x.buy.leftover} ${x.buy.packageUnit} left` : ''}</span>}</span>
                       </div>
                       {open && (
                         <ul className="ml-8 mt-1 space-y-1 text-[12px] text-[var(--sazon-muted)]">
@@ -239,7 +251,7 @@ export function Planner() {
                 </div>
               ))}
               <p className="mt-4 text-[12px] text-[var(--sazon-muted)]">
-                Your portions only — never the book serving. Exact amounts use recipe weights as listed, including cooked weights where noted; whole-unit counts appear only from real unit data. No prices.
+                Your portions only — never the book serving. Cooked ingredients shop as the raw or dry form you buy; packages round up with the exact need and leftover shown, and anything without a standard package stays an exact amount. No prices.
               </p>
             </div>
           ) : (

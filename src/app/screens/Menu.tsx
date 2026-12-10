@@ -147,6 +147,7 @@ export function Menu() {
                 <div className="relative">
                   <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="h-40 w-full" />
                   {recipe.isBestFit && <span className="absolute top-3 left-3"><BestFitBadge /></span>}
+                  {recipe.alcohol && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
                 </div>
                 <div className="p-5 space-y-2.5">
                   <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)] leading-tight">{recipe.name}</h2>
@@ -270,6 +271,7 @@ export function RecipeDetail() {
               <div className="relative">
                 <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="h-52 w-full" />
                 {recipe.isBestFit && <span className="absolute top-3 left-3"><BestFitBadge /></span>}
+                  {recipe.alcohol && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
               </div>
               <div className="p-6 space-y-3">
                 <h1 className="sazon-display text-[29px] text-[var(--sazon-espresso)] leading-tight">{recipe.name}</h1>
@@ -321,6 +323,12 @@ export function RecipeDetail() {
                   </div>
                 ))}
               </div>
+              {recipe.unquantifiedIngredients && recipe.unquantifiedIngredients.length > 0 && (
+                <p className="mt-3 text-[13px] text-[var(--sazon-muted)] leading-relaxed">
+                  <span className="font-bold text-[var(--sazon-espresso)]">Also, as written: </span>
+                  {recipe.unquantifiedIngredients.join(' · ')}
+                </p>
+              )}
             </section>
 
             {recipe.instructions.length > 0 && (
