@@ -20,6 +20,7 @@ function loadModels() {
   require('../models/GetSparkdFood');
   require('../models/IngredientCatalog');
   require('../models/Meal');
+  require('../models/PhotoUploadToken');
   require('../models/Recipe');
   require('../models/SazonDayPlan');
   require('../models/SazonPlanner');

@@ -159,7 +159,7 @@ function MacroCalculator({ hasTargets, onApply, onBack }: {
           <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">
             A starting point from your height, weight, age, activity and goal.
             This is a preview — nothing is saved unless you apply it and save your setup.
-            Diana's numbers always win if she gives you some.
+            Your coach's numbers always win if they give you some.
           </p>
         </div>
 
@@ -415,7 +415,7 @@ export function Onboarding() {
               <div>
                 <h2 className="text-[19px] font-black text-[var(--sazon-espresso)]">Macros assigned by your coach</h2>
                 <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">
-                  Enter the targets Diana assigned you. Spark'd Sazon portions your meals
+                  Enter the targets your coach assigned you. Spark'd Sazon portions your meals
                   to fit them, and you can change these any time.
                 </p>
                 {source === 'calculated' && (
@@ -424,13 +424,13 @@ export function Onboarding() {
                     <button type="button" className="font-bold underline underline-offset-2"
                       onClick={() => { setSource('coach'); setAppliedInputs(null); }}>
                       mark them as your coach's
-                    </button>{' '}if Diana gave you these.
+                    </button>{' '}if your coach gave you these.
                   </p>
                 )}
               </div>
               <p className="text-[13px] text-[var(--sazon-muted)] leading-relaxed rounded-[16px] bg-[var(--sazon-cream)] p-3.5">
-                Diana, your coach, can view your app activity — the meals you
-                choose and log, your targets, and how your days are going — so she can coach you.
+                Your coach can view your app activity — the meals you
+                choose and log, your targets, and how your days are going — so they can coach you.
                 Your data is never used for advertising.
               </p>
               {TARGET_FIELDS.map(({ key, label, unit, color }) => (

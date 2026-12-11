@@ -18,27 +18,70 @@ Diana talks to Claude; Claude uses these tools to **run the menus** and
 public HTTPS host, her coach account and token created, and the connector
 added in her Claude. Exact remaining steps are at the bottom.
 
+**Routine menu work never needs the control panel.** From Claude, Diana can
+add a recipe by ingredient name, add a branded food that is not in the
+database yet (with its store package), upload or replace the recipe photo,
+preview and make a dish-for-dish swap, duplicate a dish to rework it, delete
+an unwanted draft, publish, reorder, check her clients and make coupons.
+What stays out of the MCP on purpose: Stripe price IDs and secrets (API keys,
+environment variables, tokens), and changing a client's account, targets,
+plans, logs or subscription.
+
 ## What Claude can do
 
-Menus and recipes (writes go through `services/sazon/sazonService`, so
-validation, server-computed macros and scaling are the app's own):
+Menus and recipes (the app's own validation, server-computed macros and
+scaling, through `services/sazon/sazonService`):
 
 | Tool | What it does |
 | --- | --- |
 | `get_menu` | All three client tabs (Breakfasts, Lunch / Dinners, Snacks) or one, in exact client order, drafts separated |
-| `search_foods`, `get_food` | Real food-database records; ingredient IDs must come from here |
-| `search_ingredients` | Canonical catalog: aisle, raw/cooked, default role, conversions, retail packages, purchase form, grams-only flag |
-| `validate_ingredient_completeness` | What is missing before publishing shops well (no catalog / no package = grams-only) |
-| `upsert_ingredient_catalog` | Coach-only create/update of catalog metadata; never invent a package |
 | `list_recipes`, `get_recipe` | Compact rows / full recipe with computed macros |
+| `add_recipe` | **The normal way to add a dish:** one recipe, ingredients by name or foodId. Only a clear name match resolves automatically; ambiguous, unmatched and unit-mismatched ingredients are reported with candidates and the next step, and by default **nothing is written** until they are resolved. Similar existing dishes are surfaced, so a new version of a live dish can become a replace instead of a duplicate. Draft by default; grocery completeness included |
 | `validate_recipe` | Full check + scaling preview, writes nothing |
-| `create_recipe_draft` | One draft, idempotent with an `externalId` |
+| `create_recipe_draft` | One draft from known foodIds, idempotent with an `externalId` |
 | `update_recipe` | Edit fields/ingredients; status untouched |
 | `preview_recipe_scaling` | Portions and fit for sample targets/meal counts |
 | `publish_recipe` / `unpublish_recipe` | Put a dish on / take it off the menu |
+| `replace_recipe` | Swap a new dish in for a live one. **Preview by default** (`dryRun=true`): both dishes, menu position, client impact and every problem, writing nothing. Applying publishes the new dish, takes the old one off as a kept draft, and by default puts the new dish in the old dish's menu position on the same tab, when it has one |
+| `duplicate_recipe` | Draft copy of any recipe — the safe way to rework a live dish. Status, menu position, `externalId`/book provenance and photo are not copied, so the copy needs its own photo |
+| `delete_draft_recipe` | Delete a non-book **draft** for good. A published dish is refused (unpublish or replace it first), and a starting-menu book recipe cannot be deleted in any status — the menu seed would re-create it, so unpublishing is its permanent way off the menu |
 | `reorder_menu` | Client order for one tab (client menu respects it; best-fit badge still computed per client) |
 | `update_menu` | Bulk on/off change, **preview by default** (`dryRun=true`); nothing applies if any recipe has a problem |
 | `import_recipes` | Batch import as drafts, idempotent by `externalId`, per-item success/error, optional dry run |
+
+A partial `add_recipe` is possible only when explicitly asked for
+(`allowPartial=true`): it drafts what resolved, names what was left out, and
+never publishes the partial recipe. Amounts are never silently converted
+between units, and raw-vs-cooked or brand variants are never guessed at —
+their macros differ, so Claude asks Diana which one she means.
+
+Foods and ingredients — including a branded item Diana actually buys that is
+not in the database yet:
+
+| Tool | What it does |
+| --- | --- |
+| `search_foods`, `get_food` | Real food-database records |
+| `create_food` | Add a custom/branded food from Diana's label. The same barcode or name + brand returns the existing food with any label differences instead of making a duplicate or quietly overwriting it; re-adding a coach food she archived brings it back |
+| `update_food` | Correct a food in place, seeded foods included, and report every recipe that uses it. A nutrition correction is live for future picks; days already planned keep their snapshot. Changing the serving size/unit of a food recipes use needs explicit confirmation, because it rescales those recipes |
+| `create_ingredient` | **One call for a new ingredient:** an existing foodId or a new label, plus its shopping catalog — aisle, raw/cooked, default macro role, conversions, the real retail package and purchase form. Says plainly whether groceries can shop it in packages or only show exact amounts |
+| `archive_food` | Archive (never delete) a coach-added food nobody uses. Blocked while a recipe or purchase form references it; seeded and client-scanned barcode foods cannot be archived |
+| `search_ingredients` | Canonical catalog: aisle, raw/cooked, default role, conversions, retail packages, purchase form, grams-only flag |
+| `validate_ingredient_completeness` | What is missing before publishing shops well (no catalog / no package = grams-only) |
+| `upsert_ingredient_catalog` | Coach-only create/update of catalog metadata for an existing food; never invent a package |
+
+Recipe photos — Claude finishes the upload itself, in this order:
+
+| Tool | What it does |
+| --- | --- |
+| `create_recipe_photo_upload_url` | **Primary path.** A one-time signed upload URL (15 minutes, this one recipe only) plus the exact `curl` command, for macOS/Linux and PowerShell, so a Claude client that can see the file and run a command sends the raw file directly — no image bytes through the chat. A refused file does not burn the URL; a successful upload does |
+| `upload_recipe_photo_from_url` | The photo already lives at a direct public HTTPS image URL. The server fetches it with SSRF protection: HTTPS/443 only, public addresses only, redirects re-validated, size and time capped. A web page, share link or login-walled link is refused, not scraped |
+| `upload_recipe_photo_base64` | Small images only (3 MiB decoded), for a client that can attach the bytes programmatically. Claude should never try to type out a photo as base64 |
+| `remove_recipe_photo` | Remove Diana's uploaded photo. On a book recipe the built-in book photo shows again — that photo cannot be switched off, only replaced by uploading another one |
+
+An uploaded photo overrides any static book photo, using the same storage as
+the coach panel. Replacing a dish or duplicating one does **not** carry the
+photo over: it is a different dish, and a shared photo file would break when
+either dish's photo changes.
 
 Clients, **read-only** (demo/dev accounts always excluded):
 
@@ -62,19 +105,42 @@ never burns the 7-day trial):
 | `update_coupon` / `deactivate_coupon` | Edit limits/window, or stop new redemptions (grants are never revoked) |
 | `list_coupon_redemptions` | Who redeemed what, free-until or lifetime |
 
-29 tools total. Plus server instructions, resources (`sazon://coach/guide`,
+41 tools total. Plus server instructions, resources (`sazon://coach/guide`,
 `sazon://coach/schema`) and prompts (`update_the_menu`,
 `import_recipe_batch`, `weekly_client_check`).
 
 ### Rules the server enforces (not just the prompt)
 
-- Recipes start as **drafts**. Publishing is separate and explicit.
-- **No delete tool.** Taking a dish off the menu unpublishes it; the recipe
-  is kept and days clients already planned keep their snapshot.
+- Recipes are **drafts by default**, invisible to clients. Publishing takes
+  an explicit publish call (or `publish=true` on `add_recipe`, which Claude
+  should only send when Diana has said to put it on the menu), and a partial
+  recipe is never published by `add_recipe`.
+- `replace_recipe` and `update_menu` **preview by default** and write
+  nothing until called again with `dryRun=false`; applying re-validates from
+  scratch, and if there is a problem the menu does not half-change. A replace
+  keeps the old dish as a draft, never carries its photo over, leaves
+  day-plan snapshots exactly as clients chose them, and does not repoint
+  grocery planners at a different dish — planner selections of the old dish
+  show as no longer on the menu, and their count is in the preview. A
+  cross-tab replace cannot carry a menu position; that is a problem to fix,
+  not a silent move, unless `keepMenuPosition=false` is explicit.
+- The only permanent delete is a non-book draft (`delete_draft_recipe`).
+  Taking a live dish off the menu unpublishes or replaces it; days clients
+  already planned keep their own snapshot either way, and no client record
+  is rewritten.
 - Ingredients must resolve to active database foods with a
-  protein/carb/fat/fixed tag. **Macros are computed server-side** — the
-  strict schemas reject hand-typed totals, status and photo URLs.
-- Photos are uploaded in the coach control panel. No arbitrary URL fetching.
+  protein/carb/fat/fixed tag. **Recipe macros are computed server-side** —
+  hand-typed recipe totals are not accepted, and a photo is added with a
+  photo tool, not as a recipe field.
+- Photo format is decided by the file's actual bytes, never its filename or
+  a declared type. URL fetching is not arbitrary: direct public HTTPS images
+  only, with the SSRF checks above. A signed upload URL is bound to one coach
+  and one recipe, expires in 15 minutes, accepts one successful upload, and
+  the coach is re-checked when it is used — treat the URL like a password
+  until then, and never post it anywhere.
+- Stripe price IDs and secrets are not MCP tools. Changing a price ID stays
+  in the coach panel's Billing section, and keys/environment variables stay
+  with Jake.
 - Client tools cannot change targets, plans, logs, subscriptions or
   accounts. Ranges are capped at 92 days; lists are paginated.
 - Referral codes are attribution only (who brought whom, entered optionally
@@ -84,15 +150,91 @@ never burns the 7-day trial):
   is shown too — only opted-in clients may get marketing texts. Both appear only in these
   coach tools — no client endpoint exposes another client, and a client's
   own auth response never names their referrer.
-- Never exposed: passwords/hashes, auth or push tokens, Stripe customer /
+- Client data never exposed by these tools: passwords/hashes, auth or push tokens, Stripe customer /
   subscription / price IDs, receipts, device IDs, location. Subscription is
   status + plan (monthly/yearly) + period end only.
 - Every tool call is audit-logged (coach, token id, tool, read/write,
   success, target record id, duration — **no arguments or client payloads**),
   kept 365 days.
 
-### Honest data limits (tools say these too)
+### Label macros: calories alone are not enough
 
+This is the one place Claude will stop and ask, on purpose. "The bun is 60
+calories" cannot become a food: the app scales protein, carbs and fat, and
+calories do not say how they split. To add a branded food Diana gives Claude
+either:
+
+- the label values — calories, protein, **total carbohydrate (not net
+  carbs)** and fat per serving, and what one serving is (for example 1 bun,
+  or 100 g); fiber, sugar, sodium and barcode are welcome but optional; or
+- a clear photo of the nutrition label for Claude to read.
+
+Claude must not estimate macros from a similar food, work them backwards
+from calories, or send Diana to the control panel (the panel has no food
+creation anyway). If anything is missing, the tool error names everything
+still needed in one go, so Claude asks once — and an unreadable value on a
+label photo is a question for Diana, not a guess.
+
+Real labels are kept as given. A high-fiber low-carb label often disagrees
+with the usual 4/4/9 math because of fiber, sugar alcohols and rounding, so
+that is a warning, not a rejection — the label wins. Only impossible or
+obvious-typo values (macros weighing more than the serving, calories wildly
+far from the macros) are refused, with the numbers named so Diana can check
+the label. Same honesty for packages: if Diana does not know the pack size,
+the ingredient still works in recipes and groceries show exact amounts; a
+package is never invented to make the list look tidier.
+
+### Photo tips
+
+- **JPEG, PNG or WebP, up to 4 MiB** for the signed-URL and from-URL paths
+  (3 MiB decoded for base64), at most 10,000 px a side / 50 megapixels.
+- **Phone HEIC/AVIF originals are refused**, as are GIF and SVG. Convert to
+  JPEG first — the error message carries the exact command, for example on
+  macOS `sips -s format jpeg photo.heic --out photo.jpg`.
+- About **1,600 px on the long side** is plenty for a recipe card. Nothing
+  resizes, crops or re-encodes server-side, so a huge original is heavy on a
+  phone (the tool warns over about 1.5 MB) and anything under about 600 px
+  will look soft.
+- **EXIF is not stripped.** The bytes are stored exactly as sent, so if a
+  phone photo carries location or other EXIF metadata, it stays in the
+  stored file. The recipe-photo route sits behind app login, but the clean
+  habit is still to export or share the photo with location removed before
+  uploading it.
+- A wrong-format or too-big file does not burn a signed upload URL: fix the
+  file and run the same `curl` again within its 15 minutes.
+
+### Confirmations Diana should expect
+
+- **Publish:** Claude shows the draft first — ingredients it matched,
+  anything unmatched or ambiguous, server-computed macros, warnings,
+  similar dishes and whether a photo is on it — and publishes only when
+  Diana says go.
+- **Replace:** Claude always shows the `replace_recipe` preview first (new
+  dish, old dish, menu position, planner/day-plan impact, problems and
+  warnings) and applies it only on her yes. The old dish stays as a draft.
+- Bulk menu changes (`update_menu`) preview the same way. A coupon has no
+  dry run, so Claude shows Diana the exact code, duration and limits and
+  creates it only on her yes. A serving-size change to a food recipes use
+  is blocked until she has seen the affected recipes, and Claude should ask
+  before permanently deleting a draft.
+
+### Honest limits that remain (tools say these too)
+
+- **The MCP cannot reach a file on Diana's phone or laptop by itself.** For
+  a local photo, her Claude client must be able to access the actual file
+  and run the `curl` command (Claude Code, Cowork or a script can; a chat
+  that can only *look* at an attachment may not be able to send its bytes).
+  Otherwise she can give Claude a direct public HTTPS link to the image
+  file, or use a client that can attach a small image programmatically.
+  That is a client limitation, not a missing MCP tool — and a description of
+  the photo, a filename, a share link or a login-walled link is not a photo.
+- No server-side image editing: no resize, crop, HEIC conversion or EXIF
+  stripping (see Photo tips). A book photo cannot be removed, only
+  overridden, and a book recipe cannot be deleted, only unpublished or
+  replaced.
+- Ambiguous ingredients, unknown labels and unknown pack sizes need Diana's
+  answer, by design. The tools report the candidates or the missing values
+  instead of guessing.
 - Day plans snapshot their setup, but MCP adherence is computed against the
   client's **current** targets and meal counts (the tools say so);
   `targetsSource` (coach|calculated) is shown with the setup.
@@ -199,28 +341,64 @@ SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm test
 
 ## Example prompts for Diana
 
-Menus:
+Diana does not need tool names. These are things she can literally say,
+filling in the brackets:
 
+Add a recipe, photo included:
+
+- "Add this as a Lunch / Dinners draft: Korean BBQ chicken sliders —
+  [ingredients with amounts, and the instructions]. The photo is [this file /
+  this direct image link]. Match the ingredients by name, tell me about
+  anything unmatched, ambiguous or similar to a dish I already have instead
+  of guessing, upload the photo yourself, then show me the draft and its
+  macros. Don't publish until I say go."
 - "Show me the current breakfast menu, and what's still in drafts."
-- "Add these three dinners: … Resolve every ingredient from the food
-  database, show me the dry-run macros and warnings first, import them as
-  drafts, and don't publish until I say go."
-- "Take the salmon off Lunch/Dinners and swap in the new chicken bowl.
-  Preview the change first."
+- "Add these three dinners: … Show me the dry-run macros and warnings first,
+  import them as drafts, and don't publish until I say go."
 - "Reorder breakfasts so the egg dishes come first, then show me the tab the
   way clients see it."
 - "Check my drafts — which ones are missing instructions or a photo, and how
-  does each scale for an 1,800-calorie client?"
+  does each scale for a 1,800-calorie client?"
 
-Clients:
+A new branded ingredient (calories alone will get a question back — see
+Label macros above):
 
-- "How did my clients do this week? Active, adherence, menu vs off-menu."
-- "Who has gone quiet or never finished setup? Show me the evidence."
-- "Which dishes get picked most and least this month, and where do people go
-  off-menu?"
+- "The buns I use aren't in there. Add the H-E-B low-carb bun — here's a
+  photo of the nutrition label. One serving is 1 bun, they come [how many]
+  to a pack, and they're in the bread aisle. Use total carbs, not net carbs.
+  If anything on the label is unreadable, ask me instead of estimating it,
+  then use that bun in the sliders."
+- "That label changed: [food] is now [calories, protein, total carbs and fat
+  per serving]. Correct it and tell me which of my recipes use it."
+- "I don't use [food] anymore and nothing is made with it — archive it."
+
+Replace or rework a dish:
+
+- "Yes, the Korean BBQ chicken sliders replace the BBQ Chicken Sliders that
+  are live now. Preview the swap first — same menu position, what happens
+  to clients who planned or grocery-listed the old one, and any problems —
+  and only make the change when I say yes. Keep the old one as a draft."
+- "Make me a draft copy of [live dish] so I can rework it without touching
+  the one clients see. I'll give you a new photo for the copy."
+- "Delete that abandoned [name] draft for good. Confirm with me first, and
+  tell me if it turns out to be live or a book recipe instead."
+
+Clients — the weekly check:
+
+- "Weekly check: how did my clients do this week? Who was active, adherence,
+  menu vs off-menu, who has gone quiet or never finished setup (with the
+  evidence), and which dishes got picked most and least."
 - "How is Ana doing over the last month — days completed, adherence trend,
   and is she using the planner?"
 - "Who's on monthly vs yearly, and whose subscription is past due?"
+
+Coupons:
+
+- "Make a coupon: code [CODE], one month free, first 20 people only, one per
+  person. Show me the exact details and confirm with me before you create
+  it."
+- "Which coupons are active, who has redeemed them, and when does their free
+  time run out?"
 
 ## Privacy note before launch
 
