@@ -70,6 +70,11 @@ const coachRecipeSchema = new mongoose.Schema(
     // Photo in GridFS, served via GET /sazon/recipes/:id/photo
     photoFileId: { type: mongoose.Schema.Types.ObjectId, default: null },
     photoContentType: { type: String, default: null },
+    // True = Diana uploaded this GridFS photo (it overrides the static book
+    // photo). False = seeded book photo, served statically from the CDN.
+    // Null = pre-flag row; seedMenu.classifyRecipePhotos backfills it from
+    // GridFS metadata at backend init.
+    photoIsCoachUpload: { type: Boolean, default: null },
   },
   { timestamps: true }
 );

@@ -144,7 +144,7 @@ maybe('coach CRUD, authz, drafts invisible, photo, preview', async () => {
   const form = new FormData();
   form.append('photo', new Blob([Buffer.from([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }), 'bowl.jpg');
   const photo = await call('POST', `/sazon/coach/recipes/${recipeId}/photo`, { token: coachToken, form });
-  assert.equal(photo.json.data.photoUrl, `/sazon/recipes/${recipeId}/photo`);
+  assert.match(photo.json.data.photoUrl, new RegExp(`^/sazon/recipes/${recipeId}/photo\\?v=[a-f0-9]{24}$`)); // coach upload, versioned for immutable cache
   const img = await call('GET', `/sazon/recipes/${recipeId}/photo?token=${clientToken}`);
   assert.equal(img.status, 200);
   assert.match(img.headers.get('content-type'), /image\/jpeg/);

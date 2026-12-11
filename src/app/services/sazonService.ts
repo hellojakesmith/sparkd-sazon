@@ -221,11 +221,14 @@ export function addDays(date: string, days: number): string {
 
 
 /**
- * photoUrl arrives null or '/sazon/recipes/<id>/photo' relative to the API base.
- * <img> can't send the Authorization header, so the token rides as a query param.
+ * photoUrl arrives null, '/menu-photos/<id>.webp' (static CDN book photo,
+ * same origin, no token), or '/sazon/recipes/<id>/photo' relative to the
+ * API base (coach upload). <img> can't send the Authorization header, so
+ * for the API path only, the token rides as a query param.
  */
 export function sazonPhotoUrl(photoUrl: string | null | undefined): string | null {
   if (!photoUrl) return null;
+  if (photoUrl.startsWith('/menu-photos/')) return photoUrl;
   if (/^https?:\/\//i.test(photoUrl) || photoUrl.startsWith('data:') || photoUrl.startsWith('blob:')) return photoUrl;
   const token = localStorage.getItem('accessToken');
   const sep = photoUrl.includes('?') ? '&' : '?';

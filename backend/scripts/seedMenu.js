@@ -99,6 +99,7 @@ async function seedMenu(coach) {
         s.on('finish', () => resolve(s.id)); s.on('error', reject); s.end(bytes);
       });
       doc.photoContentType = 'image/webp';
+      doc.photoIsCoachUpload = false; // book photo: served statically, GridFS copy is the archive
       await doc.save(); photos += 1;
     }
   }
@@ -120,6 +121,30 @@ async function seedBaseFoods() {
   } }));
   const r = await GetSparkdFood.bulkWrite(ops, { ordered: false, timestamps: false });
   return r.upsertedCount || 0;
+}
+
+/**
+ * Rows seeded before photoIsCoachUpload existed: decide from GridFS
+ * metadata (seed uploads carry metadata.sourceId, coach uploads do not),
+ * so a photo Diana already replaced is never shadowed by the static book
+ * file. One query when nothing is unclassified.
+ */
+async function classifyRecipePhotos() {
+  const rows = await CoachRecipe.find({
+    photoFileId: { $ne: null },
+    $or: [{ photoIsCoachUpload: null }, { photoIsCoachUpload: { $exists: false } }],
+  }).select('photoFileId externalId').lean();
+  if (!rows.length) return 0;
+  const files = await mongoose.connection.collection('fs.files')
+    .find({ _id: { $in: rows.map((r) => r.photoFileId) } })
+    .project({ filename: 1, metadata: 1 }).toArray();
+  const byId = new Map(files.map((x) => [String(x._id), x]));
+  await CoachRecipe.bulkWrite(rows.map((r) => {
+    const file = byId.get(String(r.photoFileId));
+    const seeded = Boolean(file?.metadata?.sourceId) || String(file?.filename || '').startsWith('sazon-menu-');
+    return { updateOne: { filter: { _id: r._id }, update: { $set: { photoIsCoachUpload: !seeded } } } };
+  }), { ordered: false, timestamps: false });
+  return rows.length;
 }
 
 async function startingMenuState() {
@@ -155,6 +180,7 @@ function ensureStartingMenu() {
 }
 
 async function ensureStartingMenuOnce() {
+  await classifyRecipePhotos();
   if (process.env.SAZON_AUTO_SEED_MENU === 'false') return { complete: false, seeded: false, skipped: 'disabled' };
   let state = await startingMenuState();
   if (state.complete) return { complete: true, seeded: false };
@@ -216,4 +242,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((err) => { console.error(err.message); process.exit(1); });
-module.exports = { seedMenu, ensureStartingMenu, seedBaseFoods };
+module.exports = { seedMenu, ensureStartingMenu, seedBaseFoods, classifyRecipePhotos };
