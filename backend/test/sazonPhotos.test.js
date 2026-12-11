@@ -38,3 +38,15 @@ test('photoUrlFor: static book photo, coach upload wins, no photo is null', () =
     '/sazon/recipes/r3/photo?v=f3');
   assert.equal(photoUrlFor(null), null);
 });
+
+test('old bundle path /api/v1/menu-photos/*.webp?token= redirects to CDN, no DB', async () => {
+  const app = require('../src/server');
+  const srv = app.listen(0);
+  try {
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const r = await fetch(`${base}/api/v1/menu-photos/pgs-19-chicken-lettuce-wraps.webp?token=stale`, { redirect: 'manual' });
+    assert.equal(r.status, 308);
+    assert.equal(r.headers.get('location'), '/menu-photos/pgs-19-chicken-lettuce-wraps.webp');
+    assert.equal((await fetch(`${base}/api/v1/menu-photos/..%2fsecret.webp`, { redirect: 'manual' })).status, 404);
+  } finally { srv.close(); }
+});

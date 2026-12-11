@@ -69,7 +69,9 @@ async function ensureIndexes() {
       console.log(`🔧 Synced ${modelName} indexes (dropped: ${JSON.stringify(dropped)})`);
     }
   }
-  for (const model of models) await model.createIndexes();
+  // Parallel: sequential index checks for ~18 models were a large slice
+  // of every serverless cold start (one Atlas round trip each).
+  await Promise.all(models.map((model) => model.createIndexes()));
   // User query indexes kept here with the boot step: coach insights filter
   // role/demo, password reset looks up the token hash (sparse: almost no
   // user has one at any moment).

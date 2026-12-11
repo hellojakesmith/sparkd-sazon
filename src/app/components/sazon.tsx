@@ -110,9 +110,8 @@ export function RecipePhoto({
   photoUrl, name, className = 'h-40 w-full',
 }: { photoUrl: string | null; name: string; className?: string }) {
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const src = sazonPhotoUrl(photoUrl);
-  useEffect(() => { setFailed(false); setLoaded(false); }, [src]);
+  useEffect(() => { setFailed(false); }, [src]);
   // Warm bone-and-gold ground, never a blank white box: it is the skeleton
   // while the photo loads and the intentional placeholder when a recipe
   // has no photo (Tostones Rellenos, watermark withheld).
@@ -129,19 +128,19 @@ export function RecipePhoto({
   }
   return (
     <div className={`${className} relative overflow-hidden`} style={ground}>
-      {!loaded && (
-        <div className="absolute inset-0 flex items-center justify-center animate-pulse" aria-hidden="true">
-          <img src={sparkdMark} alt="" className="h-12 w-auto opacity-[0.18]" />
-        </div>
-      )}
+      {/* Skeleton sits BEHIND the photo. Never gate the photo on onLoad /
+          opacity: iOS Safari + lazy + cached images can miss that event
+          and leave a loaded image invisible. */}
+      <div className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
+        <img src={sparkdMark} alt="" className="h-12 w-auto opacity-[0.18]" />
+      </div>
       <img
         src={src}
         alt={name}
-        loading="lazy"
+        loading="eager"
         decoding="async"
-        onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        className="absolute inset-0 h-full w-full object-cover"
       />
     </div>
   );

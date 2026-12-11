@@ -69,6 +69,19 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('combined'));
 }
 
+// Book photos moved to static /menu-photos in PR #10, but a phone still
+// running the previous bundle prefixes every photoUrl with /api/v1 and
+// appends ?token= — that path 404'd through the function, so NO images
+// loaded until a hard refresh. Redirect before DB init: old bundles land
+// on the CDN file with no Mongo round trip, no cache clearing needed.
+app.get(`/api/${API_VERSION}/menu-photos/:file`, (req, res) => {
+  if (!/^[a-z0-9-]+\.webp$/.test(req.params.file)) {
+    return res.status(404).json({ success: false, message: 'Route not found' });
+  }
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  return res.redirect(308, `/menu-photos/${req.params.file}`);
+});
+
 // Serverless (Vercel): there is no start()/listen, so the first request in
 // an instance validates env and awaits the one cached Mongo connection +
 // init (config/database); warm requests reuse it. Locally start() already
