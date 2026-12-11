@@ -38,8 +38,8 @@ import { aiService, type ChatMessage, type ParsedMealItem } from '../services/ai
  * One Sazon journey, not a tracker bolted on: the same slots, budgets and
  * cards as Today and My Day. The meal is already right when she arrives
  * (the slot she came from, or the open meal for this time of day), there is
- * ONE selector, and the fastest paths come first — her own recipes, the
- * foods she logs all the time, describe it, search, scan, quick add.
+ * ONE selector, and the logging features come first — describe it, search, scan,
+ * quick add, all without scrolling; her recipes and recent foods follow.
  * Everything lands in one list with a sticky total and one button; logging
  * is a single call, the day reflows once, and the confirmation shows the
  * server's real new day before sending her back where she came from.
@@ -538,8 +538,8 @@ export function LogFood() {
   }
 
   return (
-    <div className={`min-h-screen bg-[var(--sazon-cream)] px-5 pt-6 ${staged.length ? 'pb-56' : 'pb-32'}`}>
-      <div className="max-w-sm md:max-w-[640px] mx-auto space-y-4">
+    <div className={`min-h-screen bg-[var(--sazon-cream)] px-5 pt-4 ${staged.length ? 'pb-56' : 'pb-32'}`}>
+      <div className="max-w-sm md:max-w-[640px] mx-auto space-y-3">
         <div className="flex items-start gap-3">
           <button onClick={() => navigate(returnHref())} aria-label={returnLabel}
             className="w-10 h-10 rounded-full bg-white border border-[var(--sazon-border)] flex items-center justify-center flex-shrink-0 mt-1">
@@ -547,19 +547,19 @@ export function LogFood() {
           </button>
           <div className="flex-1 min-w-0">
             <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">{prettyDate(date)}</p>
-            <h1 className="sazon-display text-[30px] leading-[1.08] text-[var(--sazon-espresso)] mt-1">
+            <h1 className="sazon-display text-[26px] leading-[1.08] text-[var(--sazon-espresso)] mt-1">
               {slotLabel}, your way<span className="text-[var(--sazon-burgundy)]">.</span>
             </h1>
-            <p className="text-sm text-[var(--sazon-muted)] mt-1">Off menu is fine. Log what you ate and your open meals rebalance around it.</p>
+            
           </div>
           <ProfileAvatar />
         </div>
 
         {/* The one selector: her real slots, same as Today. */}
-        <div className="flex flex-wrap gap-1.5" aria-label="Log to meal">
+        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-5 px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Log to meal">
           {choices.map((c) => (
             <button key={c.key} onClick={() => pick(c)} aria-pressed={c.key === choice.key}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 h-10 text-[13px] font-extrabold border ${c.key === choice.key
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 h-9 flex-shrink-0 text-[13px] font-extrabold border ${c.key === choice.key
                 ? 'bg-[var(--sazon-espresso)] text-white border-[var(--sazon-espresso)]'
                 : 'bg-white text-[var(--sazon-muted)] border-[var(--sazon-border)]'}`}>
               {c.label}
@@ -568,15 +568,15 @@ export function LogFood() {
           ))}
         </div>
 
-        <section className="rounded-[24px] bg-[var(--sazon-taupe-soft)] border border-[var(--sazon-border)] p-5" aria-label="This meal">
+        <section className="rounded-[20px] bg-[var(--sazon-taupe-soft)] border border-[var(--sazon-border)] px-4 py-3" aria-label="This meal">
           {choice.slot?.selection ? (
             <>
               <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-burgundy)]">
                 {choice.slot.status === 'logged' ? `Already logged for ${slotLabel.toLowerCase()}` : `Planned for ${slotLabel.toLowerCase()}`}
               </p>
               <div className="mt-1.5"><SelectionName selection={choice.slot.selection} /></div>
-              <div className="mt-3"><MacroNumbers macros={choice.slot.selection.macros} /></div>
-              <p className="text-xs text-[var(--sazon-muted)] mt-2.5">
+              <div className="mt-2"><MacroNumbers macros={choice.slot.selection.macros} size="sm" /></div>
+              <p className="text-xs text-[var(--sazon-muted)] mt-1.5">
                 {choice.slot.status === 'logged'
                   ? 'Adding more counts too — or correct a food below.'
                   : 'Log what you ate instead and your open meals will rebalance around it.'}
@@ -587,14 +587,14 @@ export function LogFood() {
               <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-burgundy)]">
                 Reserved for {slotLabel.toLowerCase()}
               </p>
-              <div className="mt-2.5"><MacroNumbers macros={budget} /></div>
+              <div className="mt-1.5"><MacroNumbers macros={budget} size="sm" /></div>
             </>
           ) : (
             <p className="text-sm font-semibold text-[var(--sazon-espresso)]">
               An extra {slotLabel.toLowerCase()} — it still counts in your day.
             </p>
           )}
-          <p className="text-[13px] text-[var(--sazon-muted)] mt-3 pt-3 border-t border-[var(--sazon-border-soft)]">
+          <p className="text-[12.5px] text-[var(--sazon-muted)] mt-2 pt-2 border-t border-[var(--sazon-border-soft)]">
             <span className="font-extrabold text-[var(--sazon-espresso)] tabular-nums">
               {Math.abs(r0(day.remaining.calories)).toLocaleString()} cal
             </span>{' '}
@@ -616,40 +616,13 @@ export function LogFood() {
           </button>
         )}
 
-        <MyRecipesSection recipes={recipes} slotLabel={slotLabel} loggingId={loggingRecipeId}
-          onLog={(r, m) => void logRecipe(r, m)} onChanged={() => void loadFastPaths()} />
-
-        {recents.length > 0 && (
-          <section className={`${CARD} p-4`} aria-label="Recent foods">
-            <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)]">Recent foods</h2>
-            <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
-              {recents.slice(0, 6).map((recent, i) => (
-                <li key={`${foodKey(recent.foodItem)}-${i}`}>
-                  <button onClick={() => addItems([recent])}
-                    className="w-full py-2.5 flex items-center gap-2 text-left">
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{recent.foodItem.name}</span>
-                      <span className="block text-[12px] text-[var(--sazon-muted)]">
-                        {fmtQty(recent.quantity, recent.foodItem.servingUnit)} · {r0(recent.macros.calories)} cal · {r0(recent.macros.protein)}g protein
-                      </span>
-                    </span>
-                    <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
-                      <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
         {/* Describe it — words first, a photo if that is easier. */}
         <section className={`${CARD} p-4`} aria-label="Describe it">
-          <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)] flex items-center gap-2">
+          <h2 className="sazon-display text-[19px] text-[var(--sazon-espresso)] flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--sazon-burgundy)]" /> Describe it
           </h2>
-          <p className="text-[13px] text-[var(--sazon-muted)] mt-0.5">“Two eggs, toast with avocado and a mimosa.” Out to eat? Snap the plate and your drinks — the AI estimates portions and macros, and you correct the estimate before anything is logged.</p>
-          <div className="flex gap-2 mt-3">
+          <p className="text-[13px] text-[var(--sazon-muted)] mt-0.5">Words or a photo of your plate and drinks — AI estimates it, you correct it before logging.</p>
+          <div className="flex gap-2 mt-2.5">
             <Input value={describeText} onChange={(e) => setDescribeText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void describe(); }}
               placeholder={`What did you have for ${slotLabel.toLowerCase()}?`} aria-label="Describe your meal"
@@ -658,7 +631,7 @@ export function LogFood() {
               {describeBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add'}
             </Button>
           </div>
-          <div className="flex gap-4 mt-3">
+          <div className="flex gap-4 mt-2.5">
             <button onClick={() => cameraRef.current?.click()} disabled={describeBusy}
               className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-burgundy)] disabled:opacity-50">
               <Camera className="w-4 h-4" /> Snap it
@@ -679,8 +652,8 @@ export function LogFood() {
 
         {/* Search */}
         <section className={`${CARD} p-4`} aria-label="Search foods">
-          <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)]">Search a food</h2>
-          <div className="relative mt-3">
+          <h2 className="sazon-display text-[19px] text-[var(--sazon-espresso)]">Search a food</h2>
+          <div className="relative mt-2.5">
             {searching
               ? <Loader2 className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--sazon-burgundy)] animate-spin" />
               : <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--sazon-faint)]" />}
@@ -729,12 +702,12 @@ export function LogFood() {
         {/* The rest, quiet. */}
         <div className="grid grid-cols-2 gap-3">
           <button onClick={() => setScanning(true)}
-            className={`${CARD} p-4 flex items-center gap-2.5 text-left`}>
+            className={`${CARD} px-4 py-3 flex items-center gap-2.5 text-left`}>
             <ScanLine className="w-5 h-5 text-[var(--sazon-burgundy)] flex-shrink-0" />
             <span className="text-sm font-extrabold text-[var(--sazon-espresso)]">Scan barcode</span>
           </button>
           <button onClick={() => setQuickOpen((o) => !o)} aria-expanded={quickOpen}
-            className={`${CARD} p-4 flex items-center gap-2.5 text-left`}>
+            className={`${CARD} px-4 py-3 flex items-center gap-2.5 text-left`}>
             <Plus className="w-5 h-5 text-[var(--sazon-burgundy)] flex-shrink-0" />
             <span className="text-sm font-extrabold text-[var(--sazon-espresso)]">Quick-add macros</span>
           </button>
@@ -769,6 +742,33 @@ export function LogFood() {
             </div>
             {quickError && <p className="text-sm font-semibold text-[var(--sazon-burgundy)]">{quickError}</p>}
             <Button className="w-full" onClick={addQuick}>Add to my {slotLabel.toLowerCase()}</Button>
+          </section>
+        )}
+
+        <MyRecipesSection recipes={recipes} slotLabel={slotLabel} loggingId={loggingRecipeId}
+          onLog={(r, m) => void logRecipe(r, m)} onChanged={() => void loadFastPaths()} />
+
+        {recents.length > 0 && (
+          <section className={`${CARD} p-4`} aria-label="Recent foods">
+            <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)]">Recent foods</h2>
+            <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
+              {recents.slice(0, 6).map((recent, i) => (
+                <li key={`${foodKey(recent.foodItem)}-${i}`}>
+                  <button onClick={() => addItems([recent])}
+                    className="w-full py-2.5 flex items-center gap-2 text-left">
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{recent.foodItem.name}</span>
+                      <span className="block text-[12px] text-[var(--sazon-muted)]">
+                        {fmtQty(recent.quantity, recent.foodItem.servingUnit)} · {r0(recent.macros.calories)} cal · {r0(recent.macros.protein)}g protein
+                      </span>
+                    </span>
+                    <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
+                      <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 
