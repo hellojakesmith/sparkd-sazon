@@ -50,8 +50,14 @@ const sazonDayPlanSchema = new mongoose.Schema(
         // [{foodId,name,amount,unit,baseAmount,tag,macros,servingNote}]
         ingredients: { type: [mongoose.Schema.Types.Mixed], default: [] },
         instructions: [{ type: String }],
+        // 'plan' = auto-applied by Plan My Day (Shuffle may replace it);
+        // anything else is the client's own pick and is never touched.
+        source: { type: String, enum: ['manual', 'plan'], default: 'manual' },
       },
     ],
+    // Recent auto plans, most recent first: [[{slotId, recipeId}]] — Shuffle
+    // rotation memory lives server-side now that there is no preview.
+    shuffleHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );

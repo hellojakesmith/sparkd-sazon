@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChefHat, Loader2, Sparkles } from 'lucide-react';
+import { ChefHat, Loader2, PenLine, Sparkles } from 'lucide-react';
 import { Button } from './ui/button';
 import { useAuth } from '../context/AuthContext';
 import sparkdMark from '../../assets/sparkd-mark.png';
 import sparkdSazonLogo from '../../assets/sparkd-sazon-logo.png';
 import {
+  localDateString,
   sazonPhotoUrl,
   type GuidanceTone,
   type Macros,
-  type SuggestedRecipe,
   type MenuTab,
+  type SlotSelection,
   type SlotType,
   type SazonToday,
+  type UnassignedMeal,
 } from '../services/sazonService';
 
 /** Shared Spark'd Sazon pieces — white, sleek, gold. */
@@ -251,6 +253,74 @@ export function MacroTiles({ macros, targets }: { macros: Macros; targets?: Macr
   );
 }
 
+/**
+ * What fills a slot, in words. A recipe (or a single logged food) is its
+ * name; several off-menu foods logged into one slot list every food with
+ * its calories — never a "+2 more" the client has to go hunting for. The
+ * slot's total MacroLine stays the caller's, right underneath.
+ */
+export function SelectionName({ selection }: { selection: SlotSelection }) {
+  const items = selection.items ?? [];
+  if (items.length <= 1) {
+    return (
+      <p className="text-[14px] font-semibold text-[var(--sazon-cocoa)] leading-snug mt-0.5">
+        {items[0]?.name ?? selection.name}
+      </p>
+    );
+  }
+  return (
+    <ul className="mt-0.5 space-y-0.5">
+      {items.map((item) => (
+        <li key={item.mealId} className="flex items-baseline gap-2 text-[14px] leading-snug">
+          <span className="flex-1 min-w-0 font-semibold text-[var(--sazon-cocoa)]">{item.name}</span>
+          <span className="shrink-0 text-[12.5px] font-semibold tabular-nums text-[var(--sazon-muted)]">
+            {r0(item.macros.calories)} cal
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Food logged outside every slot. Its macros already come off the day, so
+ * it is always shown by name here (Today and My Day) — a deduction the
+ * client cannot see reads as the app losing their food. Editing lives in
+ * the Log, where the foods themselves are.
+ */
+export function AlsoLoggedToday({ meals, date }: { meals: UnassignedMeal[]; date: string }) {
+  if (meals.length === 0) return null;
+  return (
+    <section className={`${CARD} p-4`} aria-label="Also logged">
+      <div className="flex items-center gap-3">
+        <h2 className="flex-1 text-[17px] font-extrabold tracking-tight text-[var(--sazon-espresso)]">
+          {date === localDateString() ? 'Also logged today' : 'Also logged'}
+        </h2>
+        <Link to={`/log?date=${date}`}
+          className="inline-flex shrink-0 items-center gap-1.5 text-[13px] font-bold text-[var(--sazon-burgundy)]">
+          <PenLine className="w-3.5 h-3.5" /> Edit in Log
+        </Link>
+      </div>
+      <p className="text-[13px] text-[var(--sazon-muted)] mt-0.5">
+        Off menu and outside your meals — already counted in your day.
+      </p>
+      <ul className="mt-2 divide-y divide-[var(--sazon-border-soft)]">
+        {meals.map((meal) => (
+          <li key={meal.mealId} className="py-2.5 first:pt-1.5 last:pb-0">
+            <div className="flex items-center gap-2">
+              <p className="flex-1 min-w-0 text-[14px] font-semibold text-[var(--sazon-cocoa)] leading-snug">{meal.name}</p>
+              <span className="shrink-0 rounded-full bg-[#F5F4F1] px-2.5 py-1 text-[11px] font-bold text-[var(--sazon-muted)]">
+                {SLOT_LABELS[meal.type] ?? meal.type}
+              </span>
+            </div>
+            <p className="mt-0.5"><MacroLine macros={meal.macros} /></p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // ── Adjustment reveal ────────────────────────────────────────────────────────
 // The server engine does all the math; the client only remembers the day it
 // saw before an action (choose / swap / log / remove) and diffs budgets on
@@ -288,12 +358,11 @@ export function takeAdjustment(today: SazonToday): AdjustmentRow[] {
     }));
 }
 
-export function AdjustedReveal({ rows, date, onDismiss, quickAdds = [] }: {
+export function AdjustedReveal({ rows, date, onDismiss }: {
   rows: AdjustmentRow[]; date: string; onDismiss: () => void;
-  /** Diana's per-slot suggestions from the same today response — empty slots
-   *  preview from these, so the reveal makes no menu calls of its own. */
-  quickAdds?: SuggestedRecipe[];
 }) {
+  // Budgets only for empty slots — no suggested recipe by default; a recipe
+  // name appears solely for a meal the client already has selected.
   return (
     <section className={`${CARD} overflow-hidden`} aria-label="Updated meal budgets">
       <div className="flex items-start gap-3 bg-[#EEF1E9] px-5 py-4">
@@ -307,10 +376,9 @@ export function AdjustedReveal({ rows, date, onDismiss, quickAdds = [] }: {
       {rows.length > 0 && (
         <ul className="divide-y divide-[var(--sazon-border-soft)] px-5">
           {rows.map((r) => {
-            const suggested = quickAdds.find((q) => q.slotId === r.slotId);
             const preview = r.status === 'recipe' && r.recipeId
               ? { id: r.recipeId, name: r.name || 'Your recipe' }
-              : suggested ? { id: suggested.recipeId, name: suggested.name } : undefined;
+              : undefined;
             return (
               <li key={r.slotId} className="py-2.5 flex items-center gap-3">
                 <div className="flex-1 min-w-0">

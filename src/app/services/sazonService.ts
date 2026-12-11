@@ -87,6 +87,18 @@ export interface ScaledRecipe {
   servingDefinition?: string | null; unquantifiedIngredients?: string[];
 }
 
+/** One off-menu food the client logged, as the server grouped it. */
+export interface LoggedMealItem {
+  mealId: string;
+  name: string;
+  macros: Macros;
+}
+
+/** A logged food that belongs to no slot (still deducted from the day). */
+export interface UnassignedMeal extends LoggedMealItem {
+  type: SlotType;
+}
+
 export interface SlotSelection {
   kind: 'recipe' | 'logged' | string;
   recipeId?: string;
@@ -96,6 +108,12 @@ export interface SlotSelection {
   ingredients?: ScaledIngredient[];
   instructions?: string[];
   mealIds?: string[];
+  /** Logged slots only: every off-menu food in the slot, not just the first. */
+  items?: LoggedMealItem[];
+  /** 'plan' when Plan My Day auto-selected it (Shuffle may replace it);
+   *  'manual' (or absent, e.g. logged) when the client chose it — planning
+   *  and shuffling never touch those. */
+  source?: 'plan' | 'manual';
 }
 
 export interface DaySlot {
@@ -132,8 +150,9 @@ export interface SuggestedRecipe {
 /**
  * Warnings only. Null on a blank day and while the day is on track; non-null
  * for at-risk states (protein gap, something tight, under, over, inconsistent)
- * and for the complete-day summary. Recipes live in quickAdds, so
- * suggestions may be empty — never render a second set of recipe cards here.
+ * and for the complete-day summary. There are no default recipe
+ * suggestions anywhere (quickAdds/suggestions come back empty) — recipes
+ * are suggested only when the client taps Plan My Day, which applies them.
  * All wording and ranking is the server's; the client only renders it.
  */
 export interface SazonGuidance {
@@ -152,15 +171,20 @@ export interface SazonToday {
   consumed: Macros;
   remaining: Macros;
   guidance: SazonGuidance | null;
-  /** Diana's suggestion per empty slot (one each, deduped, recalculated on
-   *  every read/mutation — including a blank day, which gets no guidance). */
+  /** Always [] from the server now — kept in the wire type only. Empty slots
+   *  stay clean; Plan My Day is the one place suggestions are made, and it
+   *  auto-selects and applies them instead of previewing them here. */
   quickAdds: SuggestedRecipe[];
   /** Macros logged outside any slot (plain Macros; mealIds if the server sends them). */
   unassigned: (Macros & { mealIds?: string[] }) | { macros: Macros; mealIds?: string[] } | null;
+  /** The foods behind `unassigned`, so nothing logged is ever invisible.
+   *  Slotless meals are mapped to a slot of their meal type server-side;
+   *  only what truly fits no slot lands here. */
+  unassignedMeals: UnassignedMeal[];
   slots: DaySlot[];
 }
 
-/** One planned empty slot, already portioned by the server for that meal. */
+/** One meal Plan My Day auto-selected, already portioned by the server. */
 export interface SazonDayPlanItem {
   slotId: string;
   slotLabel: string;
@@ -174,34 +198,18 @@ export interface SazonDayPlanItem {
   why: string;
 }
 
-/** A meal the client had already chosen or logged — the plan never touches it. */
-export interface SazonDayPlanKeptMeal {
-  slotId: string;
-  slotLabel: string;
-  name: string;
-  macros: Macros;
-}
-
 /**
- * Plan My Day preview. Nothing is saved until applyPlan; only empty slots
- * appear in items, and `note` carries the server's plain wording when the
+ * Plan My Day, already applied — there is no preview. `day` is the full
+ * day after the server auto-selected the meals, so the client just swaps
+ * it into state. `note` carries the server's plain wording when the
  * deterministic fallback built the day instead of the AI planner.
  */
-export interface SazonDayPlan {
-  date: string;
+export interface SazonAppliedPlan {
+  day: SazonToday;
   source: 'ai' | 'fallback';
   note: string | null;
+  plannedSlotIds: string[];
   items: SazonDayPlanItem[];
-  kept: SazonDayPlanKeptMeal[];
-  totals: Macros;
-  targets: Macros;
-  remainingAfter: Macros;
-}
-
-/** One meal of a preview the client has already seen — Shuffle memory. */
-export interface SazonPlanPick {
-  slotId: string;
-  recipeId: string;
 }
 
 export interface SazonMenu {
@@ -396,30 +404,20 @@ export const sazonService = {
   },
 
   /**
-   * Plan My Day preview — writes nothing. Shuffle sends a fresh nonce
-   * plus the plans the client has already seen (the one on screen and
-   * the few before it, most recent first); the server excludes those
-   * dishes wherever the menu allows, so a shuffle actually changes the
-   * day instead of re-rolling the same best fits. Omitting it gets the
-   * day's first plan. Rate-limited server-side, so a 429 arrives with
-   * the server's own "give Diana a moment" message via apiClient.
+   * Plan My Day — auto-selects AND applies in one call, no preview.
+   * shuffle:false fills only the empty slots. shuffle:true replaces only
+   * the auto-planned slots (selection.source === 'plan') with a fresh roll
+   * (hence the nonce); manual choices and logged meals are never touched
+   * either way. Returns the full day after applying. Rate-limited
+   * server-side, so a 429 arrives with the server's own message.
    */
-  async planDay(date: string, shuffle?: {
-    nonce: string;
-    previousPlan: SazonPlanPick[];
-    shuffleHistory: SazonPlanPick[][];
-  }): Promise<SazonDayPlan> {
+  async planDay(date: string, opts: { shuffle: boolean; nonce?: string }): Promise<SazonAppliedPlan> {
     return unwrap(
-      await apiClient.post<SazonDayPlan>('/sazon/today/plan', { date, ...(shuffle ?? {}) }),
-      'Could not plan your day',
-    );
-  },
-
-  /** Apply a preview. The server fills empty slots only and returns the whole day. */
-  async applyPlan(date: string, selections: Array<{ slotId: string; recipeId: string }>): Promise<SazonToday> {
-    return unwrap(
-      await apiClient.post<SazonToday>('/sazon/today/plan/apply', { date, selections }),
-      'Could not add that plan',
+      await apiClient.post<SazonAppliedPlan>('/sazon/today/plan', {
+        date, apply: true, shuffle: opts.shuffle,
+        ...(opts.nonce ? { nonce: opts.nonce } : {}),
+      }),
+      opts.shuffle ? 'Could not shuffle your planned meals' : 'Could not plan your day',
     );
   },
 

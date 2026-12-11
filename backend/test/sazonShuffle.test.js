@@ -169,8 +169,8 @@ maybe('no AI: fallback rotates the whole menu before anything returns', async ()
 maybe('shuffle moves only empty meals: chosen and logged stay put', async () => {
   const userId = await freshUser('shuffle-kept');
   const date = '2026-12-11';
-  const today = await svc.getToday(userId, 'shuffle-kept', date);
-  const breakfast = today.quickAdds.find((q) => q.slotId === 'breakfast-1');
+  const bDoc = await require('../src/models/CoachRecipe').findOne({ category: 'breakfast', status: 'published' }).lean();
+  const breakfast = { recipeId: String(bDoc._id), name: bDoc.name };
   await svc.selectRecipe(userId, 'shuffle-kept', 'breakfast-1', { date, recipeId: breakfast.recipeId });
   const Meal = require('../src/models/Meal');
   await Meal.create({
