@@ -7,9 +7,8 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import {
-  AdjustedReveal, CARD, EmptyCard, ErrorState, LoadingState, MacroLine, MacroNumbers,
-  ProfileAvatar, RecipePhoto, SelectionName, SLOT_LABELS, SlotSuggestions, adjustmentRowsFor, fmtQty, honestHeadline, prettyDate, r0, tabForSlotType,
-  type AdjustmentRow,
+  CARD, EmptyCard, ErrorState, LoadingState, MacroNumbers,
+  ProfileAvatar, RecipePhoto, SelectionName, SLOT_LABELS, fmtQty, prettyDate, r0, rememberDayBefore, tabForSlotType,
 } from '../components/sazon';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -30,7 +29,7 @@ import {
 import { mealService } from '../services/mealService';
 import { searchFoods } from '../services/foodService';
 import { aiService, type ChatMessage, type ParsedMealItem } from '../services/aiService';
-import { keepInPlace } from '../lib/keepInPlace';
+import { captureAnchor, keepInPlace, restoreAnchor } from '../lib/keepInPlace';
 
 /**
  * The Log — she went off menu, she is on her phone, and she wants it in
@@ -43,8 +42,12 @@ import { keepInPlace } from '../lib/keepInPlace';
  * quick add, all without scrolling; recent foods follow. Her recipes
  * live on the Menu's My Recipes tab, not here (Jake, 2026-12-11).
  * Everything lands in one list with a sticky total and one button; logging
- * is a single call, the day reflows once, and the confirmation shows the
- * server's real new day before sending her back where she came from.
+ * is a single call and the day reflows once. Logging NEVER leaves this
+ * screen (Jake, 2026-12-11: "I just logged a banana it kicked me to a
+ * different screen, I couldn't just quickly add something else") — same
+ * slot, remaining updated in place, a toast with View Today, and the
+ * search cleared and ready for the next food. The adjustment reveal,
+ * rest-of-day suggestions and Plan My Day all live on Today, one tap away.
  */
 
 interface Choice {
@@ -119,15 +122,8 @@ export function LogFood() {
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [logging, setLogging] = useState(false);
   const [logError, setLogError] = useState<string | null>(null);
-  const [done, setDone] = useState<{
-    result: LoggedMealResult; items: StagedItem[]; label: string;
-    rows: AdjustmentRow[]; fromRecipe: boolean; savedName: string | null; revealDismissed?: boolean;
-  } | null>(null);
-  const [planningRest, setPlanningRest] = useState(false);
-  const [planNote, setPlanNote] = useState<string | null>(null);
-  const [planError, setPlanError] = useState<string | null>(null);
   const [saveDialog, setSaveDialog] = useState<{
-    items: StagedItem[]; mealType: SlotType; mealIds?: string[]; afterLog?: boolean;
+    items: StagedItem[]; mealType: SlotType; mealIds?: string[];
   } | null>(null);
 
   const load = useCallback(async () => {
@@ -193,18 +189,48 @@ export function LogFood() {
     setLogError(null);
   }, []);
 
-  const finish = (result: LoggedMealResult, items: StagedItem[], fromRecipe: boolean) => {
+  /**
+   * Logged — and still right here. Every source (search, recents,
+   * quick-add, barcode, AI words/photo) stages into the one list and logs
+   * through this, so no source can kick her to another screen. The slot
+   * stays selected, the server's reflowed day replaces the old one in
+   * place (remaining and the slot card update), the search and describe
+   * box clear ready for the next food, and whichever section she was
+   * looking at is anchored through the layout change (the staged meal
+   * disappearing above it must not shove the page). Logging again into
+   * the same slot just adds more meals to it. Today — with the adjustment
+   * reveal and the rest of the day — is the toast's tap, never forced.
+   */
+  const finish = (result: LoggedMealResult, items: StagedItem[]) => {
+    const visible = ['log-describe', 'log-search', 'log-quick', 'log-recents']
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => !!el)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { el, overlap: Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0) };
+      })
+      .sort((a, b) => b.overlap - a.overlap)[0];
+    const anchor = captureAnchor(visible && visible.overlap > 0 ? visible.el : document.getElementById('log-search'));
+    rememberDayBefore(day, result.slotId);
     recordLoggedMeals(result.meals);
-    setDone({
-      result, items, label: choice?.label.replace(' · extra', '') ?? 'Meal',
-      rows: result.day ? adjustmentRowsFor(day, result.day, result.slotId) : [],
-      fromRecipe, savedName: null,
-    });
     if (result.day) setDay(result.day);
+    else void sazonService.getToday(date).then(setDay).catch(() => {});
     setStaged([]);
+    setQuery(''); setFoods([]); setSearched(''); setSearchError(null);
+    setDescribeText(''); setDescribeNote(null); setDescribeError(null);
+    historyRef.current = [];
     void mealService.getMealsForDate(date).then(setMeals).catch(() => {});
     void loadFastPaths();
-    window.scrollTo(0, 0);
+    restoreAnchor(anchor);
+    const label = (choice?.label ?? 'Meal').replace(' · extra', '');
+    const what = items.length === 1 ? items[0].foodItem.name : `${items.length} foods`;
+    const left = result.day ? r0(result.day.remaining.calories) : null;
+    toast.success(`${what} logged to ${label.toLowerCase()} — add another right here.`, {
+      ...(left !== null
+        ? { description: left < 0 ? `${Math.abs(left).toLocaleString()} cal over target` : `${left.toLocaleString()} cal left ${date === localDateString() ? 'today' : 'that day'}` }
+        : {}),
+      action: { label: 'View Today', onClick: () => navigate(`/today?date=${date}&adjusted=1`) },
+    });
   };
 
   const logStaged = async () => {
@@ -215,37 +241,12 @@ export function LogFood() {
       const result = await myRecipeService.logItems({
         date, slotId: choice.slot?.id ?? null, mealType: choice.type, items,
       });
-      finish(result, items, false);
+      finish(result, items);
     } catch (e) {
       setLogError(e instanceof Error ? e.message : 'Could not log that meal. Nothing was saved — try again.');
     } finally { setLogging(false); }
   };
 
-
-  /** A suggestion add or a whole rest-of-day plan: the server's new day
-   *  replaces the confirmation's, with the moves it caused shown. */
-  const applyNewDay = (next: SazonToday, before: SazonToday, changedSlotId: string | null) => {
-    setDay(next);
-    setDone((d) => (d ? {
-      ...d, result: { ...d.result, day: next },
-      rows: adjustmentRowsFor(before, next, changedSlotId), revealDismissed: false,
-    } : d));
-  };
-
-  const planRest = async () => {
-    const before = done?.result.day;
-    if (!before || planningRest) return;
-    setPlanningRest(true); setPlanError(null); setPlanNote(null);
-    try {
-      // shuffle:false fills ONLY empty slots server-side — the meal just
-      // logged and anything chosen by hand stay exactly where they are.
-      const result = await sazonService.planDay(date, { shuffle: false });
-      applyNewDay(result.day, before, null);
-      setPlanNote(result.note ?? null);
-    } catch (e) {
-      setPlanError(e instanceof Error ? e.message : 'Could not plan the rest of your day. Nothing changed.');
-    } finally { setPlanningRest(false); }
-  };
 
   // ── Describe it (words or a photo) ────────────────────────────────────────
   const [describeText, setDescribeText] = useState('');
@@ -450,166 +451,6 @@ export function LogFood() {
     );
   }
 
-  // ── Confirmation: what it did to her day ──────────────────────────────────
-  if (done) {
-    const after = done.result.day;
-    return (
-      <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-6 pb-32">
-        <div className="max-w-sm md:max-w-[640px] mx-auto space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">{prettyDate(date)}</p>
-              <h1 className="sazon-display text-[32px] leading-[1.05] text-[var(--sazon-espresso)] mt-1">
-                {done.label} logged<span className="text-[var(--sazon-burgundy)]">.</span>
-              </h1>
-            </div>
-            <ProfileAvatar />
-          </div>
-
-          <section className={`${CARD} p-5`} aria-label="What you logged">
-            <p className="flex items-center gap-2 text-sm font-bold text-[#435437]">
-              <span className="w-6 h-6 rounded-full bg-[#EDF1E9] grid place-items-center"><Check className="w-4 h-4" /></span>
-              Off menu is fine — it's in your day.
-            </p>
-            <ul className="mt-3 divide-y divide-[var(--sazon-border-soft)]">
-              {done.items.map((item, i) => (
-                <li key={i} className="py-2 flex items-baseline gap-2 text-sm">
-                  <span className="flex-1 min-w-0 font-semibold text-[var(--sazon-cocoa)]">{item.foodItem.name}</span>
-                  <span className="shrink-0 font-semibold tabular-nums text-[var(--sazon-muted)]">
-                    {fmtQty(item.quantity, item.foodItem.servingUnit)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4"><MacroNumbers macros={done.result.totals} /></div>
-          </section>
-
-          {after && (
-            <section className={`${CARD} p-5`} aria-label="Remaining today">
-              <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">
-                {date === localDateString() ? 'Remaining today' : 'Remaining that day'}
-              </p>
-              <p className="text-[42px] font-extrabold tracking-[-0.05em] leading-none tabular-nums text-[var(--sazon-espresso)] mt-2">
-                {Math.abs(r0(after.remaining.calories)).toLocaleString()}
-                <span className="text-[15px] font-bold tracking-normal">
-                  {r0(after.remaining.calories) < 0 ? ' cal over target' : ' cal left'}
-                </span>
-              </p>
-              <p className="mt-2 text-[12.5px] font-semibold text-[var(--sazon-muted)]">{leftText(after.remaining)}</p>
-              {after.guidance && (
-                <div className="mt-3 space-y-1.5">
-                  <p className="text-sm font-extrabold text-[var(--sazon-espresso)]">{honestHeadline(after.guidance.headline)}</p>
-                  {after.guidance.detail && (
-                    <p className="text-sm text-[var(--sazon-muted)] leading-relaxed">{after.guidance.detail}</p>
-                  )}
-                  {after.guidance.notes.map((note) => (
-                    <p key={note} className="text-[13px] text-[var(--sazon-cocoa)] leading-snug">{note}</p>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {done.revealDismissed ? null : done.rows.length > 0
-            ? <AdjustedReveal rows={done.rows} date={date} onDismiss={() => setDone({ ...done, revealDismissed: true })} />
-            : after
-              ? <p className="text-sm text-[var(--sazon-muted)] px-1">No other meal's budget or portion changed.</p>
-              : null}
-
-          {/* The rest of the day, right here: the server's post-actuals
-              suggestions per open meal (a blank day never gets any), or
-              one tap to plan every open meal around what was just logged.
-              No plan button when the target is already used up — filling
-              the slots anyway would dress up going further over as a plan. */}
-          {after && after.slots.some((s) => s.status === 'empty') && (
-            <section className={`${CARD} p-5`} aria-label="Rest of your day">
-              <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">Rest of your day</p>
-              <h2 className="sazon-display text-[24px] leading-tight text-[var(--sazon-espresso)] mt-1">
-                {r0(after.remaining.calories) > 0
-                  ? `${r0(after.remaining.calories).toLocaleString()} cal still to work with`
-                  : 'The target is used up'}
-              </h2>
-              {r0(after.remaining.calories) > 0 ? (
-                <>
-                  <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">
-                    Add a suggestion below, or let Diana fill every open meal around
-                    what you just ate — your logged meal and your own choices stay put.
-                    Portions aim at your targets; the numbers say where they land.
-                    {after.guidance && ['inconsistent', 'over', 'calories_tight'].includes(after.guidance.state)
-                      ? ' This one is tight: minimum portions for every open meal may land over target, so adding just one suggestion may fit better than planning them all.'
-                      : ''}
-                  </p>
-                  <Button className="w-full mt-3" size="lg" disabled={planningRest}
-                    aria-busy={planningRest} onClick={() => void planRest()}>
-                    {planningRest
-                      ? <><Loader2 className="w-4 h-4 animate-spin" /> Diana is planning…</>
-                      : <><Sparkles className="w-4 h-4" /> Plan the rest of my day</>}
-                  </Button>
-                </>
-              ) : (
-                <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">
-                  {r0(after.remaining.calories) < 0
-                    ? `${Math.abs(r0(after.remaining.calories)).toLocaleString()} cal over target already, so no plan can bring today back to target. `
-                    : 'Exactly at target already, so there is nothing left to plan around. '}
-                  If you still eat, the lightest portions are below — counted honestly.
-                </p>
-              )}
-              {planNote && <p className="text-[13px] text-[var(--sazon-cocoa)] leading-relaxed mt-3">{planNote}</p>}
-              {planError && <p className="text-sm font-semibold text-[var(--sazon-burgundy)] mt-3">{planError}</p>}
-              {after.slots.filter((s) => s.status === 'empty' && (s.suggestions?.length ?? 0) > 0).map((slot) => (
-                <div key={slot.id} className="mt-4 pt-4 border-t border-[var(--sazon-border-soft)]">
-                  <div className="flex items-baseline gap-2">
-                    <h3 className="flex-1 text-[16px] font-extrabold text-[var(--sazon-espresso)]">{slot.label}</h3>
-                    {slot.budget && <MacroLine macros={slot.budget} />}
-                  </div>
-                  <SlotSuggestions day={after} slot={slot} date={date}
-                    onApplied={(next, before, slotId) => applyNewDay(next, before, slotId)} />
-                </div>
-              ))}
-            </section>
-          )}
-
-          {!done.fromRecipe && done.items.length > 1 && (
-            done.savedName ? (
-              <p className="flex items-center gap-2 rounded-[20px] bg-[#EDF1E9] px-4 py-3.5 text-sm font-bold text-[#435437]">
-                <Bookmark className="w-4 h-4" /> Saved as “{done.savedName}” — one tap next time.
-              </p>
-            ) : (
-              <button onClick={() => setSaveDialog({ items: done.items, mealType: done.result.mealType, afterLog: true })}
-                className={`${CARD} w-full p-4 flex items-center gap-3 text-left`}>
-                <span className="w-10 h-10 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
-                  <Bookmark className="w-5 h-5 text-[var(--sazon-burgundy)]" />
-                </span>
-                <span className="flex-1">
-                  <span className="block text-[15px] font-extrabold text-[var(--sazon-espresso)]">Eat this often?</span>
-                  <span className="block text-[13px] text-[var(--sazon-muted)]">Save it as my recipe — yours only, one tap next time.</span>
-                </span>
-                <ArrowRight className="w-4 h-4 text-[var(--sazon-faint)]" />
-              </button>
-            )
-          )}
-
-          <Button variant="exotic" className="w-full" size="lg" onClick={() => navigate(returnHref())}>
-            {returnLabel} <ArrowRight className="w-4 h-4" />
-          </Button>
-          <button onClick={() => setDone(null)} className="w-full text-center text-sm font-bold text-[var(--sazon-burgundy)] py-1">
-            Log something else
-          </button>
-        </div>
-        {saveDialog && (
-          <SaveRecipeDialog open items={saveDialog.items} mealType={saveDialog.mealType}
-            onClose={() => setSaveDialog(null)}
-            onSave={async (name, mealType, photo) => {
-              await myRecipeService.create(name, mealType, saveDialog.items, photo);
-              setDone({ ...done, savedName: name });
-              setSaveDialog(null);
-              void loadFastPaths();
-            }} />
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className={`min-h-screen bg-[var(--sazon-cream)] px-5 pt-4 ${staged.length ? 'pb-56' : 'pb-32'}`}>
       <div className="max-w-sm md:max-w-[640px] mx-auto space-y-3">
@@ -690,7 +531,7 @@ export function LogFood() {
         )}
 
         {/* Describe it — words first, a photo if that is easier. */}
-        <section className={`${CARD} p-4`} aria-label="Describe it">
+        <section id="log-describe" className={`${CARD} p-4`} aria-label="Describe it">
           <h2 className="sazon-display text-[19px] text-[var(--sazon-espresso)] flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--sazon-burgundy)]" /> Describe it
           </h2>
@@ -724,7 +565,7 @@ export function LogFood() {
         </section>
 
         {/* Search */}
-        <section className={`${CARD} p-4`} aria-label="Search foods">
+        <section id="log-search" className={`${CARD} p-4`} aria-label="Search foods">
           <h2 className="sazon-display text-[19px] text-[var(--sazon-espresso)]">Search a food</h2>
           <div className="relative mt-2.5">
             {searching
@@ -789,7 +630,7 @@ export function LogFood() {
         </div>
 
         {quickOpen && (
-          <section className={`${CARD} p-4 space-y-3`} aria-label="Quick add">
+          <section id="log-quick" className={`${CARD} p-4 space-y-3`} aria-label="Quick add">
             <div>
               <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)]">Quick-add macros</h2>
               <p className="text-[13px] text-[var(--sazon-muted)]">From a label or a menu — the macros for the amount you ate.</p>
@@ -821,7 +662,7 @@ export function LogFood() {
         )}
 
         {recents.length > 0 && (
-          <section className={`${CARD} p-4`} aria-label="Recent foods">
+          <section id="log-recents" className={`${CARD} p-4`} aria-label="Recent foods">
             <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)]">Recent foods</h2>
             <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
               {recents.slice(0, 6).map((recent, i) => (
