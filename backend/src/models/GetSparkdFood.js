@@ -94,6 +94,13 @@ const getSparkdFoodSchema = new mongoose.Schema(
       type: String,
       default: 'getsparkd',
     },
+    // Coach draft food whose label is not fully known yet ("60-calorie
+    // buns", lookup came up empty): missing macros are stored 0 ONLY
+    // because the schema requires numbers, and these two fields are the
+    // truth. Recipes using it stay drafts — publishing is blocked until
+    // update_food fills the label in — and the client logger never shows it.
+    nutritionIncomplete: { type: Boolean, default: false },
+    missingNutritionFields: { type: [String], default: [] },
     // UPC/EAN barcode — populated when the item was first discovered via a scan
     barcode: {
       type: String,

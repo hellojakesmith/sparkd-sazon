@@ -571,6 +571,14 @@ function validateRecipeBody(body = {}, { partial = false } = {}) {
     out.eligibleCategories = [...new Set(body.eligibleCategories)];
   }
   if (body.tags !== undefined) out.tags = Array.isArray(body.tags) ? body.tags.map(String) : [];
+  if (body.servingsMade !== undefined) {
+    const n = body.servingsMade === null ? null : Number(body.servingsMade);
+    if (n !== null && (!Number.isFinite(n) || n <= 0)) throw httpError(400, 'servingsMade must be a positive number');
+    out.servingsMade = n;
+  }
+  if (body.servingDefinition !== undefined) {
+    out.servingDefinition = body.servingDefinition === null ? null : String(body.servingDefinition);
+  }
   if (body.alcohol !== undefined) out.alcohol = Boolean(body.alcohol);
   if (body.status !== undefined) {
     if (!['draft', 'published'].includes(body.status)) throw httpError(400, 'status must be draft or published');
@@ -844,6 +852,14 @@ async function setCoachRecipePublished(id, published) {
   if (published) {
     if (!existing.ingredients?.length) throw httpError(400, 'At least one ingredient is required');
     await assertFoodsExist(existing.ingredients);
+    // A draft food with an incomplete label (MCP allowIncomplete) has
+    // placeholder zeros; no publish path may put those in front of clients.
+    const incomplete = await GetSparkdFood.find({
+      gsId: { $in: existing.ingredients.map((i) => i.foodId) }, nutritionIncomplete: true,
+    }).lean();
+    if (incomplete.length) {
+      throw httpError(400, `Cannot publish yet: ${incomplete.map((f) => `"${f.name}" is missing ${(f.missingNutritionFields || []).join(', ')}`).join('; ')}. Complete the label first.`);
+    }
   }
   const recipe = await CoachRecipe.findOneAndUpdate(
     recipeByIdQuery(id),

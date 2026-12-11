@@ -10,7 +10,7 @@ const express = require('express');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { createMcpServer } = require('./server');
 const { requireCoachToken } = require('./auth');
-const { photoUploadHandler } = require('./photos');
+const { photoUploadHandler, photoUploadPageHandler } = require('./photos');
 
 // Small fixed-window limiter per IP. Tokens are 256-bit random, so this is
 // abuse/cost protection, not the security boundary. Per-process: behind a
@@ -70,6 +70,8 @@ router.post('/', rateLimit, requireCoachToken, async (req, res) => {
 // One-time signed recipe-photo upload (photos.js): raw file body, no MCP
 // token — the signed URL is the credential, scoped to one recipe for 15
 // minutes. Under /mcp so vercel.json's /mcp/(.*) rewrite reaches it.
+// GET on the same one-time URL is Diana's phone page: tap link, pick photo.
+router.get('/photo-upload/:token', rateLimit, photoUploadPageHandler);
 router.put('/photo-upload/:token', rateLimit, photoUploadHandler);
 router.post('/photo-upload/:token', rateLimit, photoUploadHandler);
 router.put('/photo-upload', rateLimit, photoUploadHandler);

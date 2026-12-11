@@ -14,6 +14,7 @@ const recipes = require('./recipes');
 const foods = require('./foods');
 const photos = require('./photos');
 const insights = require('./insights');
+const foodLookup = require('./foodLookup');
 const ingredientsSvc = require('../services/sazon/ingredients');
 const coupons = require('../services/couponService');
 const { toToolError, errorPayload, ToolError } = require('./errors');
@@ -53,15 +54,15 @@ Diana/Jake in the panel; say so plainly if asked, everything else is yours.
 - Search first, always: search_foods / search_ingredients. Never invent a
   foodId, and never reuse a close-but-different food (raw vs cooked, another
   brand) without Diana's OK — the macros differ.
-- Not in the database? Add it yourself: create_ingredient (the food plus its
-  shopping catalog — aisle, role, real pack — in one call) or create_food
-  for the food alone. You need Diana's LABEL: calories, protein, TOTAL carbs
-  (not net) and fat per serving, and what one serving is (1 bun, 100 g).
-  Calories alone are not enough. If she has not given the label, ASK her for
-  those values or a photo of the nutrition label — never estimate macros
-  from a similar food, never back-solve them from calories, and never send
-  her to the panel. A duplicate barcode/name+brand returns the existing food
-  instead of creating a second record.
+- Not in the database? lookup_branded_food FIRST (barcode or brand+name: app,
+  then Open Food Facts / USDA). A complete match needs only Diana's quick yes,
+  then create it inline in add_recipe or with create_ingredient. Only ask her
+  for label values (calories, protein, TOTAL carbs, fat per serving) or a
+  label photo when lookup truly finds nothing — and if she only knows the
+  calories, allowIncomplete=true with the serving keeps the draft moving:
+  missing macros are flagged, never estimated, and publishing is blocked
+  until update_food completes the label. Never back-solve macros from
+  calories or totals, never send her to the panel.
 - update_food corrects a label in place (seeded foods too; a serving-size
   change that would rescale recipes asks for confirmation first).
   archive_food retires a coach-added food nothing uses.
@@ -87,11 +88,13 @@ Diana/Jake in the panel; say so plainly if asked, everything else is yours.
   import_recipes (draft-first, idempotent by externalId). duplicate_recipe
   makes a safe draft copy of a live dish to rework.
 
-## Photos — you upload them, Diana does not
+## Photos
 Pick the path by where the image is:
+0. Diana is on her phone (the usual case): create_recipe_photo_upload_link
+   and send her the link in one short line — tap, pick photo, done, iPhone
+   HEIC fine, no login. get_recipe_photo_status checks afterwards.
 1. A file where you can run shell commands (Claude Code, Cowork, a script):
-   create_recipe_photo_upload_url, then run the exact curl it returns. This
-   is the reliable default; no image bytes pass through the model.
+   create_recipe_photo_upload_url, then run the exact curl it returns.
 2. A direct public https link to the image file: upload_recipe_photo_from_url.
 3. Bytes a client can attach for you, small images only:
    upload_recipe_photo_base64. Never try to type out a photo as base64.
@@ -100,13 +103,26 @@ converting). A coach upload overrides a book photo; remove_recipe_photo
 takes an upload off (a book photo then shows again — replace, do not try to
 switch it off).
 
+## Full workflow — photo + meal screenshot (one call)
+Diana sends a recipe photo and a tracker screenshot: read the lines exactly
+as shown ({name, brand, amount, unit, calories}) plus the printed totals and
+call add_recipe_from_screenshot ONCE. It matches app foods, looks up branded
+labels, creates what is missing, flags variance/incomplete labels instead of
+stopping, and returns a photo upload link and one question. Send the link,
+mention any flag in one line, ask that one question. Never ask for a label
+when lookup or the screenshot can carry it. Photo only (bag + plate on a
+scale): read brand/product/flavor, package size, front-of-pack claims and
+the scale yourself; same one call with source="photo", packaged single
+item = snack. Do not interrogate Diana about anything readable in the
+photo; one question max, amount/category/publish together.
+
 ## Full workflow — "add this recipe" (photo, branded food, similar live dish)
 1. add_recipe with ingredients by name. Unmatched ingredient? search_foods
-   with other wording; genuinely missing -> ask Diana for the label if you
-   do not have it, create_ingredient with the pack she knows, then add_recipe
-   again. Ambiguous (raw/cooked, brands)? Ask her which, use that foodId.
-2. Photo: create_recipe_photo_upload_url + curl the file (or the URL/base64
-   path above).
+   with other wording; genuinely missing -> lookup_branded_food, then
+   add_recipe again with the label inline. Only ask Diana if lookup finds
+   nothing (allowIncomplete keeps it moving). Ambiguous (raw/cooked, brands)? Ask her which, use that foodId.
+2. Photo: on her phone, create_recipe_photo_upload_link and send the link;
+   a file you can reach, create_recipe_photo_upload_url + curl.
 3. Similar live dish flagged, and Diana wants this instead? replace_recipe
    dryRun=true, show her the preview (new on, old off as a draft, position,
    client impact), apply with dryRun=false only when she agrees. No similar
@@ -192,22 +208,12 @@ const recipeFields = {
   prepTimeMinutes: z.number().int().min(0).max(1440).optional(),
   cookTimeMinutes: z.number().int().min(0).max(1440).optional(),
   instructions: z.array(z.string().max(1000)).max(50).optional(),
+  servingsMade: z.number().positive().max(1000).nullable().optional(),
+  servingDefinition: z.string().max(300).nullable().optional().describe('What one serving is, e.g. "2 sliders"'),
   ingredients: z.array(ingredient).min(1).max(50),
 };
 const recipeSchema = z.strictObject(recipeFields)
   .describe('No macros, status or photo fields — macros are server-computed, recipes start as drafts, photos use the photo tools (create_recipe_photo_upload_url etc.).');
-const patchSchema = z.strictObject({
-  name: recipeFields.name.optional(),
-  description: recipeFields.description,
-  category: category.optional(),
-  eligibleCategories: recipeFields.eligibleCategories,
-  tags: recipeFields.tags,
-  alcohol: recipeFields.alcohol,
-  prepTimeMinutes: recipeFields.prepTimeMinutes,
-  cookTimeMinutes: recipeFields.cookTimeMinutes,
-  instructions: recipeFields.instructions,
-  ingredients: recipeFields.ingredients.optional(),
-}).describe('Only the fields to change. Status changes use publish/unpublish.');
 const targets = z.strictObject({
   calories: z.number().positive(), protein: z.number().positive(),
   carbs: z.number().positive(), fat: z.number().positive(),
@@ -238,6 +244,7 @@ const foodFields = {
   servingNote: z.string().max(300).optional(),
   category: z.string().max(80).optional(),
   barcode: z.string().max(30).optional().describe('UPC/EAN if Diana has it; optional'),
+  allowIncomplete: z.boolean().optional().describe('Only after lookup_branded_food found nothing and Diana wants to keep moving: known values + serving, rest flagged missing, publishing blocked'),
 };
 const foodSchema = z.strictObject(foodFields)
   .describe('Diana\'s label. If calories/protein/carbs/fat/serving are missing the tool tells you exactly what to ask her — never estimate them.');
@@ -248,6 +255,15 @@ const foodPatchSchema = z.strictObject({
 // Shopping catalog, shared by create_ingredient and upsert_ingredient_catalog.
 // Package type/label are optional for create_ingredient ("8 to a pack" is
 // {unitsPerPackage: 8}); the raw upsert keeps requiring them.
+const packageList = (packageIdentity) => z.array(z.strictObject({
+    type: packageIdentity, label: packageIdentity, brand: z.string().nullable().optional(), form: z.string().nullable().optional(),
+    netGrams: z.number().positive().nullable().optional(), netMl: z.number().positive().nullable().optional(),
+    unitsPerPackage: z.number().positive().nullable().optional(), unitLabel: z.string().nullable().optional(),
+    serving: z.string().nullable().optional(), isDefault: z.boolean().optional(),
+    basis: z.enum(['verified', 'typical-us']).optional(), sourceUrl: z.string().nullable().optional(),
+    verifiedDate: z.string().nullable().optional(), confidence: z.enum(['high', 'medium', 'low']).optional(),
+  })).max(10).optional()
+    .describe('Only a pack Diana actually knows; leave out for exact-amount groceries. Never invent one.');
 const catalogFields = (packageIdentity) => ({
   aisle: z.string().max(60).optional(), state: z.string().max(40).optional(),
   defaultRole: z.enum(['protein', 'carb', 'fat', 'fixed']).optional(),
@@ -260,15 +276,7 @@ const catalogFields = (packageIdentity) => ({
     mlPerUnit: z.number().positive().nullable().optional(), edibleNote: z.string().optional(),
     source: z.string().optional(), confidence: z.enum(['high', 'medium', 'low']).optional(),
   })).max(20).optional(),
-  packages: z.array(z.strictObject({
-    type: packageIdentity, label: packageIdentity, brand: z.string().nullable().optional(), form: z.string().nullable().optional(),
-    netGrams: z.number().positive().nullable().optional(), netMl: z.number().positive().nullable().optional(),
-    unitsPerPackage: z.number().positive().nullable().optional(), unitLabel: z.string().nullable().optional(),
-    serving: z.string().nullable().optional(), isDefault: z.boolean().optional(),
-    basis: z.enum(['verified', 'typical-us']).optional(), sourceUrl: z.string().nullable().optional(),
-    verifiedDate: z.string().nullable().optional(), confidence: z.enum(['high', 'medium', 'low']).optional(),
-  })).max(10).optional()
-    .describe('Only a pack Diana actually knows; leave out for exact-amount groceries. Never invent one.'),
+  packages: packageList(packageIdentity),
   purchase: z.strictObject({ foodId: z.string(), cookedYield: z.number().positive(), note: z.string().optional() }).nullable().optional(),
 });
 
@@ -278,40 +286,113 @@ const namedIngredient = z.strictObject({
   amount: z.number().describe('Base amount for one serving, in the food\'s servingUnit'),
   unit: z.string().max(40).optional().describe('Unit the amount is in, if not sure it is the servingUnit — a mismatch is reported, never silently converted'),
   tag: z.enum(['protein', 'carb', 'fat', 'fixed']),
+  food: foodSchema.optional().describe('Inline label for a food not in the app yet (from lookup_branded_food or Diana) — created in this same call'),
+  packages: packageList(z.string().optional()).describe('Real store pack if known, e.g. [{unitsPerPackage: 8}]'),
 });
 const addRecipeSchema = z.strictObject({
   ...recipeFields, ingredients: z.array(namedIngredient).min(1).max(50),
 }).describe('No macros/status/photo fields. Ingredients by foodId or by name.');
+
+const patchSchema = z.strictObject({
+  name: recipeFields.name.optional(),
+  description: recipeFields.description,
+  category: category.optional(),
+  eligibleCategories: recipeFields.eligibleCategories,
+  tags: recipeFields.tags,
+  alcohol: recipeFields.alcohol,
+  prepTimeMinutes: recipeFields.prepTimeMinutes,
+  cookTimeMinutes: recipeFields.cookTimeMinutes,
+  instructions: recipeFields.instructions,
+  servingsMade: recipeFields.servingsMade,
+  servingDefinition: recipeFields.servingDefinition,
+  ingredients: z.array(namedIngredient).min(1).max(50).optional()
+    .describe('Full replacement ingredient list, by foodId, name, or inline food'),
+  ingredientPackages: z.array(z.strictObject({
+    foodId: z.string().min(1).optional(), name: z.string().max(200).optional(),
+    packages: packageList(z.string().optional()),
+  })).max(20).optional().describe('Fix store packs without resending the recipe'),
+}).describe('Only the fields to change. Status changes use publish/unpublish.');
+
+const screenshotIngredient = z.strictObject({
+  name: z.string().trim().min(1).max(200).describe('As the screenshot names it'),
+  brand: z.string().max(120).optional(),
+  amount: z.number().positive().max(10000),
+  unit: z.string().max(40).describe('g, ml, bun, slice… as shown'),
+  calories: z.number().min(0).optional().describe('Item calories from the screenshot'),
+  note: z.string().max(120).optional().describe('As shown, e.g. "cooked" — decides raw vs cooked'),
+  packageQuantity: z.string().max(60).optional().describe('Package size read in the photo, e.g. "5 oz (142 g)"'),
+  labelClaims: z.string().max(200).optional().describe('Front-of-pack text as read, e.g. "<1g total carbohydrate per serving; gluten free" — stored, never turned into invented macros'),
+  barcode: z.string().max(30).optional(),
+  tag: z.enum(['protein', 'carb', 'fat', 'fixed']).optional().describe('Only if obvious; otherwise the server tags the biggest contributors, counts fixed'),
+});
 
 function createMcpServer(auth, { transport = 'http' } = {}) {
   const server = new McpServer(
     { name: 'sparkd-sazon-coach', version: '1.0.0' },
     {
       instructions:
-        'Spark\'d Sazon coach tools for Diana: run the client menus (Breakfasts, Lunch / Dinners, Snacks) '
-        + 'and read what her clients are doing. You can do the whole menu job here — foods, ingredients, '
-        + 'recipes, photos, publishing, replacing a live dish — never send Diana to the control panel for '
-        + 'routine menu work (only Stripe price IDs/secrets stay in the panel). Start menu work with '
-        + 'get_menu. Adding a dish: add_recipe by ingredient name; an unmatched food is searched, then '
-        + 'added with create_ingredient from Diana\'s label (ask her for calories/protein/TOTAL carbs/fat '
-        + 'per serving or a label photo — never estimate macros); upload the photo yourself '
-        + '(create_recipe_photo_upload_url + curl for a file, upload_recipe_photo_from_url for a public '
-        + 'https image, base64 only for small attached bytes); recipes are draft-first, so confirm with '
-        + 'Diana before publish_recipe, and use replace_recipe dryRun first when a similar dish is live. '
-        + 'Removing a dish unpublishes it; delete_draft_recipe deletes a draft for good. Client tools are '
-        + 'read-only summaries first; adherence is against current targets, and views/clicks/swaps are not '
-        + 'tracked, so never estimate them. Full guide: resource sazon://coach/guide.',
+        // The essential guide, inline on purpose: Claude must never need a
+        // separate resource read (and its permission prompt) to start work.
+        'Spark\'d Sazon coach tools for Diana. Everything you need is here — do not read the coach guide resource first.\n'
+        + 'Menus: clients enter daily macro targets and meal counts, then pick from Breakfasts, Lunch / Dinners '
+        + '(lunch+dinner together), Snacks; the app scales a recipe to that meal\'s share. Published = on the menu, '
+        + 'draft = invisible. get_menu shows exact client order. You can do the whole menu job here — foods, '
+        + 'recipes, photos, publish/replace/delete drafts, coupons, client insights. Never send Diana to the '
+        + 'control panel (only Stripe price IDs/secrets live there).\n'
+        + 'Diana sends a recipe photo + meal screenshot: read the screenshot and call add_recipe_from_screenshot '
+        + 'ONCE with the lines exactly as shown ({name, brand, amount, unit, calories}) and the printed totals. '
+        + 'The server matches app foods, looks up branded labels, creates what is missing, flags any variance or '
+        + 'incomplete label instead of stopping, and returns a photo upload link. Send her that link in one short '
+        + 'line, then ask its oneQuestion (replace the similar live dish, or publish?). Never ask her for a label '
+        + 'when lookup or the screenshot can carry it. Photo only (a bag and a plate on a scale): read the brand, '
+        + 'product and flavor, package size (packageQuantity, e.g. "5 oz (142 g)"), front-of-pack claims '
+        + '(labelClaims) and the scale reading yourself, then the same ONE call with source="photo" — a packaged '
+        + 'single item is a snack, scale amount in grams. Do not interrogate Diana about anything readable in the '
+        + 'photo, and do not ask for the back label first: the server looks the product up, drafts it incomplete '
+        + 'if no exact label exists (a close flavor/brand is never substituted), and returns the photo link plus '
+        + 'ONE question covering amount, category and publish together. Ask only that.\n'
+        + 'Other recipes: add_recipe by ingredient name, missing foods inline as the ingredient\'s food. For a '
+        + 'branded food not in the app, lookup_branded_food first (barcode or brand+name) and show the match for a '
+        + 'quick yes; only ask Diana for label values/photo if truly not found, and if she only knows calories use '
+        + 'allowIncomplete=true with the serving so the draft continues (publishing stays blocked, naming what is '
+        + 'missing). Never estimate macros or back-solve them from calories or totals. Carbs are TOTAL, not net. '
+        + 'Tag the main protein/carb/fat; counts like a bun are fixed. Recipe macros are server-computed — never send totals.\n'
+        + 'Edit by name: update_recipe / publish_recipe / unpublish_recipe / delete_draft_recipe / photo tools '
+        + 'all take name instead of recipeId; ambiguity comes back as a short list. Partial edits cover serving, '
+        + 'category, instructions, times, ingredients and store packs. Recipes are draft-first always: confirm before '
+        + 'publishing, replace_recipe and update_menu preview first (dryRun), old dishes stay drafts, planned days '
+        + 'keep snapshots. Packages only when actually known.\n'
+        + 'Photos: Diana is usually on her phone — create_recipe_photo_upload_link and send her the link (tap, '
+        + 'pick photo, done; iPhone HEIC fine). Curl (create_recipe_photo_upload_url), public https URL and small '
+        + 'base64 remain for files you can reach yourself. get_recipe_photo_status checks.\n'
+        + 'Clients are read-only, summaries first. Adherence is vs current targets; views/clicks/swaps and revenue '
+        + 'are not tracked — never estimate them. clients_needing_attention is record checks with evidence, not a '
+        + 'health judgement. Client data is Diana\'s business data; do not repeat it elsewhere. Keep replies short: '
+        + 'what you did, the link if any, one question if needed.',
     }
   );
 
+  // Honest per-tool hints so Claude can auto-allow reads and only prompt
+  // where it matters. Reads: read-only + idempotent. Writes below are the
+  // ones a rerun cannot double-apply; open-world = reaches the internet.
+  // Destructive (delete draft, archive food, remove photo) is set per tool.
+  const IDEMPOTENT_WRITES = new Set([
+    'create_food', 'create_ingredient', 'update_food', 'archive_food',
+    'upsert_ingredient_catalog', 'update_recipe', 'publish_recipe',
+    'unpublish_recipe', 'reorder_menu', 'update_menu', 'import_recipes',
+    'remove_recipe_photo', 'upload_recipe_photo_base64',
+    'update_coupon', 'deactivate_coupon',
+  ]);
+  const OPEN_WORLD = new Set(['lookup_branded_food', 'add_recipe_from_screenshot', 'upload_recipe_photo_from_url']);
   const tool = (name, kind, config, fn) => {
     server.registerTool(name, {
       ...config,
       annotations: {
+        title: config.title,
         readOnlyHint: kind === 'read',
         destructiveHint: false,
-        idempotentHint: kind === 'read',
-        openWorldHint: false,
+        idempotentHint: kind === 'read' || IDEMPOTENT_WRITES.has(name),
+        openWorldHint: OPEN_WORLD.has(name),
         ...(config.annotations || {}),
       },
     }, async (args = {}) => {
@@ -335,6 +416,11 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
     });
   };
 
+  const recipeRef = {
+    recipeId: id('Recipe id').optional(),
+    name: z.string().max(200).optional().describe('Or the dish name as Diana calls it — a clear match resolves, ambiguity lists options'),
+  };
+
   // ── Menus & recipes ────────────────────────────────────────────────────────
   tool('get_menu', 'read', {
     title: 'Show the menus',
@@ -344,7 +430,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('search_foods', 'read', {
     title: 'Search the food database',
-    description: 'Find real foods by name/alias/brand — search first, always. Ingredient foodIds must come from here, never invent one, and do not reuse a close-but-different food (raw vs cooked, another brand) without Diana\'s OK. Not found is not a dead end: add it yourself with create_ingredient (food + shopping pack) or create_food, asking Diana for the label (calories, protein, TOTAL carbs, fat per serving) if you do not have it — never estimate macros and never send her to the control panel. Macros are per servingSize in servingUnit.',
+    description: 'Real foods in the app by name/brand. Search first; never invent a foodId or reuse a close-but-different food. Branded item missing? lookup_branded_food, then create it inline — do not ask Diana for a label first.',
     inputSchema: { query: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).optional() },
   }, (a) => recipes.searchFoods(a));
 
@@ -366,7 +452,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
   tool('get_recipe', 'read', {
     title: 'Get one recipe',
     description: 'Full recipe: ingredients with tags, instructions, server-computed macros, menu status.',
-    inputSchema: { recipeId: id('Recipe id from get_menu/list_recipes') },
+    inputSchema: { ...recipeRef },
   }, (a) => recipes.getRecipe(a));
 
   tool('validate_recipe', 'read', {
@@ -383,13 +469,13 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('update_recipe', 'write', {
     title: 'Update a recipe',
-    description: 'Edit recipe fields/ingredients. Status is untouched; editing a published recipe is live for future picks, planned days keep their snapshot.',
-    inputSchema: { recipeId: id('Recipe id'), patch: patchSchema },
+    description: 'Partial edit by id or name: serving, category, instructions, times, ingredients (foodId/name/inline food), store packs. Status untouched; a published edit is live for future picks.',
+    inputSchema: { ...recipeRef, patch: patchSchema },
   }, (a) => {
     if (!Object.keys(a.patch || {}).length) {
       throw new ToolError('invalid_input', 'patch is empty — give at least one field to change.', { field: 'patch' });
     }
-    return recipes.updateRecipe(a);
+    return recipes.updateRecipe(auth.coachId, a);
   });
 
   tool('preview_recipe_scaling', 'read', {
@@ -404,13 +490,13 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
   tool('publish_recipe', 'write', {
     title: 'Put a dish on the menu',
     description: 'Publish one recipe after re-validating its foods. Explicit and separate from creating it.',
-    inputSchema: { recipeId: id('Recipe id') },
+    inputSchema: { ...recipeRef },
   }, (a) => recipes.publishRecipe(a));
 
   tool('unpublish_recipe', 'write', {
     title: 'Take a dish off the menu',
     description: 'Remove one recipe from the client menu. Kept as a draft; planned days keep their snapshot. Swapping in a new dish instead: replace_recipe. A draft gone for good: delete_draft_recipe.',
-    inputSchema: { recipeId: id('Recipe id') },
+    inputSchema: { ...recipeRef },
   }, (a) => recipes.unpublishRecipe(a));
 
   tool('reorder_menu', 'write', {
@@ -464,7 +550,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
   // ── Foods, ingredients, photos, lifecycle (the whole job, no panel) ─────
   tool('create_food', 'write', {
     title: 'Add a food from Diana\'s label',
-    description: 'Add a custom/branded food that search_foods did not find, from Diana\'s label: calories, protein, TOTAL carbs (not net) and fat per serving, plus servingSize/servingUnit (1 bun, 100 g). Search first. If any label value is missing, this errors naming exactly what to ask Diana for (or ask for a label photo) — never estimate macros from a similar food, never back-solve from calories, never send her to the control panel. An existing barcode or name+brand returns that food unchanged, no duplicate. Want the shopping pack too? Use create_ingredient instead.',
+    description: 'Add a branded food from a label (lookup_branded_food first). Calories/protein/TOTAL carbs/fat per serving; duplicates return the existing food. Lookup empty and only calories known? allowIncomplete=true with the serving — flagged, never estimated.',
     inputSchema: foodFields,
   }, (a) => foods.createFood(auth.coachId, a));
 
@@ -479,7 +565,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('create_ingredient', 'write', {
     title: 'Add a food + its shopping catalog in one call',
-    description: 'The tool for "add the H-E-B buns, 8 to a pack": an existing foodId OR a new food with Diana\'s label (calories, protein, TOTAL carbs, fat per serving — ask her if missing, never estimate), plus catalog (aisle, state, defaultRole, conversions, packages, purchase form). A package can be just {unitsPerPackage: 8}; only send a pack Diana actually knows, never invent one (no pack = honest exact-amount groceries). Search first; duplicates return the existing food. Never send Diana to the control panel for this.',
+    description: 'One call: existing foodId or a new label, plus shopping catalog and real pack ({unitsPerPackage: 8} is enough). Lookup first; never invent a pack or macros.',
     inputSchema: {
       foodId: id('Existing foodId from search_foods').optional(),
       food: foodSchema.optional(),
@@ -496,7 +582,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('add_recipe', 'write', {
     title: 'Add a recipe by ingredient name or foodId',
-    description: 'Fastest path for "add this recipe": one recipe, ingredients by foodId OR by name as Diana wrote them, created as a DRAFT with server-computed macros. Nothing is guessed: unresolved ingredients (unmatched, ambiguous raw/cooked or brand, unit mismatch) write nothing by default and come back with candidates and the next tool each — search_foods, ask Diana which, or create_ingredient from her label, then call again (allowPartial=true drafts only what resolved). Similar existing dishes are flagged: if a live one should be swapped out, use replace_recipe. publish=true only when Diana explicitly said put it on the menu; otherwise add the photo, show her the draft, then publish_recipe.',
+    description: 'Add a recipe draft in one call: ingredients by foodId, name, or inline food label for missing items (pack included). Unresolved items come back with candidates and the next step; similar dishes flagged. publish=true only on Diana\'s explicit go.',
     inputSchema: {
       recipe: addRecipeSchema, externalId: externalId.optional(),
       publish: z.boolean().default(false), allowPartial: z.boolean().default(false),
@@ -516,19 +602,23 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
   tool('duplicate_recipe', 'write', {
     title: 'Duplicate a recipe as a draft',
     description: 'Draft copy of any recipe — the safe way to rework a live dish. Content copied whole; status, menu position, externalId and photo are not (upload a photo for the copy). Edit with update_recipe, then publish_recipe or replace_recipe.',
-    inputSchema: { recipeId: id('Recipe id'), name: z.string().trim().min(1).max(120).optional() },
+    inputSchema: {
+      recipeId: id('Recipe id').optional(),
+      recipeName: z.string().max(200).optional().describe('Or the dish name'),
+      name: z.string().trim().min(1).max(120).optional().describe('Name for the copy'),
+    },
   }, (a) => recipes.duplicateRecipe(auth.coachId, a));
 
   tool('delete_draft_recipe', 'write', {
     title: 'Delete a draft recipe for good',
     description: 'Permanently delete a DRAFT Diana wants gone — confirm with her first, this cannot be undone. Published recipes are refused (unpublish or replace_recipe first), and starting-menu book recipes cannot be deleted (the seed would re-create them; unpublish is permanent). Planned-day snapshots are untouched.',
     annotations: { destructiveHint: true },
-    inputSchema: { recipeId: id('Draft recipe id') },
+    inputSchema: { ...recipeRef },
   }, (a) => recipes.deleteDraftRecipe(a));
 
   tool('create_recipe_photo_upload_url', 'write', {
     title: 'Get a one-time photo upload URL (curl the file)',
-    description: 'PRIMARY photo path when the image is a file where you can run shell commands: returns a one-time, 15-minute signed URL and the exact curl command — run it yourself, do not ask Diana to upload anything. Raw JPEG/PNG/WebP file as the body, no multipart/base64/auth header. A refused file does not burn the URL; fix it (errors give the resize/convert command) and curl again.',
+    description: 'File you can shell to: one-time 15-minute signed URL plus exact curl. Diana on her phone instead? create_recipe_photo_upload_link.',
     inputSchema: { recipeId: id('Recipe id') },
   }, (a) => photos.createPhotoUploadUrl(auth.coachId, a));
 
@@ -551,8 +641,59 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
   tool('remove_recipe_photo', 'write', {
     title: 'Remove a recipe\'s uploaded photo',
     description: 'Remove Diana\'s uploaded photo. Idempotent and honest: a starting-menu book photo cannot be switched off, so removing an upload from a book recipe shows the book photo again — upload a replacement to override it.',
-    inputSchema: { recipeId: id('Recipe id') },
-  }, (a) => photos.removeRecipePhoto(auth.coachId, a));
+    annotations: { destructiveHint: true },
+    inputSchema: { ...recipeRef },
+  }, async (a) => photos.removeRecipePhoto(auth.coachId,
+    { recipeId: String((await recipes.findRecipe(a))._id) }));
+
+  tool('lookup_branded_food', 'read', {
+    title: 'Look up a branded food label',
+    description: 'App database first, then Open Food Facts and USDA branded labels, by barcode or brand+name. Writes nothing. Show Diana a complete match for a quick yes, then create it inline; only ask for a label if truly not found.',
+    inputSchema: {
+      query: z.string().max(200).optional().describe('Product name, e.g. "low carb burger buns"'),
+      brand: z.string().max(120).optional(),
+      barcode: z.string().max(30).optional(),
+      limit: z.number().int().min(1).max(10).optional(),
+    },
+  }, (a) => foodLookup.lookupBrandedFood(a));
+
+  tool('add_recipe_from_screenshot', 'write', {
+    title: 'Add a recipe from a meal screenshot',
+    description: 'ONE call when Diana sends a tracker screenshot OR just a product/plate photo (read brand, product, flavor, package size, front-of-pack claims and the scale yourself; source="photo", packaged single item = snack): lines exactly as shown plus printed totals. Server matches app foods, looks up branded labels, creates missing foods/packs, keeps item calories, flags variance or incomplete macros instead of stopping, drafts the recipe and returns a photo upload link plus one question to ask her. Never ask for a label first.',
+    inputSchema: {
+      name: z.string().trim().min(1).max(120).describe('Dish name (from Diana or the photo, e.g. "Korean BBQ Chicken Sliders")'),
+      category,
+      eligibleCategories: recipeFields.eligibleCategories,
+      description: recipeFields.description,
+      instructions: recipeFields.instructions,
+      prepTimeMinutes: recipeFields.prepTimeMinutes,
+      cookTimeMinutes: recipeFields.cookTimeMinutes,
+      servingsMade: recipeFields.servingsMade,
+      servingDefinition: recipeFields.servingDefinition,
+      ingredients: z.array(screenshotIngredient).min(1).max(50),
+      printedTotals: z.strictObject({
+        calories: z.number().min(0).optional(), protein: z.number().min(0).optional(),
+        carbs: z.number().min(0).optional(), fat: z.number().min(0).optional(),
+      }).optional().describe('Totals printed on the screenshot, stored and reconciled — never used to invent per-item macros'),
+      externalId: externalId.optional(),
+      tags: recipeFields.tags,
+      source: z.enum(['screenshot', 'photo']).optional().describe('"photo" when Diana sent only a product/plate photo'),
+    },
+  }, (a) => recipes.addRecipeFromScreenshot(auth.coachId, a));
+
+  tool('create_recipe_photo_upload_link', 'write', {
+    title: 'Get a tap-to-upload photo link for Diana',
+    description: 'The phone path: a one-time, one-hour link to a simple page — Diana taps it, picks the recipe photo, done. No login, iPhone HEIC fine. Send it in one short line.',
+    inputSchema: { ...recipeRef },
+  }, async (a) => photos.createPhotoUploadLink(auth.coachId,
+    { recipeId: String((await recipes.findRecipe(a))._id) }));
+
+  tool('get_recipe_photo_status', 'read', {
+    title: 'Check a recipe photo',
+    description: 'Whether the photo is on the recipe, and whether an upload link is still open.',
+    inputSchema: { ...recipeRef },
+  }, async (a) => photos.recipePhotoStatus(
+    { recipeId: String((await recipes.findRecipe(a))._id) }));
 
   // ── Clients, read-only ─────────────────────────────────────────────────────
   tool('get_user_overview', 'read', {

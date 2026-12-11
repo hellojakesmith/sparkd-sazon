@@ -25,6 +25,7 @@ const sazon = require('../services/sazon/sazonService');
 const ingredientsSvc = require('../services/sazon/ingredients');
 const { SCALE_MIN, SCALE_MAX } = require('../services/sazon/config');
 const { ToolError, invalid, toToolError, errorPayload } = require('./errors');
+const foodsSvc = require('./foods');
 
 // Tool names owned by sibling MCP modules, referenced in next-step text.
 // Keep in sync with server.js registrations (foods.js / photos.js).
@@ -45,9 +46,20 @@ const menuOrder = (a, b) =>
   (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name);
 
 /** Serialized recipe + MCP-only fields the app serializer does not carry. */
+async function incompleteFoods(ingredients) {
+  const foods = await GetSparkdFood.find({
+    gsId: { $in: (ingredients || []).map((i) => i.foodId) }, nutritionIncomplete: true,
+  }).lean();
+  return foods.map((f) => ({ foodId: f.gsId, name: f.name, missing: f.missingNutritionFields || [] }));
+}
+const incompleteWarnings = (list) => (list || []).map((f) =>
+  `"${f.name}" has an incomplete label (missing ${f.missing.join(', ')}): macros shown are incomplete, nothing was estimated, and publishing is blocked until update_food completes it.`);
+
 async function present(raw) {
   const out = await sazon.serializeCoachRecipe(raw);
+  const incomplete = await incompleteFoods(raw.ingredients);
   return {
+    ...(incomplete.length ? { macrosIncomplete: true, incompleteFoods: incomplete } : {}),
     ...out,
     externalId: raw.externalId || null,
     sortOrder: raw.sortOrder ?? null,
@@ -72,6 +84,7 @@ async function menuRow(raw, position) {
       hasPhoto: full.hasPhoto,
       baseMacros: full.macros,
       ingredientCount: full.ingredients.length,
+      ...(full.macrosIncomplete ? { macrosIncomplete: true, incompleteFoods: full.incompleteFoods } : {}),
       updatedAt: full.updatedAt,
     };
   } catch (err) {
@@ -113,7 +126,16 @@ async function getMenu({ tab } = {}) {
 
 async function searchFoods({ query, limit = 25 } = {}) {
   const foods = await sazon.searchCoachFoods(query || '');
-  return { foods: foods.slice(0, limit), count: Math.min(foods.length, limit), truncated: foods.length > limit };
+  const flags = new Map((await GetSparkdFood.find({ gsId: { $in: foods.map((f) => f.foodId) } })
+    .select('gsId nutritionIncomplete missingNutritionFields').lean()).map((f) => [f.gsId, f]));
+  const out = foods.map((f) => {
+    const flag = flags.get(f.foodId);
+    if (!flag?.nutritionIncomplete) return f;
+    const missing = flag.missingNutritionFields || [];
+    return { ...f, ...Object.fromEntries(missing.map((k) => [k, null])),
+      nutritionIncomplete: true, missingNutritionFields: missing };
+  });
+  return { foods: out.slice(0, limit), count: Math.min(out.length, limit), truncated: out.length > limit };
 }
 
 async function getFood({ foodId }) {
@@ -125,7 +147,10 @@ async function getFood({ foodId }) {
   }
   return {
     foodId: f.gsId, name: f.name, brand: f.brand || '', aliases: f.aliases || [],
-    calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat,
+    ...Object.fromEntries(['calories', 'protein', 'carbs', 'fat']
+      .map((k) => [k, (f.missingNutritionFields || []).includes(k) ? null : f[k]])),
+    nutritionIncomplete: f.nutritionIncomplete === true,
+    ...((f.missingNutritionFields || []).length ? { missingNutritionFields: f.missingNutritionFields } : {}),
     fiber: f.fiber || 0, servingSize: f.servingSize, servingUnit: f.servingUnit,
     servingNote: f.servingNote || '', isActive: f.isActive !== false,
     note: 'Macros are per servingSize in servingUnit. Recipe ingredient amounts use this unit.',
@@ -256,8 +281,39 @@ async function rawById(id) {
   }
 }
 
-async function getRecipe({ recipeId }) {
-  return present(await rawById(recipeId));
+/**
+ * "The Korean sliders" should just work: resolve a recipe by id OR name.
+ * An exact name wins; otherwise only a clear fuzzy winner, and ambiguity
+ * comes back as a short list to pick from — never a guess between dishes.
+ */
+async function findRecipe({ recipeId, name } = {}, { status = null } = {}) {
+  if (recipeId) return rawById(recipeId);
+  if (!String(name || '').trim()) {
+    throw invalid('Give recipeId or name (the dish as Diana calls it, e.g. "Korean BBQ Chicken Sliders").', { field: 'name' });
+  }
+  const all = await CoachRecipe.find(status ? { status } : {}).lean();
+  const key = (t) => tokensOf(t).join(' ');
+  const exact = all.filter((r) => key(r.name) === key(name));
+  const row = (r) => ({ recipeId: String(r._id), name: r.name, category: r.category, status: r.status });
+  if (exact.length === 1) return exact[0];
+  const scored = (exact.length ? exact.map((r) => ({ food: r, score: 100 }))
+    : all.map((r) => ({ food: r, ...scoreFood(tokensOf(name), r) })).filter((x) => x.score >= 45)
+      .sort((a, b) => b.score - a.score || a.food.name.localeCompare(b.food.name)));
+  const [top, second] = scored;
+  if (top && ((top.score >= 65 && (!second || top.score - second.score >= 10)) || (!second && top.score >= 55))) return top.food;
+  if (scored.length) {
+    throw new ToolError('ambiguous',
+      `"${name}" could be ${scored.slice(0, 5).map((x) => `"${x.food.name}" (${x.food.status})`).join(', ')}. `
+      + 'Ask Diana which one, then call again with that recipeId.',
+      { field: 'name', candidates: scored.slice(0, 5).map((x) => row(x.food)) });
+  }
+  throw new ToolError('not_found',
+    `No ${status ? `${status} ` : ''}recipe matches "${name}". Check get_menu / list_recipes for the name Diana used.`,
+    { field: 'name' });
+}
+
+async function getRecipe({ recipeId, name }) {
+  return present(await findRecipe({ recipeId, name }));
 }
 
 async function listRecipes({ status, category, query, limit = 100 } = {}) {
@@ -312,18 +368,50 @@ async function createRecipeDraft(coachId, { recipe, externalId }) {
   };
 }
 
-async function updateRecipe({ recipeId, patch }) {
-  const before = await rawById(recipeId);
-  if (patch.ingredients) await assertIngredients(patch.ingredients);
-  try {
-    await sazon.updateCoachRecipe(recipeId, patch); // status/externalId are not in the schema
-  } catch (err) {
-    throw toToolError(err) || err;
+/**
+ * Partial spec edit by id or name: any recipe field (serving, category,
+ * instructions, times, ingredients by foodId/name/inline food) plus
+ * ingredientPackages to fix a store pack without resending the recipe.
+ */
+async function updateRecipe(coachId, { recipeId, name, patch }) {
+  const before = await findRecipe({ recipeId, name });
+  const { ingredientPackages, ...fields } = patch || {};
+  if (fields.ingredients) {
+    const { resolved, unresolved } = await resolveIngredients(fields.ingredients, coachId);
+    if (unresolved.length) {
+      throw invalid(
+        `Recipe unchanged: ${unresolved.length} ingredient(s) need a decision — `
+        + unresolved.map((u) => `${u.problem} ${u.nextStep}`).join(' '),
+        { field: 'patch.ingredients', unresolvedIngredients: unresolved });
+    }
+    fields.ingredients = resolved.map((r) => ({ foodId: r.foodId, amount: r.amount, tag: r.tag }));
   }
-  const after = await CoachRecipe.findById(recipeId).lean();
+  if (Object.keys(fields).length) {
+    try {
+      await sazon.updateCoachRecipe(String(before._id), fields); // status/externalId are not in the schema
+    } catch (err) {
+      throw toToolError(err) || err;
+    }
+  }
+  const packageResults = [];
+  for (const entry of ingredientPackages || []) {
+    let foodId = entry.foodId;
+    if (!foodId) {
+      const current = await CoachRecipe.findById(before._id).lean();
+      const foods = await GetSparkdFood.find({ gsId: { $in: current.ingredients.map((i) => i.foodId) } }).lean();
+      const match = foods.find((f) => tokensOf(f.name).join(' ') === tokensOf(entry.name).join(' '))
+        || foods.filter((f) => scoreFood(tokensOf(entry.name), f).score >= 65)[0];
+      if (!match) throw invalid(`ingredientPackages: "${entry.name}" is not an ingredient of "${before.name}". Use its foodId from get_recipe.`, { field: 'patch.ingredientPackages' });
+      foodId = match.gsId;
+    }
+    packageResults.push(await foodsSvc.createIngredient(coachId, { foodId, catalog: { packages: entry.packages } }));
+  }
+  const after = await CoachRecipe.findById(before._id).lean();
+  const recipe = await present(after);
   return {
-    recipe: await present(after),
-    warnings: recipeWarnings(after),
+    recipe,
+    ...(packageResults.length ? { packagesUpdated: packageResults.map((r) => ({ foodId: r.foodId, completeness: r.completeness })) } : {}),
+    warnings: [...recipeWarnings(after), ...incompleteWarnings(recipe.incompleteFoods)],
     note: before.status === 'published'
       ? 'This recipe is ON the menu, so the edit is live for clients choosing it from now on. Days clients already planned keep their snapshot.'
       : 'Draft updated; clients still cannot see it.',
@@ -360,6 +448,14 @@ async function previewScaling({ recipeId, recipe, targets, mealCounts, slotType 
 async function publishProblems(raw) {
   const problems = await ingredientProblems(raw.ingredients);
   if (problems.length) return problems;
+  const incomplete = await incompleteFoods(raw.ingredients);
+  if (incomplete.length) {
+    return incomplete.map((f) => ({
+      foodId: f.foodId,
+      problem: `"${f.name}" has an incomplete label (missing ${f.missing.join(', ')}), so this recipe's macros are not real yet.`,
+      fix: `Complete it with update_food (foodId "${f.foodId}") from lookup_branded_food or Diana's label, then publish. The draft and photo are kept as they are.`,
+    }));
+  }
   try {
     await sazon.previewRecipe({
       recipeId: String(raw._id), targets: EXAMPLE_TARGETS,
@@ -390,8 +486,8 @@ async function setPublished(raw, published) {
   return CoachRecipe.findById(raw._id).lean();
 }
 
-async function publishRecipe({ recipeId }) {
-  const raw = await rawById(recipeId);
+async function publishRecipe({ recipeId, name }) {
+  const raw = await findRecipe({ recipeId, name });
   const after = await setPublished(raw, true);
   return {
     recipe: await present(after),
@@ -401,8 +497,8 @@ async function publishRecipe({ recipeId }) {
   };
 }
 
-async function unpublishRecipe({ recipeId }) {
-  const raw = await rawById(recipeId);
+async function unpublishRecipe({ recipeId, name }) {
+  const raw = await findRecipe({ recipeId, name });
   const after = await setPublished(raw, false);
   return {
     recipe: await present(after),
@@ -460,7 +556,10 @@ async function updateMenu({ publishRecipeIds = [], unpublishRecipeIds = [], dryR
     for (const id of ids) {
       try {
         const raw = await rawById(id);
-        if (action === 'publish') await assertIngredients(raw.ingredients);
+        if (action === 'publish') {
+          const problems = await publishProblems(raw);
+          if (problems.length) throw invalid(problems.map((x) => `${x.problem} ${x.fix}`).join(' '), { problems });
+        }
         plan.push({
           action, recipeId: String(raw._id), name: raw.name, category: raw.category,
           tab: tabForCategory(raw.category),
@@ -712,8 +811,8 @@ async function replaceRecipe({ newRecipeId, oldRecipeId, dryRun = true, keepMenu
  * or deleting either recipe deletes its GridFS file unconditionally
  * (sazonRoutes), which would break the other dish's photo.
  */
-async function duplicateRecipe(coachId, { recipeId, name }) {
-  const raw = await rawById(recipeId);
+async function duplicateRecipe(coachId, { recipeId, recipeName, name }) {
+  const raw = await findRecipe({ recipeId, name: recipeName });
   let copyName = String(name || '').trim();
   if (!copyName) {
     const taken = new Set((await CoachRecipe.find({ coachId }).select('name').lean())
@@ -756,8 +855,22 @@ async function duplicateRecipe(coachId, { recipeId, name }) {
  * recipe already show as unavailable; the counts are reported, and no
  * client record is rewritten.
  */
-async function deleteDraftRecipe({ recipeId }) {
-  const raw = await rawById(recipeId);
+async function deleteDraftRecipe({ recipeId, name }) {
+  // By name, drafts only: "delete the sliders draft" must never land on a
+  // similar live dish. A live-only match says so instead of deleting.
+  let raw;
+  if (!recipeId && name) {
+    try { raw = await findRecipe({ name }, { status: 'draft' }); } catch (err) {
+      if (err.code !== 'not_found') throw err;
+      const live = await findRecipe({ name }).catch(() => null);
+      if (live) {
+        throw new ToolError('conflict',
+          `"${live.name}" is ON the menu, not a draft, so nothing was deleted. unpublish_recipe it first if Diana really wants it gone.`,
+          { recipeId: String(live._id) });
+      }
+      throw err;
+    }
+  } else raw = await rawById(recipeId);
   if (raw.externalId) {
     // Lazy: menuData pulls in the whole book JSON; only this path needs it.
     const { MENU } = require('../data/menu/menuData');
@@ -824,7 +937,7 @@ const foodCandidate = (f) => ({
 function scoreFood(queryTokens, food) {
   const query = queryTokens.join(' ');
   let best = { score: 0, matchedBy: null };
-  for (const [text, kind] of [[food.name, 'name'], ...(food.aliases || []).map((a) => [a, 'alias'])]) {
+  for (const [text, kind] of [[food.name, 'name'], ...(food.brand ? [[`${food.brand} ${food.name}`, 'brand_name']] : []), ...(food.aliases || []).map((a) => [a, 'alias'])]) {
     const tokens = tokensOf(text);
     if (!tokens.length) continue;
     const norm = tokens.join(' ');
@@ -851,7 +964,26 @@ function scoreFood(queryTokens, food) {
  * winner (score >= 65 and >= 10 ahead of the runner-up); everything else
  * comes back unresolved with candidates and the next tool.
  */
-async function resolveIngredients(ingredients) {
+async function resolveIngredients(inputIngredients, coachId = null) {
+  const ingredients = inputIngredients.map((i) => ({ ...i }));
+  // Inline foods first: a missing branded item with its label (from
+  // lookup_branded_food, Diana, or a screenshot) is created in this same
+  // call — deduped by foods.js, pack included — not a separate round trip.
+  const inlineErrors = new Map();
+  for (const [index, ing] of ingredients.entries()) {
+    if (!ing.food || ing.foodId) continue;
+    try {
+      const made = await foodsSvc.createIngredient(coachId, {
+        food: { ...(ing.name ? { name: ing.name } : {}), ...ing.food },
+        ...(ing.packages ? { catalog: { packages: ing.packages } } : {}),
+      });
+      ing.foodId = made.foodId; ing._inline = made;
+    } catch (err) {
+      const e = toToolError(err);
+      if (!e) throw err;
+      inlineErrors.set(index, e);
+    }
+  }
   const givenIds = ingredients.map((i) => i.foodId).filter(Boolean);
   const byId = new Map((givenIds.length
     ? await GetSparkdFood.find({ gsId: { $in: givenIds } }).lean() : []).map((f) => [f.gsId, f]));
@@ -862,13 +994,17 @@ async function resolveIngredients(ingredients) {
   ingredients.forEach((ing, index) => {
     const input = { foodId: ing.foodId || null, name: ing.name || null, amount: ing.amount, unit: ing.unit || null, tag: ing.tag };
     const fail = (status, problem, nextStep, extra = {}) => unresolved.push({ index, input, status, problem, nextStep, ...extra });
+    if (inlineErrors.has(index)) {
+      const e = inlineErrors.get(index);
+      return fail('invalid_inline_food', e.message, e.details?.nextStep || 'Fix the inline food and call again.');
+    }
     if (!Number.isFinite(Number(ing.amount)) || Number(ing.amount) <= 0) {
       return fail('invalid_amount', `ingredients[${index}] needs a positive amount (got ${ing.amount}).`,
         'Set the base amount for one serving, in the food\'s servingUnit, and call add_recipe again.');
     }
     let food = null; let matchedBy = null;
     if (ing.foodId) {
-      food = byId.get(ing.foodId); matchedBy = 'foodId';
+      food = byId.get(ing.foodId); matchedBy = ing._inline ? 'inline_food' : 'foodId';
       if (!food) {
         return fail('unknown_food_id', `ingredients[${index}].foodId "${ing.foodId}" is not in the food database.`,
           `search_foods for a real foodId (never invent one), pass the ingredient by name instead, or add the food with ${CREATE_INGREDIENT_TOOL}.`);
@@ -892,7 +1028,7 @@ async function resolveIngredients(ingredients) {
           { candidates: scored.slice(0, 5).map((x) => foodCandidate(x.food)) });
       } else {
         return fail('unmatched', `ingredients[${index}] "${ing.name}" is not in the food database.`,
-          `Add it with ${CREATE_INGREDIENT_TOOL} (real label/USDA macros, never invented), then call add_recipe again — or try search_foods with different wording first.`,
+          `Try lookup_branded_food for its label, then call add_recipe again with that label inline as the ingredient's food (or ${CREATE_INGREDIENT_TOOL}). Not found anywhere and Diana only knows calories? Inline food with allowIncomplete=true and the serving drafts it honestly.`,
           scored.length ? { candidates: scored.slice(0, 5).map((x) => foodCandidate(x.food)) } : {});
       }
     } else {
@@ -908,8 +1044,17 @@ async function resolveIngredients(ingredients) {
     resolved.push({
       index, input, foodId: food.gsId, name: food.name, matchedBy,
       amount: Number(ing.amount), unit: food.servingUnit, tag: ing.tag || 'fixed',
+      ...(food.nutritionIncomplete ? { nutritionIncomplete: true, missing: food.missingNutritionFields || [] } : {}),
+      ...(ing._inline ? { createdFood: ing._inline.created } : {}),
     });
   });
+  for (const r of resolved) {
+    const ing = ingredients[r.index];
+    if (ing.packages && !ing._inline) {
+      await foodsSvc.createIngredient(coachId, { foodId: r.foodId, catalog: { packages: ing.packages } });
+      r.packagesUpdated = true;
+    }
+  }
   return { resolved, unresolved };
 }
 
@@ -947,7 +1092,7 @@ async function addRecipe(coachId, { recipe, externalId, publish = false, allowPa
   if (!recipe?.ingredients?.length) {
     throw invalid('recipe.ingredients needs at least one ingredient ({foodId or name, amount, tag}).', { field: 'recipe.ingredients' });
   }
-  const { resolved, unresolved } = await resolveIngredients(recipe.ingredients);
+  const { resolved, unresolved } = await resolveIngredients(recipe.ingredients, coachId);
   const similar = await similarRecipes(recipe.name);
   const similarNote = similar.length
     ? `Similar dish already exists: ${similar.map((x) => `"${x.name}" (${x.onMenu ? 'ON the menu' : 'draft'}, ${x.id})`).join('; ')}. If Diana means this to take its place, use replace_recipe instead of leaving both live.`
@@ -974,7 +1119,7 @@ async function addRecipe(coachId, { recipe, externalId, publish = false, allowPa
   }
 
   const completeness = await ingredientsSvc.validateCompleteness(resolved.map((r) => r.foodId));
-  const warnings = [...recipeWarnings(clean),
+  const warnings = [...recipeWarnings(clean), ...incompleteWarnings(out.recipe.incompleteFoods),
     ...(unresolved.length ? [`Partial draft: ${unresolved.length} ingredient(s) were left out (${unresolved.map((u) => u.input.name || u.input.foodId).join(', ')}). Add them with update_recipe once resolved; a partial recipe is never published by add_recipe.`] : []),
     ...(similarNote ? [similarNote] : [])];
   let recipeOut = out.recipe; let published = false; let publishError = null;
@@ -1005,10 +1150,320 @@ async function addRecipe(coachId, { recipe, externalId, publish = false, allowPa
   };
 }
 
+
+// ── One call from Diana's meal screenshot ────────────────────────────────────
+//
+// Her real input (2026-12-10): a recipe photo plus a tracker screenshot —
+// "MEAL 2, 419 cal, C48 F11 P58; Chicken Breast 155g cooked 211; Low-Carb
+// Lifestyle Burger Buns, Higher Harvest by H-E-B, 2 bun, 120; Zero Sugar
+// Korean BBQ Sauce, G Hughes, 35g, 22; Light Mayonnaise, Hellmann's, 20g,
+// 47; Cabbage 80g, 20". That is ONE flow, not a label interrogation:
+// app foods first (the screenshot's item calories disambiguate raw/cooked
+// and reject a wrong generic), then Open Food Facts / USDA for the branded
+// items, missing foods and packs created where a source states them, the
+// screenshot's item calories kept with the lookup's macros, computed vs
+// printed totals reconciled and flagged — never a stop. Macros no source
+// states are flagged incomplete (draft continues, publishing blocked,
+// printed totals stored); per-item P/C/F is never invented or back-solved
+// from the totals. Only a truly ambiguous item asks one question.
+
+const shotUnit = (u) => {
+  const k = canonicalUnit(u || 'g');
+  return k.length > 2 && k.endsWith('s') && !k.endsWith('ss') ? k.slice(0, -1) : k;
+};
+const calClose = (actual, stated, tolerance = 0.35) =>
+  !stated || Math.abs(actual - stated) <= Math.max(30, stated * tolerance);
+const round1 = (v) => Math.round(v * 10) / 10;
+
+function packageFromQuantity(candidate, ing) {
+  // Package text Claude read in the photo wins over the database's.
+  const q = String(ing.packageQuantity || candidate?.packageQuantity || '');
+  const unit = shotUnit(ing.unit);
+  const count = q.match(/(\d+)\s*(?:ct|count|buns?|slices?|pack)/i);
+  if (count && !['g', 'ml'].includes(unit)) return [{ unitsPerPackage: Number(count[1]) }];
+  const mass = q.match(/([\d.]+)\s*(g|ml)\b/i) || q.match(/([\d.]+)\s*(kg|oz|l)\b/i);
+  if (!mass) return null;
+  const grams = Number(mass[1]) * { kg: 1000, g: 1, oz: 28.3495, ml: 1, l: 1000 }[mass[2].toLowerCase()];
+  if (unit === 'g') return [{ netGrams: Math.round(grams) }];
+  if (unit === 'ml') return [{ netMl: Math.round(grams) }];
+  // "368 g" of 46 g buns is 8 to a pack — arithmetic on stated numbers,
+  // only when it lands on a whole count.
+  const serving = candidate.suggestedFood;
+  if (serving.servingUnit === 'g' && serving.servingSize) {
+    const n = grams / serving.servingSize;
+    if (n >= 2 && n <= 24 && Math.abs(n - Math.round(n)) < 0.1) return [{ unitsPerPackage: Math.round(n) }];
+  }
+  return null;
+}
+
+/** A lookup label restated in the screenshot's unit, or null if the source
+ * does not state enough to convert honestly. */
+function foodFromCandidate(candidate, ing) {
+  const f = candidate.suggestedFood;
+  const unit = shotUnit(ing.unit);
+  let factor; let servingSize; let servingUnit;
+  if (['g', 'ml'].includes(unit)) {
+    if (f.servingUnit !== unit || !f.servingSize) return null;
+    factor = 100 / f.servingSize; servingSize = 100; servingUnit = unit;
+  } else {
+    // A count (2 buns): the candidate's serving must be one of them — its
+    // serving text says so, or its serving calories match the screenshot's
+    // per-item calories. Otherwise we would be guessing what a serving is.
+    const perItem = ing.calories ? ing.calories / ing.amount : null;
+    const named = new RegExp(`\\b1\\s*${unit}`).test(String(f.servingNote || '').toLowerCase())
+      || canonicalUnit(f.servingUnit) === unit;
+    if (!named && !(perItem && f.calories && calClose(f.calories / (canonicalUnit(f.servingUnit) === unit ? f.servingSize : 1), perItem))) return null;
+    factor = canonicalUnit(f.servingUnit) === unit ? 1 / f.servingSize : 1;
+    servingSize = 1; servingUnit = unit;
+  }
+  const food = {
+    name: ing.name, ...(ing.brand || candidate.brand ? { brand: ing.brand || candidate.brand } : {}),
+    servingSize, servingUnit,
+    servingNote: `${candidate.labelBasis}${f.servingNote ? `; ${f.servingNote}` : ''}${ing.labelClaims ? `; package: ${ing.labelClaims}` : ''}`,
+    ...(candidate.barcode ? { barcode: String(candidate.barcode) } : {}),
+  };
+  for (const k of ['protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium']) {
+    if (f[k] !== undefined && f[k] !== null) food[k] = round1(f[k] * factor);
+  }
+  // Diana's tracker calories for the item win; the macros are the lookup's.
+  food.calories = ing.calories
+    ? round1(['g', 'ml'].includes(unit) ? (ing.calories / ing.amount) * 100 : ing.calories / ing.amount)
+    : (f.calories !== undefined ? round1(f.calories * factor) : undefined);
+  if (['protein', 'carbs', 'fat'].some((k) => food[k] === undefined)) food.allowIncomplete = true;
+  return food;
+}
+
+async function planScreenshotIngredient(ing, pool, lookupExternal) {
+  const unit = shotUnit(ing.unit);
+  const query = [ing.brand, ing.name].filter(Boolean).join(' ');
+  const app = pool
+    .map((f) => ({ f, score: Math.max(scoreFood(tokensOf(`${ing.name} ${ing.note || ''}`), f).score, scoreFood(tokensOf(query), f).score) }))
+    .filter((x) => x.score >= 60 && shotUnit(x.f.servingUnit) === unit && !x.f.nutritionIncomplete)
+    .map((x) => ({ ...x, calories: (x.f.calories * ing.amount) / x.f.servingSize }))
+    .filter((x) => calClose(x.calories, ing.calories))
+    .sort((a, b) => b.score - a.score
+      || Math.abs(a.calories - (ing.calories || 0)) - Math.abs(b.calories - (ing.calories || 0)));
+  if (app.length) {
+    const [top, second] = app;
+    const rival = second && top.score - second.score < 10
+      && ['protein', 'carbs', 'fat'].some((k) =>
+        Math.abs((top.f[k] * ing.amount) / top.f.servingSize - (second.f[k] * ing.amount) / second.f.servingSize) > 5);
+    if (rival && !ing.calories) {
+      return { question: { ingredient: ing.name, options: app.slice(0, 3).map((x) => foodCandidate(x.f)),
+        ask: `Which ${ing.name} — ${app.slice(0, 3).map((x) => `"${x.f.name}"`).join(' or ')}?` } };
+    }
+    return { foodId: top.f.gsId, food: top.f, source: 'app', matchedName: top.f.name, packages: packageFromQuantity(null, ing) };
+  }
+
+  const words = String(ing.name).split(/\s+/);
+  const { candidates, sources } = await lookupExternal({
+    query, barcode: ing.barcode || null, limit: 8,
+    // No two-word tail: "H-E-B Chile Lime" returns pita chips and cookies.
+    fallbackQueries: [ing.name,
+      ...(ing.brand ? [`${ing.brand} ${words.slice(-3).join(' ')}`, `${ing.brand} ${words.slice(0, 3).join(' ')}`] : [])],
+  });
+  const usable = candidates
+    .map((c) => {
+      // "Zero Sugar Korean BBQ Sauce" vs the label's "Korean Style BBQ
+      // Sauce": word overlap, not phrase score, is what recognises it
+      // (item calories below still have to agree).
+      const want = tokensOf(ing.name);
+      const have = new Set(tokensOf(c.name));
+      const overlap = want.length ? (want.filter((w) => have.has(w)).length / want.length) * 100 : 0;
+      // Brand must agree ("Higher Harvest by H-E-B" ~ "H-E-B": one token set
+      // inside the other). A wrong-brand or wrong-flavor label is worse than
+      // an incomplete draft: without screenshot calories to corroborate,
+      // only a near-exact product name is accepted.
+      const brandWant = tokensOf(ing.brand).filter((w) => !['by', 'the'].includes(w));
+      const brandHave = tokensOf(c.brand);
+      const brandOk = !brandWant.length
+        || brandWant.every((w) => brandHave.includes(w))
+        || (brandHave.length > 0 && brandHave.every((w) => brandWant.includes(w)));
+      const barcodeOk = ing.barcode && String(c.barcode || '').replace(/^0+/, '') === String(ing.barcode).replace(/^0+/, '');
+      return { c, food: foodFromCandidate(c, ing), overlap, brandOk, barcodeOk,
+        // Overlap recognises it; phrase score penalises extra words, so
+        // "Light Mayonnaise" beats "Light Dressing French Style Mayonnaise".
+        score: overlap * 0.7 + scoreFood(tokensOf(ing.name), c).score * 0.3 };
+    })
+    .filter((x) => x.food && (x.barcodeOk || (x.brandOk && x.overlap >= (ing.calories ? 50 : 80))))
+    .map((x) => ({ ...x, lookupCalories: x.c.suggestedFood.calories === undefined ? null
+      : ['g', 'ml'].includes(unit)
+        ? (x.c.suggestedFood.calories / x.c.suggestedFood.servingSize) * ing.amount
+        : x.c.suggestedFood.calories * ing.amount }))
+    .filter((x) => x.lookupCalories === null || calClose(x.lookupCalories, ing.calories, 0.5))
+    .sort((a, b) => Number(b.c.complete) - Number(a.c.complete) || b.score - a.score
+      || Math.abs((a.lookupCalories || 0) - (ing.calories || 0)) - Math.abs((b.lookupCalories || 0) - (ing.calories || 0)));
+  if (usable.length) {
+    const top = usable[0];
+    return {
+      create: top.food, packages: packageFromQuantity(top.c, ing),
+      source: top.c.source, matchedName: `${top.c.brand} ${top.c.name}`.trim(),
+      sourceUrl: top.c.sourceUrl, complete: top.c.complete, lookupSources: sources,
+    };
+  }
+  // No exact label anywhere: draft it anyway with what is known (screenshot
+  // calories, or a photo's product + package text) and flag the rest. A
+  // close flavor or another brand is never substituted silently.
+  return {
+    create: {
+      name: ing.name, ...(ing.brand ? { brand: ing.brand } : {}),
+      ...(ing.calories ? { calories: round1(['g', 'ml'].includes(unit) ? (ing.calories / ing.amount) * 100 : ing.calories / ing.amount) } : {}),
+      servingSize: ['g', 'ml'].includes(unit) ? 100 : 1, servingUnit: unit,
+      servingNote: [ing.calories ? 'calories from Diana\'s meal screenshot' : 'product photo only',
+        ing.labelClaims, 'label lookup found no exact macros'].filter(Boolean).join('; '),
+      ...(ing.barcode ? { barcode: String(ing.barcode) } : {}),
+      allowIncomplete: true,
+    },
+    packages: packageFromQuantity(null, ing),
+    source: ing.calories ? 'screenshot_calories_only' : 'photo_only_incomplete',
+    complete: false, lookupSources: sources,
+  };
+}
+
+async function addRecipeFromScreenshot(coachId, args = {}, deps = {}) {
+  const { name, category, printedTotals, ingredients } = args;
+  if (!ingredients?.length) throw invalid('ingredients needs the screenshot lines ({name, brand?, amount, unit, calories}).', { field: 'ingredients' });
+  const lookupExternal = deps.lookupExternal || require('./foodLookup').lookupExternal;
+  const pool = await GetSparkdFood.find({ isActive: true }).lean();
+  const plans = [];
+  for (const ing of ingredients) plans.push({ ing, ...(await planScreenshotIngredient(ing, pool, lookupExternal)) });
+
+  const questions = plans.filter((x) => x.question).map((x) => x.question);
+  if (questions.length) {
+    return {
+      created: false, needsConfirmation: true, questions,
+      note: 'One quick question for Diana (above), then call again with her answer in the ingredient name. Nothing was written.',
+    };
+  }
+
+  const detail = []; const recipeIngredients = [];
+  for (const plan of plans) {
+    const { ing } = plan;
+    if (plan.unresolved) {
+      detail.push({ name: ing.name, source: 'unresolved', flag: 'No app food, no label, no screenshot calories — left out of the draft, add it with update_recipe.' });
+      continue;
+    }
+    let food = plan.food; let createdFood = false;
+    if (plan.create) {
+      const made = await foodsSvc.createIngredient(coachId, {
+        food: plan.create, ...(plan.packages ? { catalog: { packages: plan.packages } } : {}),
+      });
+      createdFood = made.created;
+      food = await GetSparkdFood.findOne({ gsId: made.foodId }).lean();
+    }
+    if (!plan.create && plan.packages) {
+      await foodsSvc.createIngredient(coachId, { foodId: food.gsId, catalog: { packages: plan.packages } });
+    }
+    const amount = Number(ing.amount);
+    const row = {
+      name: ing.name, brand: ing.brand || null, amount, unit: shotUnit(ing.unit),
+      screenshotCalories: ing.calories ?? null,
+      computedCalories: round1((food.calories * amount) / food.servingSize),
+      source: plan.source, matchedName: plan.matchedName || food.name, foodId: food.gsId,
+      ...(createdFood ? { createdFood: true } : {}),
+      ...(plan.packages ? { package: plan.packages } : {}),
+      ...(plan.sourceUrl ? { sourceUrl: plan.sourceUrl } : {}),
+      ...(food.nutritionIncomplete
+        ? { nutritionIncomplete: true, missing: food.missingNutritionFields || [],
+            flag: 'No source states these macros — flagged, not estimated. Publishing is blocked until the label is completed.' }
+        : {}),
+    };
+    detail.push(row);
+    recipeIngredients.push({ foodId: food.gsId, amount, tag: ing.tag || null, _food: food, _row: row });
+  }
+  if (!recipeIngredients.length) {
+    throw invalid('No screenshot ingredient could be resolved. Check the lines and call again.', { field: 'ingredients' });
+  }
+  // Tags Diana/Claude did not state: the biggest stated contributor of each
+  // macro moves for it, the rest stay fixed. Reported, easy to change.
+  for (const [tag, key] of [['protein', 'protein'], ['carb', 'carbs'], ['fat', 'fat']]) {
+    if (recipeIngredients.some((i) => i.tag === tag)) continue;
+    // Count items (a bun) stay fixed unless Claude tagged them.
+    const best = recipeIngredients.filter((i) => !i.tag && ['g', 'ml'].includes(shotUnit(i._row.unit)))
+      .sort((a, b) => (b._food[key] * b.amount) / b._food.servingSize - (a._food[key] * a.amount) / a._food.servingSize)[0];
+    if (best && (best._food[key] * best.amount) / best._food.servingSize > 0) best.tag = tag;
+  }
+  recipeIngredients.forEach((i) => { i.tag = i.tag || 'fixed'; i._row.tag = i.tag; delete i._food; delete i._row; });
+
+  const out = await createRecipeDraft(coachId, {
+    recipe: {
+      name, category,
+      ...(args.description ? { description: args.description } : {}),
+      ...(args.eligibleCategories ? { eligibleCategories: args.eligibleCategories } : {}),
+      ...(args.instructions ? { instructions: args.instructions } : {}),
+      ...(args.prepTimeMinutes !== undefined ? { prepTimeMinutes: args.prepTimeMinutes } : {}),
+      ...(args.cookTimeMinutes !== undefined ? { cookTimeMinutes: args.cookTimeMinutes } : {}),
+      ...(args.servingsMade !== undefined ? { servingsMade: args.servingsMade } : {}),
+      ...(args.servingDefinition ? { servingDefinition: args.servingDefinition }
+        : recipeIngredients.length === 1 ? { servingDefinition: `${recipeIngredients[0].amount} ${detail[0].unit}` } : {}),
+      ...(args.tags ? { tags: args.tags } : {}),
+      ingredients: recipeIngredients,
+    },
+    externalId: args.externalId,
+  });
+  const recipe = out.recipe;
+  let reconciliation = null;
+  if (printedTotals) {
+    const keys = ['calories', 'protein', 'carbs', 'fat'];
+    const differences = Object.fromEntries(keys.filter((k) => printedTotals[k] !== undefined)
+      .map((k) => [k, round1(recipe.macros[k] - printedTotals[k])]));
+    const flags = keys.filter((k) => printedTotals[k]
+      && Math.abs(differences[k]) > Math.max(k === 'calories' ? 25 : 5, printedTotals[k] * 0.1))
+      .map((k) => `${k}: computed ${recipe.macros[k]} vs screenshot ${printedTotals[k]} (${differences[k] > 0 ? '+' : ''}${differences[k]})`);
+    reconciliation = {
+      printedTotals, computedMacros: recipe.macros, differences,
+      ...(recipe.macrosIncomplete ? { computedIncomplete: true } : {}),
+      flags,
+      note: flags.length
+        ? 'Variance flagged, not blocking: the screenshot totals are stored on the draft, and the app scales from ingredient labels. Mention it to Diana in one line; do not adjust foods to force a match.'
+        : 'Computed macros line up with the screenshot totals.',
+    };
+    if (out.created) {
+      await CoachRecipe.updateOne({ _id: recipe.id }, {
+        $set: {
+          statedMacros: { ...printedTotals, source: 'meal screenshot' },
+          variancePercent: printedTotals.calories
+            ? round1(((recipe.macros.calories - printedTotals.calories) / printedTotals.calories) * 100) : null,
+          reviewFlags: [...flags, ...detail.filter((d) => d.flag).map((d) => `${d.name}: ${d.flag}`)],
+        },
+      });
+    }
+  }
+  const similar = (await similarRecipes(name)).filter((x) => x.id !== recipe.id);
+  let photoUploadLink = null;
+  try {
+    photoUploadLink = (await require('./photos').createPhotoUploadLink(coachId, { recipeId: recipe.id })).uploadLink;
+  } catch (_) { /* link tool can be called next; the draft is the point */ }
+  const live = similar.find((x) => x.onMenu);
+  const photoLine = detail.length === 1
+    ? `I read ${detail[0].amount} ${detail[0].unit} of ${[detail[0].brand, detail[0].name].filter(Boolean).join(' ')} as a ${category}`
+    : null;
+  return {
+    created: out.created, ...(out.existing ? { existing: true } : {}),
+    recipe, ingredients: detail, reconciliation, similarRecipes: similar,
+    warnings: [...(out.warnings || []).filter((w) => recipeIngredients.length > 1 || !/tagged ingredient/.test(w)),
+      ...incompleteWarnings(recipe.incompleteFoods)],
+    photoUploadLink,
+    oneQuestion: args.source === 'photo' && photoLine
+      ? (recipe.macrosIncomplete
+        ? `Ask Diana ONE question only, everything together: "${photoLine} and drafted it — lookup found no exact label, so it cannot publish until that is completed. Is the amount and category right?"`
+        : `Ask Diana ONE question only, everything together: "${photoLine} — publish it once the photo is in, or keep it a draft?"`)
+      : live
+        ? `Ask Diana one question: replace the live "${live.name}" with this, or publish it as a new dish?`
+        : 'Ask Diana one question: publish it once the photo is in, or keep it a draft?',
+    note: 'Draft saved in one call — do not ask Diana for any label. Send her photoUploadLink in one short line '
+      + '(tap, pick the recipe photo, done), mention any reconciliation flag plainly, then ask the oneQuestion. '
+      + 'Replace/publish only on her yes; an incomplete label blocks publishing until completed.',
+  };
+}
+
+
 module.exports = {
   TABS, tabForCategory, menuOrder, EXAMPLE_TARGETS, EXAMPLE_COUNTS,
   getMenu, searchFoods, getFood, validateRecipe, getRecipe, listRecipes,
   createRecipeDraft, updateRecipe, previewScaling, publishRecipe,
   unpublishRecipe, reorderMenu, updateMenu, importRecipes,
-  replaceRecipe, duplicateRecipe, deleteDraftRecipe, addRecipe, publishProblems,
+  replaceRecipe, duplicateRecipe, deleteDraftRecipe, addRecipe, publishProblems, findRecipe,
+  addRecipeFromScreenshot,
+  _internals: { resolveIngredients, scoreFood, tokensOf, incompleteFoods, planScreenshotIngredient, foodFromCandidate },
 };

@@ -61,6 +61,8 @@ not in the database yet:
 | Tool | What it does |
 | --- | --- |
 | `search_foods`, `get_food` | Real food-database records |
+| `lookup_branded_food` | App first, then Open Food Facts / USDA branded labels by barcode or brand+name. Writes nothing; a complete match needs only Diana's quick yes |
+| `add_recipe_from_screenshot` | **Photo + meal screenshot in one call:** lines as shown plus printed totals; app match, branded lookup, missing foods/packs created, variance/incomplete flagged not blocking, draft + photo link + one question back. Photo only works too (bag + plate on a scale): Claude reads product/package/scale, `source="photo"`, one question covering amount/category/publish; no exact label = incomplete draft, a close flavor is never substituted |
 | `create_food` | Add a custom/branded food from Diana's label. The same barcode or name + brand returns the existing food with any label differences instead of making a duplicate or quietly overwriting it; re-adding a coach food she archived brings it back |
 | `update_food` | Correct a food in place, seeded foods included, and report every recipe that uses it. A nutrition correction is live for future picks; days already planned keep their snapshot. Changing the serving size/unit of a food recipes use needs explicit confirmation, because it rescales those recipes |
 | `create_ingredient` | **One call for a new ingredient:** an existing foodId or a new label, plus its shopping catalog — aisle, raw/cooked, default macro role, conversions, the real retail package and purchase form. Says plainly whether groceries can shop it in packages or only show exact amounts |
@@ -73,7 +75,8 @@ Recipe photos — Claude finishes the upload itself, in this order:
 
 | Tool | What it does |
 | --- | --- |
-| `create_recipe_photo_upload_url` | **Primary path.** A one-time signed upload URL (15 minutes, this one recipe only) plus the exact `curl` command, for macOS/Linux and PowerShell, so a Claude client that can see the file and run a command sends the raw file directly — no image bytes through the chat. A refused file does not burn the URL; a successful upload does |
+| `create_recipe_photo_upload_link` | **Phone path.** One-time, one-hour link to a simple page: Diana taps it, picks the photo, done. No login; iPhone HEIC is re-encoded in the browser, big photos shrink, EXIF does not ride along. `get_recipe_photo_status` checks |
+| `create_recipe_photo_upload_url` | **File path.** A one-time signed upload URL (15 minutes, this one recipe only) plus the exact `curl` command, for macOS/Linux and PowerShell, so a Claude client that can see the file and run a command sends the raw file directly — no image bytes through the chat. A refused file does not burn the URL; a successful upload does |
 | `upload_recipe_photo_from_url` | The photo already lives at a direct public HTTPS image URL. The server fetches it with SSRF protection: HTTPS/443 only, public addresses only, redirects re-validated, size and time capped. A web page, share link or login-walled link is refused, not scraped |
 | `upload_recipe_photo_base64` | Small images only (3 MiB decoded), for a client that can attach the bytes programmatically. Claude should never try to type out a photo as base64 |
 | `remove_recipe_photo` | Remove Diana's uploaded photo. On a book recipe the built-in book photo shows again — that photo cannot be switched off, only replaced by uploading another one |
@@ -105,7 +108,7 @@ never burns the 7-day trial):
 | `update_coupon` / `deactivate_coupon` | Edit limits/window, or stop new redemptions (grants are never revoked) |
 | `list_coupon_redemptions` | Who redeemed what, free-until or lifetime |
 
-41 tools total. Plus server instructions, resources (`sazon://coach/guide`,
+45 tools total. Plus server instructions, resources (`sazon://coach/guide`,
 `sazon://coach/schema`) and prompts (`update_the_menu`,
 `import_recipe_batch`, `weekly_client_check`).
 
@@ -157,12 +160,16 @@ never burns the 7-day trial):
   success, target record id, duration — **no arguments or client payloads**),
   kept 365 days.
 
-### Label macros: calories alone are not enough
+### Label macros: lookup first, ask last
 
-This is the one place Claude will stop and ask, on purpose. "The bun is 60
-calories" cannot become a food: the app scales protein, carbs and fat, and
-calories do not say how they split. To add a branded food Diana gives Claude
-either:
+Claude checks the app, then `lookup_branded_food` (Open Food Facts, plus
+USDA branded when `USDA_FDC_API_KEY` is set), and a meal screenshot goes
+through `add_recipe_from_screenshot` in one call. Only when a label is
+truly not found does Diana get asked — and if she only knows the calories,
+`allowIncomplete=true` with the serving drafts the recipe honestly:
+missing macros flagged (never estimated or back-solved from totals),
+printed totals stored, publishing blocked until `update_food` completes
+the label. To complete a branded food Diana gives Claude either:
 
 - the label values — calories, protein, **total carbohydrate (not net
   carbs)** and fat per serving, and what one serving is (for example 1 bun,
@@ -188,7 +195,9 @@ package is never invented to make the list look tidier.
 
 - **JPEG, PNG or WebP, up to 4 MiB** for the signed-URL and from-URL paths
   (3 MiB decoded for base64), at most 10,000 px a side / 50 megapixels.
-- **Phone HEIC/AVIF originals are refused**, as are GIF and SVG. Convert to
+- **On the phone upload page HEIC is fine** (Safari decodes it and the page
+  re-encodes to JPEG). HEIC/AVIF sent by curl/URL/base64 are refused, as are
+  GIF and SVG. Convert to
   JPEG first — the error message carries the exact command, for example on
   macOS `sips -s format jpeg photo.heic --out photo.jpg`.
 - About **1,600 px on the long side** is plenty for a recipe card. Nothing
@@ -220,14 +229,9 @@ package is never invented to make the list look tidier.
 
 ### Honest limits that remain (tools say these too)
 
-- **The MCP cannot reach a file on Diana's phone or laptop by itself.** For
-  a local photo, her Claude client must be able to access the actual file
-  and run the `curl` command (Claude Code, Cowork or a script can; a chat
-  that can only *look* at an attachment may not be able to send its bytes).
-  Otherwise she can give Claude a direct public HTTPS link to the image
-  file, or use a client that can attach a small image programmatically.
-  That is a client limitation, not a missing MCP tool — and a description of
-  the photo, a filename, a share link or a login-walled link is not a photo.
+- **Claude still cannot pull attachment bytes out of a phone chat.** That is
+  what the tap-to-upload link is for: one tap from Diana, pick the photo,
+  done. Curl/URL/base64 remain for files a client can actually reach.
 - No server-side image editing: no resize, crop, HEIC conversion or EXIF
   stripping (see Photo tips). A book photo cannot be removed, only
   overridden, and a book recipe cannot be deleted, only unpublished or
@@ -241,7 +245,7 @@ package is never invented to make the list look tidier.
 - There is no event log: menu views, clicks, swaps/clears and scaling fit at
   pick time are **not tracked**. A "pick" is a recipe snapshot still on a day
   plan in the range.
-- Planner/grocery is current state only (one planner per client: 1/7/30-day
+- Planner/grocery is current state only (one planner per client: 1/3/7-day
   horizon, selections with portion counts, checked items). No history.
 - No weight/activity/health tracking (Planner replaced Progress); optional
   macro-calculator body stats may sit on a profile, and the MCP never reads
@@ -338,6 +342,18 @@ Tests (real SDK client over HTTP + stdio, local Mongo, own throwaway DB):
 ```bash
 SAZON_TEST_MONGODB_URI=mongodb://127.0.0.1:27099/sazon-test npm test
 ```
+
+## Fewer permission prompts (one-time, Diana)
+
+Every tool carries MCP annotations (read-only / destructive / idempotent /
+open-world, human titles) and the essential guide is inline in the server
+instructions, so Claude never needs a separate guide read to start. The
+client still owns the prompts — the server cannot bypass them. One time in
+Claude: **Customize → Connectors → Spark'd Sazon → Tool permissions**, set
+**Read-only tools** to **Always allow**. Routine writes can also be set to
+Always allow if she wants; keep `delete_draft_recipe`, `archive_food` and
+`remove_recipe_photo` on Needs approval. Anything left on Needs approval
+still prompts per call, and a paused thread needs her Allow tap.
 
 ## Example prompts for Diana
 
