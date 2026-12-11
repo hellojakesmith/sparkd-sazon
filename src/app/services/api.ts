@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './apiBase';
+import { PHOTO_TOO_LARGE } from './photoUpload';
 
 interface ApiResponse<T> {
   success: boolean;
@@ -27,6 +28,13 @@ function apiErrorMessage(data: unknown, fallback: string): string {
     if (details.length) return [...new Set(details)].join(' ');
   }
   return (typeof body.message === 'string' && body.message) || fallback;
+}
+
+/** A 413 with no JSON message is Vercel rejecting the body before Express
+ *  (measured 2026-12-11) — say what happened, never "try again" with the
+ *  same file. A JSON 413 from Express keeps its own message. */
+function errorMessage(status: number, data: unknown, fallback: string): string {
+  return apiErrorMessage(data, status === 413 ? PHOTO_TOO_LARGE : fallback);
 }
 
 /** Server error with its machine-readable code (e.g. email_already_registered). */
@@ -120,7 +128,7 @@ class ApiClient {
         }
 
         redirectToPaymentIfRequired(response.status, (data as { code?: string } | null)?.code);
-        throw new ApiError(apiErrorMessage(data, `Request failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
+        throw new ApiError(errorMessage(response.status, data, `Request failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
       }
       if (!data) throw new Error(NETWORK_ERROR);
       return data;
@@ -190,7 +198,7 @@ class ApiClient {
           if (refreshed) return this.postForm<T>(endpoint, form);
         }
         redirectToPaymentIfRequired(response.status, (data as { code?: string } | null)?.code);
-        throw new ApiError(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
+        throw new ApiError(errorMessage(response.status, data, `Upload failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
       }
       if (!data) throw new Error(NETWORK_ERROR);
       return data;
@@ -230,7 +238,7 @@ class ApiClient {
           if (refreshed) return this.patchForm<T>(endpoint, form);
         }
         redirectToPaymentIfRequired(response.status, (data as { code?: string } | null)?.code);
-        throw new ApiError(apiErrorMessage(data, `Upload failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
+        throw new ApiError(errorMessage(response.status, data, `Upload failed (${response.status}). Please try again.`), (data as { code?: string } | null)?.code, response.status);
       }
       if (!data) throw new Error(NETWORK_ERROR);
       return data;

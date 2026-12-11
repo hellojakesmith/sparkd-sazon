@@ -1,4 +1,5 @@
 import { apiClient } from './api';
+import { shrinkPhotoDataUrl } from './photoUpload';
 
 export interface SocialLinks {
   instagram?: string | null;
@@ -138,12 +139,9 @@ export const authService = {
 
   /** Profile photo (moved here from the removed community service). */
   async uploadAvatar(file: File): Promise<string> {
-    const photoBase64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not read that photo'));
-      reader.readAsDataURL(file);
-    });
+    // Shrunk first (photoUpload.ts): a raw phone photo base64'd into JSON
+    // crosses Vercel's body ceiling even faster than multipart does.
+    const photoBase64 = await shrinkPhotoDataUrl(file, { maxDimension: 800, maxBytes: 500_000 });
     const res = await apiClient.post<{ profilePhotoUrl: string }>('/auth/avatar', { photoBase64 });
     if (!res.data?.profilePhotoUrl) throw new Error(res.message ?? 'Failed to upload photo');
     return res.data.profilePhotoUrl;

@@ -19,6 +19,7 @@ export interface MyRecipe {
   id: string;
   name: string;
   mealType: SlotType;
+  photoUrl: string | null;
   items: RecipeItem[];
   totals: Macros & { fiber?: number };
   timesLogged: number;
@@ -75,13 +76,13 @@ export const myRecipeService = {
   async recentFoods(): Promise<RecentFood[]> {
     return unwrap(await apiClient.get<RecentFood[]>('/my-recipes/recent-foods'), 'Could not load your recent foods');
   },
-  async create(name: string, mealType: SlotType, items: StagedItem[]): Promise<MyRecipe> {
-    return unwrap(await apiClient.post<MyRecipe>('/my-recipes', { name, mealType, items }),
+  async create(name: string, mealType: SlotType, items: StagedItem[], photoBase64: string): Promise<MyRecipe> {
+    return unwrap(await apiClient.post<MyRecipe>('/my-recipes', { name, mealType, items, photoBase64 }),
       'Could not save that recipe');
   },
   /** Save foods already logged — the server snapshots her stored meals. */
-  async createFromMeals(name: string, mealType: SlotType, mealIds: string[]): Promise<MyRecipe> {
-    return unwrap(await apiClient.post<MyRecipe>('/my-recipes/from-meals', { name, mealType, mealIds }),
+  async createFromMeals(name: string, mealType: SlotType, mealIds: string[], photoBase64: string): Promise<MyRecipe> {
+    return unwrap(await apiClient.post<MyRecipe>('/my-recipes/from-meals', { name, mealType, mealIds, photoBase64 }),
       'Could not save that recipe');
   },
   async update(id: string, body: { name?: string; mealType?: SlotType; items?: StagedItem[] }): Promise<MyRecipe> {

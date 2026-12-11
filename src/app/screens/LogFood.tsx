@@ -440,8 +440,8 @@ export function LogFood() {
         {saveDialog && (
           <SaveRecipeDialog open items={saveDialog.items} mealType={saveDialog.mealType}
             onClose={() => setSaveDialog(null)}
-            onSave={async (name, mealType) => {
-              await myRecipeService.create(name, mealType, saveDialog.items);
+            onSave={async (name, mealType, photo) => {
+              await myRecipeService.create(name, mealType, saveDialog.items, photo);
               setDone({ ...done, savedName: name });
               setSaveDialog(null);
               void loadFastPaths();
@@ -740,9 +740,9 @@ export function LogFood() {
       {saveDialog && (
         <SaveRecipeDialog open items={saveDialog.items} mealType={saveDialog.mealType}
           onClose={() => setSaveDialog(null)}
-          onSave={async (name, mealType) => {
-            if (saveDialog.mealIds) await myRecipeService.createFromMeals(name, mealType, saveDialog.mealIds);
-            else await myRecipeService.create(name, mealType, saveDialog.items);
+          onSave={async (name, mealType, photo) => {
+            if (saveDialog.mealIds) await myRecipeService.createFromMeals(name, mealType, saveDialog.mealIds, photo);
+            else await myRecipeService.create(name, mealType, saveDialog.items, photo);
             toast.success(`Saved as “${name}” — one tap next time.`);
             setSaveDialog(null);
             void loadFastPaths();

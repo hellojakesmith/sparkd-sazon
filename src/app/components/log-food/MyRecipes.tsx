@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Bookmark, ChevronRight, Loader2, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bookmark, Camera, ChevronRight, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { CARD, MacroLine, MacroNumbers, SLOT_LABELS, fmtAmount } from '../sazon';
+import { CARD, MacroLine, MacroNumbers, RecipePhoto, SLOT_LABELS, fmtAmount } from '../sazon';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -11,6 +11,7 @@ import {
   type MyRecipe, type StagedItem,
 } from '../../services/myRecipeService';
 import type { SlotType } from '../../services/sazonService';
+import { shrinkPhotoDataUrl } from '../../services/photoUpload';
 
 /**
  * Her own recipes, in the logger's fast paths. One tap on Log puts the saved
@@ -47,25 +48,40 @@ export function SaveRecipeDialog({ open, items, mealType, onClose, onSave }: {
   items: StagedItem[];
   mealType: SlotType;
   onClose: () => void;
-  onSave: (name: string, mealType: SlotType) => Promise<void>;
+  onSave: (name: string, mealType: SlotType, photoBase64: string) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [type, setType] = useState<SlotType>(mealType);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
-    setType(mealType); setError(null);
+    setType(mealType); setError(null); setPhoto(null);
     setName(items.length === 1 ? items[0].foodItem.name
       : items.length === 2 ? `${items[0].foodItem.name} + ${items[1].foodItem.name}`.slice(0, 80)
       : `My ${SLOT_LABELS[mealType].toLowerCase()}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // Resize on the phone (also turns iPhone HEIC into JPEG and drops EXIF).
+  const pickPhoto = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (cameraRef.current) cameraRef.current.value = '';
+    if (galleryRef.current) galleryRef.current.value = '';
+    if (!file) return;
+    try {
+      // Shared helper (photoUpload.ts): 1200px, byte-budgeted, HEIC/EXIF handled.
+      setPhoto(await shrinkPhotoDataUrl(file, { maxDimension: 1200, maxBytes: 700_000 })); setError(null);
+    } catch (e) { setError(e instanceof Error ? e.message : 'That photo could not be read — try another one.'); }
+  };
+
   const save = async () => {
-    if (!name.trim() || busy) return;
+    if (!name.trim() || !photo || busy) return;
     setBusy(true); setError(null);
-    try { await onSave(name.trim(), type); }
+    try { await onSave(name.trim(), type, photo); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not save that recipe. Try again.'); }
     finally { setBusy(false); }
   };
@@ -79,13 +95,32 @@ export function SaveRecipeDialog({ open, items, mealType, onClose, onSave }: {
         </DialogHeader>
         <div className="space-y-4">
           <p className="text-sm text-[var(--sazon-muted)] leading-relaxed">
-            Yours only — it never goes on Diana's menu. Next time it's one tap,
-            at these exact amounts.
+            Only on your profile — never on Diana's menu, never seen by anyone
+            else. Next time it's one tap, at these exact amounts.
           </p>
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80}
             placeholder="Name your recipe" aria-label="Recipe name"
             className="h-12 rounded-[16px] bg-[var(--sazon-surface)] border-[var(--sazon-border-soft)] text-[16px] font-bold" />
           <MealTypeChips value={type} onChange={setType} />
+          <div>
+            {photo
+              ? <img src={photo} alt="Your recipe" className="w-full h-44 object-cover rounded-[18px]" />
+              : <div className="rounded-[18px] bg-[var(--sazon-surface)] border border-[var(--sazon-border-soft)] p-5 text-center">
+                  <Camera className="w-6 h-6 mx-auto text-[var(--sazon-burgundy)]" />
+                  <p className="text-sm font-extrabold text-[var(--sazon-espresso)] mt-2">Add a photo</p>
+                  <p className="text-[12.5px] text-[var(--sazon-muted)]">Required — so you recognise it at a glance.</p>
+                </div>}
+            <div className="flex gap-4 mt-3">
+              <button onClick={() => cameraRef.current?.click()} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-burgundy)]">
+                <Camera className="w-4 h-4" /> {photo ? 'Retake' : 'Take a photo'}
+              </button>
+              <button onClick={() => galleryRef.current?.click()} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-muted)]">
+                <ImagePlus className="w-4 h-4" /> Choose one
+              </button>
+            </div>
+            <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void pickPhoto(e.target.files)} />
+            <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickPhoto(e.target.files)} />
+          </div>
           <ul className="divide-y divide-[var(--sazon-border-soft)]">
             {items.map((item, i) => (
               <li key={i} className="py-2 flex items-baseline gap-2 text-sm">
@@ -98,7 +133,7 @@ export function SaveRecipeDialog({ open, items, mealType, onClose, onSave }: {
           </ul>
           <MacroNumbers macros={sumMacros(items)} size="sm" />
           {error && <p className="text-sm font-semibold text-[var(--sazon-burgundy)]">{error}</p>}
-          <Button variant="exotic" className="w-full" disabled={!name.trim() || busy} onClick={() => void save()}>
+          <Button variant="exotic" className="w-full" disabled={!name.trim() || !photo || busy} onClick={() => void save()}>
             {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</> : <><Bookmark className="w-4 h-4" /> Save my recipe</>}
           </Button>
         </div>
@@ -141,6 +176,7 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
 
   return (
     <div className="space-y-4">
+      <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="w-full h-44 rounded-[18px]" />
       {editing ? (
         <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} aria-label="Recipe name"
           className="h-12 rounded-[16px] bg-[var(--sazon-surface)] border-[var(--sazon-border-soft)] text-[16px] font-bold" />
@@ -257,6 +293,7 @@ export function MyRecipesSection({ recipes, slotLabel, loggingId, onLog, onChang
       <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
         {shown.map((recipe) => (
           <li key={recipe.id} className="py-3 first:pt-2 last:pb-0 flex items-center gap-2">
+            <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="w-16 h-16 rounded-[14px] flex-shrink-0" />
             <button onClick={() => setOpen(recipe)} className="flex-1 min-w-0 text-left">
               <span className="flex items-center gap-1">
                 <span className="text-[15px] font-extrabold text-[var(--sazon-espresso)] leading-snug">{recipe.name}</span>

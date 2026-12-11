@@ -18,8 +18,11 @@ const errorHandler = (err, req, res, next) => {
     statusCode = 401; message = 'Token expired';
   } else if (err.name === 'MulterError') {
     statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    if (statusCode === 413) message = 'That photo was too large to upload — choose a smaller one.';
   } else if (err.type === 'entity.too.large') {
-    statusCode = 413; message = 'Request body too large';
+    // Rarely reached in production: Vercel 413s bodies past ~4.5 MB before
+    // Express (measured 2026-12-11), and the client shrinks photos first.
+    statusCode = 413; message = 'That upload was too large — choose a smaller photo.';
   } else if (err instanceof SyntaxError && statusCode === 400) {
     message = 'Invalid JSON body';
   }

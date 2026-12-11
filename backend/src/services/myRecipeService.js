@@ -4,6 +4,8 @@ const Meal = require('../models/Meal');
 const mealService = require('./mealService');
 const { normalizeFoodSnapshot } = require('../utils/foodSnapshot');
 const { isRealDateString } = require('../utils/dates');
+const { GridFSBucket } = require('mongodb');
+const { inspectImage, MAX_BASE64_PHOTO_BYTES } = require('../mcp/photos');
 
 /**
  * My Recipes + the logger's fast paths (Jake 2026-12-10).
@@ -125,6 +127,7 @@ function serialize(recipe) {
     id: String(recipe._id),
     name: recipe.name,
     mealType: recipe.mealType,
+    photoUrl: recipe.photoFileId ? `/my-recipes/${recipe._id}/photo?v=${recipe.photoFileId}` : null,
     items,
     totals: totalsOf(items),
     timesLogged: recipe.timesLogged || 0,
@@ -145,18 +148,59 @@ async function ownRecipe(id, userId, tenantId) {
   return recipe;
 }
 
+// ── Required private photo ──────────────────────────────────────────────────
+
+/** A new personal recipe must have a real photo (Jake 2026-12-10). Format
+ *  is decided by magic bytes via the MCP photo validator, never the
+ *  declared type; the client resizes on the phone before sending. */
+function validPhoto(value) {
+  if (!value || typeof value !== 'string') throw bad('Add a photo of your recipe first.');
+  const payload = value.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) throw bad('That photo did not come through — pick it again.');
+  const buf = Buffer.from(payload, 'base64');
+  if (!buf.length) throw bad('Add a photo of your recipe first.');
+  if (buf.length > MAX_BASE64_PHOTO_BYTES) throw bad('That photo is too large — pick a smaller one.');
+  let info;
+  try { info = inspectImage(buf); }
+  catch (_) { throw bad('That file is not a photo we can use — pick a JPEG, PNG or WebP.'); }
+  return { buf, ...info };
+}
+const bucket = () => new GridFSBucket(mongoose.connection.db);
+const deletePhotoQuietly = (id) => (id ? bucket().delete(new mongoose.Types.ObjectId(id)).catch(() => {}) : Promise.resolve());
+async function storePhoto(userId, tenantId, photo) {
+  return new Promise((resolve, reject) => {
+    const stream = bucket().openUploadStream(`my-recipe-${userId}-${Date.now()}.${photo.extension}`, {
+      contentType: photo.contentType,
+      metadata: { kind: 'my_recipe_photo', userId, tenantId },
+    });
+    stream.on('finish', () => resolve(stream.id));
+    stream.on('error', reject);
+    stream.end(photo.buf);
+  });
+}
+
+/** Owner-only: another client (or the coach) gets the same 404 as no recipe. */
+async function getRecipePhoto(id, userId, tenantId) {
+  const recipe = await ownRecipe(id, userId, tenantId);
+  if (!recipe.photoFileId) throw fail(404, 'Photo not found');
+  return { fileId: recipe.photoFileId, contentType: recipe.photoContentType || 'image/jpeg' };
+}
+
 // ── CRUD ────────────────────────────────────────────────────────────────────
 
 async function createRecipe(userId, tenantId, body = {}) {
   const items = validItems(body.items);
-  const recipe = await MyRecipe.create({
-    userId, tenantId,
-    name: validName(body.name),
-    mealType: validMealType(body.mealType),
-    items,
-    totals: totalsOf(items),
-  });
-  return serialize(recipe);
+  const name = validName(body.name);
+  const mealType = validMealType(body.mealType);
+  const photo = validPhoto(body.photoBase64); // required, validated before any write
+  const photoFileId = await storePhoto(userId, tenantId, photo);
+  try {
+    const recipe = await MyRecipe.create({
+      userId, tenantId, name, mealType, items, totals: totalsOf(items),
+      photoFileId, photoContentType: photo.contentType,
+    });
+    return serialize(recipe);
+  } catch (err) { await deletePhotoQuietly(photoFileId); throw err; }
 }
 
 /**
@@ -176,6 +220,7 @@ async function createRecipeFromMeals(userId, tenantId, body = {}) {
     name: body.name,
     mealType: body.mealType || byId.get(ids[0]).type,
     items: ids.map((id) => ({ foodItem: byId.get(id).foodItem, quantity: byId.get(id).quantity })),
+    photoBase64: body.photoBase64,
   });
 }
 
@@ -204,6 +249,7 @@ async function updateRecipe(id, userId, tenantId, body = {}) {
 async function deleteRecipe(id, userId, tenantId) {
   const recipe = await MyRecipe.findOneAndDelete(ownerQuery(id, userId, tenantId));
   if (!recipe) throw fail(404, 'Recipe not found');
+  await deletePhotoQuietly(recipe.photoFileId);
   return { id: String(recipe._id), deleted: true };
 }
 
@@ -313,6 +359,6 @@ async function recentFoods(userId, tenantId, limitInput) {
 
 module.exports = {
   createRecipe, createRecipeFromMeals, listRecipes, getRecipe, updateRecipe,
-  deleteRecipe, logItems, logRecipe, recentFoods,
+  deleteRecipe, logItems, logRecipe, recentFoods, getRecipePhoto,
   _internals: { validItems, totalsOf, itemMacros },
 };
