@@ -21,7 +21,7 @@
         "src/server.js": {
           "memory": 1024,
           "maxDuration": 60,
-          "includeFiles": "src/data/**"
+          "includeFiles": "{src/data/**,assets/menu/**}"
         }
       },
       "devCommand": "node src/server.js"

@@ -30,6 +30,7 @@ before(async () => {
   if (!URI) return;
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'sazon-test-secret';
   process.env.COACH_EMAILS = 'coach@test.local';
+  process.env.SAZON_AUTO_SEED_MENU = 'false'; // fixtures own their menu counts
   delete process.env.PAYWALL_ENABLED;
   mongoose = require('mongoose');
   await mongoose.connect(URI);

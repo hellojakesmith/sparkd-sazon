@@ -111,12 +111,11 @@ and Stripe test mode, never production.
 
 ## Database setup
 
-Seeds run from a local machine against Atlas, not on Vercel:
-
-```bash
-MONGODB_URI='<atlas uri>' npm run seed:menu
-MONGODB_URI='<atlas uri>' npm run seed:foods
-```
+The starting menu seeds itself: backend init (and coach register/login)
+insert-only seeds Diana's 56 recipes, book photos, foods and catalog when
+missing, once a coach account exists to own them. No manual seed step;
+`SAZON_AUTO_SEED_MENU=false` opts out, and `npm run seed:menu` /
+`seed:foods` still work locally (e.g. `--refresh`).
 
 `seed:sazon-dev` refuses a non-local database unless `ALLOW_DEV_SEED=true` —
 that guard is deliberate; demo users and SAMPLE coupons must not reach

@@ -26,6 +26,7 @@ const CoachRecipe = require('../src/models/CoachRecipe');
 const IngredientCatalog = require('../src/models/IngredientCatalog');
 const { CATALOG } = require('../src/data/menu/catalog');
 const { MENU, menuReport } = require('../src/data/menu/menuData');
+const { GETSPARKD_FOODS } = require('../src/data/getsparkdFoods');
 
 const REFRESH = process.argv.includes('--refresh');
 
@@ -46,8 +47,10 @@ async function resolveCoach() {
 }
 
 async function seedMenu(coach) {
-  let foods = 0; let catalog = 0;
-  for (const c of CATALOG) {
+  // Bulk upserts: this also runs on a serverless cold start (see
+  // ensureStartingMenu), where ~350 sequential Atlas round trips would
+  // eat most of the function budget.
+  const foodOps = CATALOG.map((c) => {
     const food = {
       gsId: c.foodId, name: c.name, brand: c.brand, calories: c.calories,
       protein: c.protein, carbs: c.carbs, fat: c.fat, fiber: 0, sugar: 0, sodium: 0,
@@ -55,9 +58,9 @@ async function seedMenu(coach) {
       servingNote: c.state !== 'as-purchased' ? c.state : (c.note || ''),
       category: c.aisle, source: 'sazon-menu', isActive: true,
     };
-    const r = await GetSparkdFood.updateOne({ gsId: c.foodId },
-      REFRESH ? { $set: food } : { $setOnInsert: food }, { upsert: true });
-    if (r.upsertedCount || r.modifiedCount) foods += 1;
+    return { updateOne: { filter: { gsId: c.foodId }, update: REFRESH ? { $set: food } : { $setOnInsert: food }, upsert: true } };
+  });
+  const catalogOps = CATALOG.map((c) => {
     const row = {
       foodId: c.foodId, name: c.name, aisle: c.aisle, state: c.state,
       defaultRole: c.defaultRole, nutritionSource: c.nutritionSource,
@@ -65,10 +68,12 @@ async function seedMenu(coach) {
       groceryExclude: c.groceryExclude, alcohol: c.alcohol,
       conversions: c.conversions, packages: c.packages, purchase: c.purchase,
     };
-    const r2 = await IngredientCatalog.updateOne({ foodId: c.foodId },
-      REFRESH ? { $set: row } : { $setOnInsert: row }, { upsert: true });
-    if (r2.upsertedCount || r2.modifiedCount) catalog += 1;
-  }
+    return { updateOne: { filter: { foodId: c.foodId }, update: REFRESH ? { $set: row } : { $setOnInsert: row }, upsert: true } };
+  });
+  const fr = await GetSparkdFood.bulkWrite(foodOps, { ordered: false, timestamps: false });
+  const cr = await IngredientCatalog.bulkWrite(catalogOps, { ordered: false, timestamps: false });
+  const foods = (fr.upsertedCount || 0) + (fr.modifiedCount || 0);
+  const catalog = (cr.upsertedCount || 0) + (cr.modifiedCount || 0);
 
   let created = 0; let updated = 0; let photos = 0;
   const bucket = new GridFSBucket(mongoose.connection.db);
@@ -76,7 +81,13 @@ async function seedMenu(coach) {
     const { sourceId, imageFile, computedMacros, ...fields } = r;
     const docFields = { ...fields, coachId: coach._id, externalId: sourceId };
     let doc = await CoachRecipe.findOne({ coachId: coach._id, externalId: sourceId });
-    if (!doc) { doc = await CoachRecipe.create(docFields); created += 1; }
+    if (!doc) {
+      try { doc = await CoachRecipe.create(docFields); created += 1; }
+      catch (err) { // concurrent cold start won the unique index
+        if (err?.code !== 11000) throw err;
+        doc = await CoachRecipe.findOne({ coachId: coach._id, externalId: sourceId });
+      }
+    }
     else if (REFRESH) { Object.assign(doc, docFields); await doc.save(); updated += 1; }
     if (imageFile && !doc.photoFileId) {
       const bytes = fs.readFileSync(path.join(__dirname, '..', 'assets', 'menu', imageFile));
@@ -94,6 +105,107 @@ async function seedMenu(coach) {
   return { foods, catalog, created, updated, photos, report: menuReport() };
 }
 
+/** Base GetSparkd foods (seed:foods), insert-only so edits survive. */
+async function seedBaseFoods() {
+  const ops = GETSPARKD_FOODS.map((f) => ({ updateOne: {
+    filter: { gsId: f.id },
+    update: { $setOnInsert: {
+      gsId: f.id, name: f.name, brand: f.brand || 'GetSparkd', aliases: f.aliases || [],
+      calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat,
+      fiber: f.fiber ?? 0, sugar: f.sugar ?? 0, sodium: f.sodium ?? 0,
+      servingSize: f.servingSize, servingUnit: f.servingUnit,
+      servingNote: f.servingNote || '', source: 'getsparkd', isActive: true,
+    } },
+    upsert: true,
+  } }));
+  const r = await GetSparkdFood.bulkWrite(ops, { ordered: false, timestamps: false });
+  return r.upsertedCount || 0;
+}
+
+async function startingMenuState() {
+  const docs = await CoachRecipe.find({ externalId: { $in: MENU.map((r) => r.sourceId) } })
+    .select('externalId photoFileId coachId').lean();
+  const byId = new Map(docs.map((d) => [d.externalId, d]));
+  const complete = MENU.every((r) => {
+    const d = byId.get(r.sourceId);
+    return d && (!r.imageFile || d.photoFileId);
+  });
+  return { complete, docs };
+}
+
+/**
+ * The starting menu reaches every database by itself — no manual seed
+ * step to forget (production shipped with 0 recipes exactly that way).
+ * Called at backend init and when a coach registers/logs in (a coach must
+ * own the recipes, so before the first coach exists this is a no-op).
+ *
+ * Insert-only: Diana's edits, unpublishes and photo uploads survive;
+ * unpublishing keeps the document, so nothing she takes off the menu is
+ * ever resurrected. A partial seed (timeout mid-run) is completed on the
+ * next call. One Mongo lock serializes concurrent serverless cold starts;
+ * other instances wait for the winner instead of racing upserts.
+ * Complete database = one indexed query per cold start.
+ */
+let ensurePromise = null;
+function ensureStartingMenu() {
+  if (!ensurePromise) {
+    ensurePromise = ensureStartingMenuOnce().finally(() => { ensurePromise = null; });
+  }
+  return ensurePromise;
+}
+
+async function ensureStartingMenuOnce() {
+  if (process.env.SAZON_AUTO_SEED_MENU === 'false') return { complete: false, seeded: false, skipped: 'disabled' };
+  let state = await startingMenuState();
+  if (state.complete) return { complete: true, seeded: false };
+
+  // Owner: whoever already owns seeded recipes (partial seed), else the
+  // configured coach email if that coach exists, else the earliest coach.
+  let coach = state.docs.length ? await User.findById(state.docs[0].coachId) : null;
+  if (!coach) {
+    const emails = [process.env.MENU_COACH_EMAIL,
+      ...String(process.env.COACH_EMAILS || '').split(',')]
+      .map((e) => String(e || '').trim().toLowerCase()).filter(Boolean);
+    for (const email of emails) {
+      coach = await User.findOne({ email, role: 'coach' });
+      if (coach) break;
+    }
+  }
+  if (!coach) coach = await User.findOne({ role: 'coach' }).sort({ createdAt: 1 });
+  if (!coach) return { complete: false, seeded: false, skipped: 'no_coach' };
+
+  const locks = mongoose.connection.collection('sazon_seed_locks');
+  const deadline = Date.now() + 50000;
+  for (;;) {
+    try {
+      await locks.insertOne({ _id: 'starting-menu', at: new Date() });
+      break;
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      const lock = await locks.findOne({ _id: 'starting-menu' });
+      if (lock && Date.now() - new Date(lock.at).getTime() > 120000) {
+        await locks.deleteOne({ _id: 'starting-menu', at: lock.at }); // stale: seeder died
+        continue;
+      }
+      if (Date.now() > deadline) return { complete: false, seeded: false, skipped: 'in_progress' };
+      await new Promise((r) => setTimeout(r, 500));
+      state = await startingMenuState();
+      if (state.complete) return { complete: true, seeded: false };
+    }
+  }
+  try {
+    state = await startingMenuState();
+    if (state.complete) return { complete: true, seeded: false };
+    const baseFoods = await seedBaseFoods();
+    const out = await seedMenu(coach);
+    console.log(`🌱 Starting menu seeded for ${coach.email}: ${out.created} recipes, ${out.photos} photos, ${out.foods} menu foods, ${baseFoods} base foods.`);
+    return { complete: true, seeded: true, baseFoods, ...out };
+  } finally {
+    await locks.deleteOne({ _id: 'starting-menu' });
+  }
+}
+
+
 async function main() {
   await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/sparkd-sazon');
   const coach = await resolveCoach();
@@ -104,4 +216,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((err) => { console.error(err.message); process.exit(1); });
-module.exports = { seedMenu };
+module.exports = { seedMenu, ensureStartingMenu, seedBaseFoods };
