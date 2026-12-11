@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, Camera, ChevronRight, ImagePlus, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
+import { Bookmark, Camera, Check, ChevronRight, ImagePlus, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { CARD, MacroLine, MacroNumbers, RecipePhoto, SLOT_LABELS, fmtQty, r0 } from '../sazon';
 import { Button } from '../ui/button';
@@ -14,6 +14,7 @@ import type { SlotType } from '../../services/sazonService';
 import { shrinkPhotoDataUrl } from '../../services/photoUpload';
 import { searchFoods } from '../../services/foodService';
 import type { FoodItem } from '../../types';
+import { keepInPlace } from '../../lib/keepInPlace';
 
 /**
  * Her own recipes, on the Menu's My Recipes tab (Jake, 2026-12-11 — not the logger). One tap on Log puts the saved
@@ -48,6 +49,9 @@ export function MealTypeChips({ value, onChange }: { value: SlotType; onChange: 
 /** Search real foods to build or extend a recipe — same search as the Log. */
 export function FoodSearch({ onAdd }: { onAdd: (food: FoodItem) => void }) {
   const [query, setQuery] = useState('');
+  // Adding keeps the search and its results right where they were, with
+  // what went in marked — she is usually adding the next food too.
+  const [added, setAdded] = useState<Set<string>>(new Set());
   const [foods, setFoods] = useState<FoodItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +81,10 @@ export function FoodSearch({ onAdd }: { onAdd: (food: FoodItem) => void }) {
         <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
           {foods.map((food) => (
             <li key={food.id || food.name}>
-              <button onClick={() => { onAdd(food); setQuery(''); }}
+              <button onClick={(e) => keepInPlace(e.currentTarget, () => {
+                  onAdd(food);
+                  setAdded((prev) => new Set(prev).add(food.id || food.name));
+                })}
                 className="w-full py-2.5 flex items-center gap-2 text-left">
                 <span className="flex-1 min-w-0">
                   <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{food.name}</span>
@@ -85,9 +92,11 @@ export function FoodSearch({ onAdd }: { onAdd: (food: FoodItem) => void }) {
                     {food.brand ? `${food.brand} · ` : ''}{food.servingSize} {food.servingUnit} · {r0(food.calories)} cal · {r0(food.protein)}g protein
                   </span>
                 </span>
-                <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
-                  <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
-                </span>
+                {added.has(food.id || food.name)
+                  ? <span className="inline-flex items-center gap-1 text-[12px] font-extrabold text-[#435437] flex-shrink-0"><Check className="w-4 h-4" /> Added</span>
+                  : <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
+                      <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
+                    </span>}
               </button>
             </li>
           ))}
@@ -361,10 +370,11 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
   );
 }
 
-export function MyRecipesSection({ recipes, slotLabel, loggingId, onLog, onChanged }: {
+export function MyRecipesSection({ recipes, slotLabel, loggingId, addedIds, onLog, onChanged }: {
   recipes: MyRecipe[];
   slotLabel: string;
   loggingId: string | null;
+  addedIds?: Set<string>;
   onLog: (recipe: MyRecipe, multiplier: number) => void;
   onChanged: () => void;
 }) {
@@ -396,7 +406,9 @@ export function MyRecipesSection({ recipes, slotLabel, loggingId, onLog, onChang
             <button onClick={() => onLog(recipe, 1)} disabled={loggingId !== null}
               aria-label={`Log ${recipe.name} to ${slotLabel}`}
               className="sazon-leopard-cta shrink-0 h-10 px-4 rounded-full text-sm font-extrabold disabled:opacity-50">
-              {loggingId === recipe.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Log'}
+              {loggingId === recipe.id ? <Loader2 className="w-4 h-4 animate-spin" />
+                : addedIds?.has(recipe.id) ? <span className="inline-flex items-center gap-1"><Check className="w-4 h-4" /> Added</span>
+                : 'Log'}
             </button>
           </li>
         ))}

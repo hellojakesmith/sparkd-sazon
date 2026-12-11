@@ -11,6 +11,7 @@ import {
   type MyRecipe, type RecentFood, type StagedItem,
 } from '../services/myRecipeService';
 import type { DaySlot, SlotType } from '../services/sazonService';
+import { captureAnchor, keepInPlace, restoreAnchor } from '../lib/keepInPlace';
 
 /**
  * My Recipes, on the Menu (Jake, 2026-12-11 — not the food logger).
@@ -34,6 +35,10 @@ export function MyRecipesMenu({ date, slots, preferredSlotId }: {
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [saveOpen, setSaveOpen] = useState(false);
   const [loggingId, setLoggingId] = useState<string | null>(null);
+  const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
+  // The day as the last add left it — the prop is from page load.
+  const [liveSlots, setLiveSlots] = useState<DaySlot[] | null>(null);
+  const daySlots = liveSlots ?? slots;
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -52,8 +57,8 @@ export function MyRecipesMenu({ date, slots, preferredSlotId }: {
 
   // The meal a recipe goes to: the one she came choosing for, else the
   // first open meal, else the first meal. She can change it below.
-  const slot = slots.find((s) => s.id === slotId)
-    ?? slots.find((s) => s.status === 'empty') ?? slots[0] ?? null;
+  const slot = daySlots.find((s) => s.id === slotId)
+    ?? daySlots.find((s) => s.status === 'empty') ?? daySlots[0] ?? null;
 
   const addItem = (item: StagedItem) => setStaged((prev) => {
     const key = item.foodItem.foodId || item.foodItem.id || item.foodItem.name.toLowerCase();
@@ -65,11 +70,22 @@ export function MyRecipesMenu({ date, slots, preferredSlotId }: {
 
   const use = async (recipe: MyRecipe, multiplier: number) => {
     if (loggingId) return;
+    const anchor = captureAnchor(document.querySelector('section[aria-label="My recipes"]'));
     setLoggingId(recipe.id);
     try {
-      await myRecipeService.logRecipe(recipe.id, { date, slotId: slot?.id ?? null, multiplier });
-      toast.success(`${recipe.name} is in your ${slot ? slot.label.toLowerCase() : 'day'} — your open meals adjusted around it.`);
-      navigate(`/today?date=${date}`);
+      const result = await myRecipeService.logRecipe(recipe.id, { date, slotId: slot?.id ?? null, multiplier });
+      // Stay on the Menu at the same scroll and keep adding; the next
+      // open meal is selected for her. Today only when she taps it.
+      setAddedIds((prev) => new Set(prev).add(recipe.id));
+      const open = result.day?.slots.find((s) => s.status === 'empty');
+      if (result.day) setLiveSlots(result.day.slots);
+      if (open) setSlotId(open.id);
+      toast.success(
+        `${recipe.name} is in your ${slot ? slot.label.toLowerCase() : 'day'} — your open meals adjusted around it.${open ? ` Now adding to ${open.label.toLowerCase()}.` : ''}`,
+        { action: { label: 'View Today', onClick: () => navigate(`/today?date=${date}`) } },
+      );
+      setLoggingId(null);
+      restoreAnchor(anchor);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not add that recipe. Nothing was saved — try again.');
       setLoggingId(null);
@@ -88,11 +104,11 @@ export function MyRecipesMenu({ date, slots, preferredSlotId }: {
           Only on your profile — never on Diana's menu. Adding one counts it exactly as saved,
           and your open meals adjust around it.
         </p>
-        {slots.length > 0 && (
+        {daySlots.length > 0 && (
           <div className="mt-3">
             <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-muted)] mb-2">Add to</p>
             <div className="flex flex-wrap gap-1.5" aria-label="Add to meal">
-              {slots.map((s) => (
+              {daySlots.map((s) => (
                 <button key={s.id} onClick={() => setSlotId(s.id)} aria-pressed={slot?.id === s.id}
                   className={`rounded-full px-3.5 py-2 text-[13px] font-extrabold border ${slot?.id === s.id
                     ? 'sazon-leopard-cta border-transparent'
@@ -121,7 +137,7 @@ export function MyRecipesMenu({ date, slots, preferredSlotId }: {
               <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-muted)] mb-1.5">Recent foods</p>
               <div className="flex flex-wrap gap-1.5">
                 {recents.slice(0, 6).map((r, i) => (
-                  <button key={`${r.foodItem.name}-${i}`} onClick={() => addItem(r)}
+                  <button key={`${r.foodItem.name}-${i}`} onClick={(e) => keepInPlace(e.currentTarget, () => addItem(r))}
                     className="rounded-full bg-white border border-[var(--sazon-border)] px-3 py-1.5 text-[12.5px] font-bold text-[var(--sazon-espresso)]">
                     + {r.foodItem.name}
                   </button>
@@ -150,7 +166,7 @@ export function MyRecipesMenu({ date, slots, preferredSlotId }: {
         <EmptyCard title="No recipes of your own yet"
           body="Add one above, or save a meal after you log it — next time it is one tap, at these exact amounts." />
       ) : (
-        <MyRecipesSection recipes={recipes} slotLabel={slot?.label ?? 'your day'} loggingId={loggingId}
+        <MyRecipesSection recipes={recipes} slotLabel={slot?.label ?? 'your day'} loggingId={loggingId} addedIds={addedIds}
           onLog={(r, m) => void use(r, m)} onChanged={() => void load()} />
       )}
 

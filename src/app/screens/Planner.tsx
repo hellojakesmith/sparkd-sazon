@@ -8,6 +8,7 @@ import {
   allDeltasText, fitLabel, materiallyOff, offText,
 } from '../components/sazon';
 import { sazonService, type PlannerRecipe, type SazonPlanner, type SlotType } from '../services/sazonService';
+import { captureAnchor, restoreAnchor } from '../lib/keepInPlace';
 
 const PERIODS = [{ days: 1, name: '1 day' }, { days: 3, name: '3 days' }, { days: 7, name: '7 days' }] as const;
 const TABS: Array<{ key: string; label: string; kinds: SlotType[] }> = [
@@ -31,28 +32,32 @@ export function Planner() {
   };
   useEffect(() => { void load(); }, []);
 
-  const save = async (fn: () => Promise<SazonPlanner>) => {
+  // Adding a recipe re-solves the whole plan — banners, counts and card
+  // heights move. The tapped card is put back under her thumb, with the
+  // tab and search exactly as they were, so she can keep adding.
+  const save = async (fn: () => Promise<SazonPlanner>, el?: Element | null) => {
+    const anchor = captureAnchor(el);
     setBusy(true);
     try { setPlan(await fn()); }
     catch (err) { toast.error(err instanceof Error ? err.message : 'Could not save'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); restoreAnchor(anchor); }
   };
   const selected = useMemo(() => new Map(plan?.selections.map((s) => [s.recipeId, s]) ?? []), [plan]);
 
   // Selection/duration changes re-split that kind's defaults (times: null);
   // stepper edits send explicit counts.
-  const toggle = (recipe: PlannerRecipe) => {
+  const toggle = (recipe: PlannerRecipe, el?: Element | null) => {
     if (!plan) return;
     const next = selected.has(recipe.id)
       ? plan.selections.filter((s) => s.recipeId !== recipe.id)
       : [...plan.selections, { recipeId: recipe.id, times: 0, recipe }];
     void save(() => sazonService.savePlanner(plan.days, next.map((s) => ({
-      recipeId: s.recipeId, times: s.recipe.category === recipe.category ? null : s.times }))));
+      recipeId: s.recipeId, times: s.recipe.category === recipe.category ? null : s.times }))), el);
   };
-  const setTimes = (id: string, times: number) => {
+  const setTimes = (id: string, times: number, el?: Element | null) => {
     if (!plan) return;
     void save(() => sazonService.savePlanner(plan.days,
-      plan.selections.map((s) => ({ recipeId: s.recipeId, times: s.recipeId === id ? Math.max(0, times) : s.times }))));
+      plan.selections.map((s) => ({ recipeId: s.recipeId, times: s.recipeId === id ? Math.max(0, times) : s.times }))), el);
   };
 
   if (error) return <div className="px-5 pt-10"><ErrorState message={error} onRetry={() => void load()} /></div>;
@@ -72,7 +77,7 @@ export function Planner() {
   const card = (r: PlannerRecipe) => {
     const sel = selected.get(r.id);
     return (
-      <div key={r.id} className={`${CARD} p-3 flex gap-3 ${sel ? 'border-[var(--sazon-espresso)]' : ''}`}>
+      <div key={r.id} data-planner-card className={`${CARD} p-3 flex gap-3 ${sel ? 'border-[var(--sazon-espresso)]' : ''}`}>
         <RecipePhoto photoUrl={r.photoUrl} name={r.name} className="w-20 h-20 rounded-[18px] flex-shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
@@ -80,7 +85,8 @@ export function Planner() {
               <p className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--sazon-faint)]">{(r.eligibleCategories?.length ?? 0) > 1 ? 'Lunch / Dinner' : SLOT_LABELS[r.category]}{r.alcohol ? ' · Alcohol' : ''} · {fitLabel(r.fit.label)}</p>
               <h3 className="font-extrabold text-[15px] leading-tight">{r.name}</h3>
             </div>
-            <button aria-pressed={Boolean(sel)} disabled={busy} onClick={() => toggle(r)}
+            <button aria-pressed={Boolean(sel)} aria-label={sel ? `${r.name} added — tap to remove` : `Add ${r.name}`} disabled={busy}
+              onClick={(e) => toggle(r, e.currentTarget.closest('[data-planner-card]'))}
               className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${sel ? 'bg-[var(--sazon-espresso)] text-white' : 'border border-[var(--sazon-border)]'}`}>
               {sel ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             </button>
@@ -91,10 +97,10 @@ export function Planner() {
           <ScalingNote recipe={r} className="mt-1" />
           {sel && (
             <div className="flex items-center gap-2 mt-2">
-              <span className="text-[12px] font-bold text-[var(--sazon-muted)] flex-1">Times</span>
-              <button disabled={busy} onClick={() => setTimes(r.id, sel.times - 1)} className="w-8 h-8 rounded-full border border-[var(--sazon-border)] flex items-center justify-center"><Minus className="w-3.5 h-3.5" /></button>
+              <span className="text-[12px] font-bold text-[#435437] flex-1">Added · times</span>
+              <button disabled={busy} onClick={(e) => setTimes(r.id, sel.times - 1, e.currentTarget.closest('[data-planner-card]'))} className="w-8 h-8 rounded-full border border-[var(--sazon-border)] flex items-center justify-center"><Minus className="w-3.5 h-3.5" /></button>
               <span className="w-7 text-center font-extrabold">{sel.times}</span>
-              <button disabled={busy} onClick={() => setTimes(r.id, sel.times + 1)} className="w-8 h-8 rounded-full bg-[var(--sazon-espresso)] text-white flex items-center justify-center"><Plus className="w-3.5 h-3.5" /></button>
+              <button disabled={busy} onClick={(e) => setTimes(r.id, sel.times + 1, e.currentTarget.closest('[data-planner-card]'))} className="w-8 h-8 rounded-full bg-[var(--sazon-espresso)] text-white flex items-center justify-center"><Plus className="w-3.5 h-3.5" /></button>
             </div>
           )}
         </div>
@@ -239,8 +245,8 @@ export function Planner() {
                       <div className="flex min-h-11 items-center gap-2.5">
                         <input type="checkbox" checked={x.checked} disabled={busy} aria-label={`Check off ${x.name}`}
                           className="w-[18px] h-[18px] accent-[var(--sazon-burgundy)] flex-shrink-0"
-                          onChange={(e) => void save(() => sazonService.savePlannerChecks(
-                            plan.groceries.filter((y) => y.key === x.key ? e.target.checked : y.checked).map((y) => y.key)))} />
+                          onChange={(e) => { const el = e.currentTarget; void save(() => sazonService.savePlannerChecks(
+                            plan.groceries.filter((y) => y.key === x.key ? e.target.checked : y.checked).map((y) => y.key)), el); }} />
                         <span className={`flex-1 min-w-0 break-words ${x.checked ? 'line-through text-[var(--sazon-faint)]' : 'font-semibold'}`}>
                           {x.name}
                           {(x.checkPantry || x.gramsOnly || x.purchaseNote) && (

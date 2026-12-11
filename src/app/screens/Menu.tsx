@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Clock, Info, PenLine } from 'lucide-react';
+import { ArrowLeft, Check, Clock, Info, Loader2, PenLine, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { MyRecipesMenu } from '../components/MyRecipesMenu';
@@ -12,6 +12,7 @@ import {
   localDateString, sazonService,
   type DaySlot, type MenuTab, type ScaledRecipe, type SazonGuidance, type SazonMenu, type SazonToday,
 } from '../services/sazonService';
+import { captureAnchor, restoreAnchor, type ScrollAnchor } from '../lib/keepInPlace';
 
 function timeLabel(r: ScaledRecipe): string | null {
   const total = (r.prepTimeMinutes || 0) + (r.cookTimeMinutes || 0);
@@ -37,6 +38,35 @@ function CautionNote({ text }: { text: string }) {
   );
 }
 
+/**
+ * Where she was in the menu when she opened a recipe. Adding it (or coming
+ * back) lands on the same card at the same scroll — never Today, never the
+ * top of a 31-recipe list she already scrolled (Jake, 2026-12-11).
+ */
+const MENU_SCROLL_KEY = 'sazon-menu-scroll';
+function rememberMenuScroll(date: string, tab: string, recipeId?: string) {
+  try {
+    const card = recipeId ? document.getElementById(`menu-recipe-${recipeId}`) : null;
+    sessionStorage.setItem(MENU_SCROLL_KEY, JSON.stringify({
+      date, tab, y: window.scrollY, recipeId: recipeId ?? null,
+      top: card ? card.getBoundingClientRect().top : null,
+    }));
+  } catch { /* private mode: she just starts at the top */ }
+}
+function requestMenuScrollRestore() {
+  try { sessionStorage.setItem(`${MENU_SCROLL_KEY}-restore`, String(Date.now())); } catch { /* ignore */ }
+}
+function takeMenuScroll(date: string, tab: string): { y: number; recipeId: string | null; top: number | null } | null {
+  try {
+    const asked = Number(sessionStorage.getItem(`${MENU_SCROLL_KEY}-restore`) || 0);
+    sessionStorage.removeItem(`${MENU_SCROLL_KEY}-restore`);
+    if (!asked || Date.now() - asked > 30000) return null;
+    const saved = JSON.parse(sessionStorage.getItem(MENU_SCROLL_KEY) || 'null');
+    return saved && saved.date === date && saved.tab === tab && Number.isFinite(saved.y)
+      ? { y: saved.y, recipeId: saved.recipeId ?? null, top: saved.top ?? null } : null;
+  } catch { return null; }
+}
+
 export function Menu() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -52,12 +82,21 @@ export function Menu() {
   const [guidance, setGuidance] = useState<SazonGuidance | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [day, setDay] = useState<SazonToday | null>(null);
+  const [addingId, setAddingId] = useState<string | null>(null);
+  // An add reloads portions for the next meal WITHOUT the loading screen:
+  // wiping the list is what threw away her scroll.
+  const quietNext = useRef(false);
+  const pendingAnchor = useRef<ScrollAnchor | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true); setError(null);
+    const quiet = quietNext.current; quietNext.current = false;
+    if (!quiet) setLoading(true);
+    setError(null);
     try {
       if (mine) {
         const today = await sazonService.getToday(date).catch(() => null);
+        setDay(today);
         setMenu(null);
         setSlot(today?.slots.find((s) => s.id === slotId) ?? null);
         setAllSlots(today?.slots ?? []);
@@ -71,6 +110,7 @@ export function Menu() {
         sazonService.getToday(date).catch(() => null),
       ]);
       setMenu(m);
+      setDay(today);
       const effective = slotId || m.slotId;
       setSlot(today?.slots.find((s) => s.id === effective) ?? null);
       setAllSlots(today?.slots ?? []);
@@ -79,6 +119,22 @@ export function Menu() {
       setError(err instanceof Error ? err.message : 'Could not load the menu');
     } finally {
       setLoading(false);
+      // Back from a recipe she just added: same scroll. After an in-list
+      // add: the tapped card back under her thumb, whatever re-solved.
+      const back = takeMenuScroll(date, mine ? 'mine' : tab);
+      if (back) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          // Portions re-solved for the next meal, so cards above changed
+          // height: land on the CARD, not just the old pixel count.
+          const card = back.recipeId ? document.getElementById(`menu-recipe-${back.recipeId}`) : null;
+          const y = card && back.top !== null
+            ? card.getBoundingClientRect().top + window.scrollY - back.top : back.y;
+          window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+        }));
+      } else if (pendingAnchor.current) {
+        restoreAnchor(pendingAnchor.current);
+        pendingAnchor.current = null;
+      }
     }
   }, [tab, date, slotId, mine]);
 
@@ -102,6 +158,39 @@ export function Menu() {
   const unavailableCount = Array.isArray(menu?.unavailable) ? menu.unavailable.length : menu?.unavailable ?? 0;
   // Diana's order, with alcohol last.
   const recipes = [...(menu?.recipes ?? [])].sort((a, b) => Number(isAlcohol(a)) - Number(isAlcohol(b)));
+
+  /**
+   * Add straight from the list and STAY in the list. The next open meal on
+   * this tab becomes the one she is choosing for (lunch added, now dinner,
+   * same scroll), portions re-solve quietly, and Today is a tap away in
+   * the toast — never a forced trip.
+   */
+  const addFromList = async (recipe: ScaledRecipe, el: Element | null) => {
+    if (!effectiveSlotId || addingId) return;
+    const chosenFor = slot;
+    pendingAnchor.current = captureAnchor(el);
+    setAddingId(recipe.id);
+    try {
+      rememberDayBefore(day, effectiveSlotId);
+      const next = await sazonService.chooseRecipe(effectiveSlotId, date, recipe.id);
+      setDay(next); setAllSlots(next.slots); setGuidance(next.guidance);
+      const open = next.slots.find((x) => x.status === 'empty' && tabForSlotType(x.type) === tab);
+      toast.success(
+        `${recipe.name} is in your ${chosenFor ? chosenFor.label.toLowerCase() : 'day'}${open ? ` — now choosing for ${open.label.toLowerCase()}.` : '.'}`,
+        { action: { label: 'View Today', onClick: () => navigate(`/today?date=${date}&adjusted=1`) } },
+      );
+      quietNext.current = true;
+      const target = open?.id ?? effectiveSlotId;
+      if (target !== slotId) {
+        const p = new URLSearchParams(params); p.set('slotId', target); setParams(p, { replace: true });
+      } else {
+        void load();
+      }
+    } catch (err) {
+      pendingAnchor.current = null;
+      toast.error(err instanceof Error ? err.message : 'Could not add that meal');
+    } finally { setAddingId(null); }
+  };
 
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-10 pb-32">
@@ -175,7 +264,7 @@ export function Menu() {
         {allSlots.filter((s) => tabForSlotType(s.type) === tab).length > 1 && (
           <div className="flex flex-wrap gap-2" aria-label="Choosing for">
             {allSlots.filter((s) => tabForSlotType(s.type) === tab).map((s) => (
-              <button key={s.id} onClick={() => { const p = new URLSearchParams(params); p.set('slotId', s.id); setParams(p); }}
+              <button key={s.id} onClick={() => { quietNext.current = true; const p = new URLSearchParams(params); p.set('slotId', s.id); setParams(p); }}
                 className={`rounded-full px-3.5 py-2 text-[13px] font-extrabold border ${effectiveSlotId === s.id ? 'bg-[var(--sazon-espresso)] text-white border-[var(--sazon-espresso)]' : 'bg-white text-[var(--sazon-muted)] border-[var(--sazon-border)]'}`}>
                 {s.label}{s.status !== 'empty' ? ' · filled' : ''}
               </button>
@@ -217,21 +306,26 @@ export function Menu() {
           <div className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
             {recipes.map((recipe) => {
               const current = !!slot?.selection?.recipeId && slot.selection.recipeId === recipe.id;
+              // Added state survives moving on to the next meal.
+              const inDay = allSlots.find((x) => x.selection?.recipeId === recipe.id);
               // The meal already in the day shows its saved portion, never a
               // fresh hypothetical re-portion of the same recipe.
               const macros = current ? slot!.selection!.macros : recipe.macros;
               const recipeTypical = recipe.budgetKind ? recipe.budgetKind === 'typical' : typical;
               const off = !current && recipe.budget ? offText(recipe.macros, recipe.budget, MEAL_OFF) : '';
               return (
+              <div key={recipe.id} id={`menu-recipe-${recipe.id}`}
+                className={`${CARD} overflow-hidden ${inDay ? 'border-[var(--sazon-espresso)]' : ''}`}>
               <Link
-                key={recipe.id}
                 to={`/menu/${encodeURIComponent(recipe.id)}?date=${date}${effectiveSlotId ? `&slotId=${encodeURIComponent(effectiveSlotId)}` : ''}`}
-                className={`${CARD} block overflow-hidden active:scale-[0.99] transition-transform ${current ? 'border-[var(--sazon-espresso)]' : ''}`}
+                state={{ fromMenu: true }}
+                onClick={() => rememberMenuScroll(date, tab, recipe.id)}
+                className="block active:scale-[0.99] transition-transform"
               >
                 <div className="relative">
                   <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="h-40 w-full" />
-                  {current
-                    ? <span className="absolute top-3 left-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">In your day</span>
+                  {inDay
+                    ? <span className="absolute top-3 left-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Added · {inDay.label}</span>
                     : recipe.isBestFit && <span className="absolute top-3 left-3"><BestFitBadge /></span>}
                   {isAlcohol(recipe) && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
                 </div>
@@ -259,11 +353,25 @@ export function Menu() {
                     )}
                     {!current && <FitNote recipe={recipe} />}
                     <span className="ml-auto text-[13px] font-extrabold text-[var(--sazon-burgundy)]">
-                      {current ? 'Your current meal' : slot?.selection ? 'Swap to this' : slot ? 'Choose' : 'View'}
+                      {current ? 'Your current meal' : 'View'}
                     </span>
                   </div>
                 </div>
               </Link>
+              {slot && !current && (
+                <div className="px-5 pb-5 -mt-1">
+                  <Button className="w-full" disabled={addingId !== null} aria-busy={addingId === recipe.id}
+                    aria-label={`Add ${recipe.name} to ${slot.label}`}
+                    onClick={(e) => void addFromList(recipe, e.currentTarget.closest('[id^="menu-recipe-"]'))}>
+                    {addingId === recipe.id
+                      ? <><Loader2 className="w-4 h-4 animate-spin" /> Adding…</>
+                      : inDay
+                        ? <><Check className="w-4 h-4" /> Added — add to {slot.label.toLowerCase()} too</>
+                        : <><Plus className="w-4 h-4" /> {slot.selection ? `Swap ${slot.label.toLowerCase()} to this` : `Add to ${slot.label.toLowerCase()}`}</>}
+                  </Button>
+                </div>
+              )}
+              </div>
               );
             })}
           </div>
@@ -354,8 +462,18 @@ export function RecipeDetail() {
     setAdding(true);
     try {
       rememberDayBefore(dayBefore, slotId);
-      await sazonService.chooseRecipe(slotId, date, recipe.id);
-      navigate(`/today?date=${date}&adjusted=1`);
+      const next = await sazonService.chooseRecipe(slotId, date, recipe.id);
+      // Back to the menu at the scroll she left, choosing for the next
+      // open meal on that tab — not kicked to Today to start over
+      // (Jake, 2026-12-11). Today is in the toast when she wants it.
+      const tab = slot ? tabForSlotType(slot.type) : 'breakfasts';
+      const open = next.slots.find((x) => x.status === 'empty' && tabForSlotType(x.type) === tab);
+      toast.success(
+        `${recipe.name} is in your ${slot ? slot.label.toLowerCase() : 'day'}${open ? ` — now choosing for ${open.label.toLowerCase()}.` : '.'}`,
+        { action: { label: 'View Today', onClick: () => navigate(`/today?date=${date}&adjusted=1`) } },
+      );
+      requestMenuScrollRestore();
+      navigate(`/menu?tab=${tab}&date=${date}&slotId=${encodeURIComponent(open?.id ?? slotId)}`, { replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not add that meal');
       setAdding(false);
@@ -382,7 +500,10 @@ export function RecipeDetail() {
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-10 pb-44">
       <div className="max-w-sm md:max-w-[640px] mx-auto space-y-5">
-        <button onClick={() => (location.key === 'default' ? navigate('/menu') : navigate(-1))} aria-label="Back"
+        <button onClick={() => {
+            if ((location.state as { fromMenu?: boolean } | null)?.fromMenu) requestMenuScrollRestore();
+            return location.key === 'default' ? navigate('/menu') : navigate(-1);
+          }} aria-label="Back"
           className="w-10 h-10 rounded-full bg-white border border-[var(--sazon-border)] flex items-center justify-center">
           <ArrowLeft className="w-5 h-5" />
         </button>
