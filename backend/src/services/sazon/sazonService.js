@@ -16,6 +16,7 @@ const ingredientsSvc = require('./ingredients');
 const { calculateFiberTarget } = require('../macroTargets');
 const { validateCalculatorInputs } = require('./macroCalculator');
 const { isRealDateString } = require('../../utils/dates');
+const { STATIC_MENU_PHOTOS } = require('../../data/menu/staticPhotos');
 
 const TABS = {
   breakfasts: { categories: ['breakfast'], slotTypes: ['breakfast'] },
@@ -236,12 +237,21 @@ async function loadDay(userId, tenantId, date, setup) {
     SazonDayPlan.findOne({ userId, tenantId, date }).lean(),
     mealsForDate(userId, tenantId, date),
   ]);
+  // Snapshots taken before static photos carry the slow GridFS API path;
+  // swap in the CDN file for book photos (coach uploads keep their path).
+  const snapRecipes = plan?.selections?.length
+    ? await CoachRecipe.find({ _id: { $in: plan.selections.map((s) => s.recipeId).filter(Boolean) } })
+      .select('externalId photoFileId photoIsCoachUpload').lean()
+    : [];
+  const snapById = new Map(snapRecipes.map((r) => [String(r._id), r]));
   const selections = {};
   for (const sel of plan?.selections || []) {
+    const current = sel.recipeId ? snapById.get(String(sel.recipeId)) : null;
+    const currentUrl = current ? photoUrlFor(current) : null;
     selections[sel.slotId] = {
       recipeId: sel.recipeId ? String(sel.recipeId) : null,
       name: sel.name,
-      photoUrl: sel.photoUrl || null,
+      photoUrl: (currentUrl && currentUrl.startsWith('/menu-photos/') ? currentUrl : sel.photoUrl) || null,
       macros: sel.macros,
       ingredients: sel.ingredients || [],
       instructions: sel.instructions || [],
@@ -379,8 +389,21 @@ async function reflowDay(userId, tenantId, date, afterSlotId) {
 
 // ── Coach recipes ────────────────────────────────────────────────────────────
 
-const photoUrlFor = (recipe) =>
-  recipe?.photoFileId ? `/sazon/recipes/${recipe._id}/photo` : null;
+/**
+ * Built-in book photos are static CDN files (public/menu-photos), never a
+ * per-card Express + auth + entitlement + GridFS round trip — a Menu tab
+ * fires ~30 of those at once against a 5-connection serverless pool, which
+ * is exactly what left cards blank for seconds. Diana's own upload wins
+ * over the book photo, versioned by file id so it can cache immutably.
+ */
+function photoUrlFor(recipe) {
+  if (!recipe) return null;
+  const uploaded = recipe.photoFileId
+    ? `/sazon/recipes/${recipe._id}/photo?v=${recipe.photoFileId}` : null;
+  if (recipe.photoIsCoachUpload && uploaded) return uploaded;
+  if (STATIC_MENU_PHOTOS.has(recipe.externalId)) return `/menu-photos/${recipe.externalId}.webp`;
+  return uploaded;
+}
 
 async function foodsById(foodIds) {
   const foods = await GetSparkdFood.find({ gsId: { $in: [...new Set(foodIds)] } }).lean();

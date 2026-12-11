@@ -64,5 +64,16 @@
         "service": "app"
       }
     }
+  ],
+  "headers": [
+    {
+      "source": "/menu-photos/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
   ]
 }

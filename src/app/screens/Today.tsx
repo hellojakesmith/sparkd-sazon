@@ -227,7 +227,7 @@ export function Today() {
             {nextEmpty ? (
               <section className="relative isolate overflow-hidden rounded-[24px] bg-[#2B1712] min-h-[196px] flex items-end shadow-[0_18px_38px_rgba(17,17,16,0.14)]"
                 aria-label={`Next meal: ${nextEmpty.label}`}>
-                {heroSrc && <img src={heroSrc} alt="" className="absolute inset-0 -z-20 w-full h-full object-cover" />}
+                {heroSrc && <img src={heroSrc} alt="" decoding="async" className="absolute inset-0 -z-20 w-full h-full object-cover" />}
                 <div className="absolute inset-0 -z-10" style={{ background: heroSrc
                   ? 'linear-gradient(90deg, rgba(30,16,12,0.94), rgba(30,16,12,0.62) 58%, rgba(30,16,12,0.08))'
                   : 'linear-gradient(135deg, #3A1D16, #5C1120)' }} />

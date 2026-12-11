@@ -110,22 +110,42 @@ export function RecipePhoto({
   photoUrl, name, className = 'h-40 w-full',
 }: { photoUrl: string | null; name: string; className?: string }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const src = sazonPhotoUrl(photoUrl);
+  useEffect(() => { setFailed(false); setLoaded(false); }, [src]);
+  // Warm bone-and-gold ground, never a blank white box: it is the skeleton
+  // while the photo loads and the intentional placeholder when a recipe
+  // has no photo (Tostones Rellenos, watermark withheld).
+  const ground = {
+    background: 'linear-gradient(135deg, var(--sazon-surface) 0%, #EFE7D8 55%, var(--sazon-surface) 100%)',
+  };
   if (!src || failed) {
     return (
-      <div
-        className={`${className} flex items-center justify-center`}
-        style={{ background: 'linear-gradient(135deg, #FFFFFF 0%, var(--sazon-surface) 100%)' }}
-        aria-label={name}
-      >
-        {/* No photo yet: the mark, quietly — intentional, not broken. */}
-        <img src={sparkdMark} alt="" className="h-16 w-auto opacity-[0.14]" />
+      <div className={`${className} flex flex-col items-center justify-center gap-1.5 overflow-hidden`} style={ground} aria-label={name}>
+        <img src={sparkdMark} alt="" className="h-12 w-auto opacity-[0.22]" />
+        <span className="text-[9px] font-extrabold uppercase tracking-[0.22em] text-[var(--sazon-muted)]">Spark'd Sazon</span>
       </div>
     );
   }
-  return <img src={src} alt={name} className={`${className} object-cover`} onError={() => setFailed(true)} />;
+  return (
+    <div className={`${className} relative overflow-hidden`} style={ground}>
+      {!loaded && (
+        <div className="absolute inset-0 flex items-center justify-center animate-pulse" aria-hidden="true">
+          <img src={sparkdMark} alt="" className="h-12 w-auto opacity-[0.18]" />
+        </div>
+      )}
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+      />
+    </div>
+  );
 }
-
 export function BestFitBadge() {
   return (
     <span className="sazon-leopard-cta inline-flex items-center gap-1 rounded-full text-[11px] font-bold px-2.5 py-1">

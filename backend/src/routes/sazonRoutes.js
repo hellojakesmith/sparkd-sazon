@@ -78,8 +78,14 @@ router.get('/recipes/:id/photo', async (req, res, next) => {
     const recipe = await CoachRecipe.findOne(query).lean();
     if (!recipe?.photoFileId) return res.status(404).json({ success: false, message: 'Photo not found.' });
     const bucket = new GridFSBucket(mongoose.connection.db);
+    const etag = `"${recipe.photoFileId}"`;
     res.set('Content-Type', recipe.photoContentType || 'image/jpeg');
-    res.set('Cache-Control', 'private, max-age=86400');
+    res.set('ETag', etag);
+    // Versioned URLs (?v=<fileId>) never change bytes; unversioned legacy
+    // snapshot paths get a day. Private: the route is behind auth.
+    res.set('Cache-Control', req.query.v === String(recipe.photoFileId)
+      ? 'private, max-age=31536000, immutable' : 'private, max-age=86400');
+    if (req.get('if-none-match') === etag) return res.status(304).end();
     const stream = bucket.openDownloadStream(new mongoose.Types.ObjectId(recipe.photoFileId));
     stream.on('error', () => {
       if (res.headersSent) return res.end();
@@ -146,6 +152,7 @@ router.post('/coach/recipes/:id/photo', upload.single('photo'), handle(async (re
   }
   recipe.photoFileId = fileId;
   recipe.photoContentType = req.file.mimetype;
+  recipe.photoIsCoachUpload = true; // overrides any static book photo
   await recipe.save();
   return { data: await sazon.serializeCoachRecipe(recipe.toObject()) };
 }));
