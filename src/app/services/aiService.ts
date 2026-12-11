@@ -1,4 +1,5 @@
 import { apiClient } from './api';
+import { shrinkPhotos } from './photoUpload';
 
 /** AI for the food logger only: describe a meal, or photograph it. */
 
@@ -37,7 +38,8 @@ export const aiService = {
       form.append('message', message);
       form.append('history', JSON.stringify(history));
       form.append('mealType', mealType);
-      images.forEach((f) => form.append('photos', f, f.name));
+      // Shrunk on the phone first: Vercel 413s raw phone photos (photoUpload.ts).
+      (await shrinkPhotos(images, { maxDimension: 1600 })).forEach((f) => form.append('photos', f, f.name));
       const response = await apiClient.postForm<LogChatResponse>('/ai/log-chat', form);
       if (!response.data) throw new Error(response.message || 'No response from AI');
       return response.data;
@@ -61,7 +63,8 @@ export const aiService = {
 
     const form = new FormData();
     form.append('mealType', mealType);
-    images.forEach((f) => form.append('photos', f, f.name));
+    // Shrunk on the phone first: Vercel 413s raw phone photos (photoUpload.ts).
+    (await shrinkPhotos(images, { maxDimension: 1600 })).forEach((f) => form.append('photos', f, f.name));
 
     const response = await apiClient.postForm<LogChatResponse>('/ai/log-photo', form);
     if (!response.data) throw new Error(response.message || 'No response from AI');

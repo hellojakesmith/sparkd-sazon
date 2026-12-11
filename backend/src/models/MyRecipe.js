@@ -25,6 +25,11 @@ const myRecipeSchema = new mongoose.Schema(
     // lock: logging it into a different slot is her call.
     mealType: { type: String, enum: ['breakfast', 'lunch', 'dinner', 'snack'], required: true },
     items: { type: [foodLineItemSchema], required: true },
+    // Required on every NEW save (enforced in the service, not here, so
+    // recipes saved before the rule still load). GridFS, served only to
+    // the owner through /my-recipes/:id/photo.
+    photoFileId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    photoContentType: { type: String, default: null },
     totals: nutritionSchema,
     // Fast paths: the recipes she actually reaches for come first.
     timesLogged: { type: Number, default: 0 },

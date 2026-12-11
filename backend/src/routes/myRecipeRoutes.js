@@ -3,6 +3,8 @@ const router = express.Router();
 const { protect, tenantIsolation } = require('../middleware/auth');
 const { requireEntitlement } = require('../middleware/entitlement');
 const svc = require('../services/myRecipeService');
+const mongoose = require('mongoose');
+const { GridFSBucket } = require('mongodb');
 
 /**
  * My Recipes + the logger's fast paths (base /api/v1/my-recipes).
@@ -51,6 +53,19 @@ router.put('/:id', handle(async (req) => ({
 router.delete('/:id', handle(async (req) => ({
   data: await svc.deleteRecipe(req.params.id, req.user._id, req.tenantId),
 })));
+// Private photo: auth + owner-scoped service query (?token= works for <img>).
+router.get('/:id/photo', async (req, res, next) => {
+  try {
+    const { fileId, contentType } = await svc.getRecipePhoto(req.params.id, req.user._id, req.tenantId);
+    const etag = `"${fileId}"`;
+    res.set('Content-Type', contentType); res.set('ETag', etag);
+    res.set('Cache-Control', 'private, max-age=31536000, immutable');
+    if (req.get('if-none-match') === etag) return res.status(304).end();
+    const stream = new GridFSBucket(mongoose.connection.db).openDownloadStream(new mongoose.Types.ObjectId(fileId));
+    stream.on('error', () => (res.headersSent ? res.end() : res.status(404).json({ success: false, message: 'Photo not found.' })));
+    stream.pipe(res);
+  } catch (err) { next(err); }
+});
 router.post('/:id/log', handle(async (req) => ({
   status: 201, data: await svc.logRecipe(req.params.id, req.user._id, req.tenantId, req.body || {}),
 })));

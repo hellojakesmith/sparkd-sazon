@@ -1,4 +1,5 @@
-import { apiClient, redirectToPaymentIfRequired } from './api';
+import { apiClient } from './api';
+import { shrinkPhotos } from './photoUpload';
 import { Meal, FoodItem } from '../types';
 
 import { API_BASE_URL } from './apiBase';
@@ -69,16 +70,12 @@ export const mealService = {
 
   async uploadPhotos(mealId: string, files: File[]): Promise<Meal> {
     const form = new FormData();
-    files.forEach((f) => form.append('photos', f));
-    const response = await fetch(`${API_BASE_URL}/meals/${mealId}/photos`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
-      body: form,
-    });
-    const json = await response.json();
-    redirectToPaymentIfRequired(response.status, json?.code);
-    if (!json.success) throw new Error(json.message ?? 'Upload failed');
-    return toMeal(json.data);
+    (await shrinkPhotos(files, { maxDimension: 1600 })).forEach((f) => form.append('photos', f, f.name));
+    // Through apiClient, not a bare fetch: auth, and a non-JSON 413 reads
+    // as a plain message instead of crashing response.json().
+    const response = await apiClient.postForm<BackendMeal>(`/meals/${mealId}/photos`, form);
+    if (!response.data) throw new Error(response.message ?? 'Upload failed');
+    return toMeal(response.data);
   },
 
   async deletePhoto(mealId: string, index: number): Promise<Meal> {

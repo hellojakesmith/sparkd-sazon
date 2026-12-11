@@ -1,4 +1,5 @@
 import { apiClient } from './api';
+import { shrinkPhoto } from './photoUpload';
 import { API_BASE_URL } from './apiBase';
 
 /**
@@ -483,7 +484,8 @@ export const sazonService = {
 
   async coachUploadPhoto(id: string, file: File): Promise<CoachRecipe> {
     const form = new FormData();
-    form.append('photo', file, file.name);
+    const photo = await shrinkPhoto(file, { maxDimension: 1600 }); // photoUpload.ts
+    form.append('photo', photo, photo.name);
     return unwrap(
       await apiClient.postForm<CoachRecipe>(`/sazon/coach/recipes/${encodeURIComponent(id)}/photo`, form),
       'Photo upload failed',

@@ -6,7 +6,8 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 
 const base = process.env.SAZON_TEST_MONGODB_URI;
-let server; let api; let mongoose; let ana; let bea; let dinnerRecipeId;
+let server; let api; let mongoose; let ana; let bea; let coach; let dinnerRecipeId;
+const PHOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
 async function call(method, path, { token, body } = {}) {
   const res = await fetch(`${api}${path}`, {
@@ -34,6 +35,7 @@ before(async () => {
   process.env.JWT_SECRET = 'test-secret';
   process.env.SAZON_AUTO_SEED_MENU = 'false';
   delete process.env.PAYWALL_ENABLED;
+  process.env.COACH_EMAILS = 'coach@test.local';
   mongoose = require('mongoose');
   await mongoose.connect(`${base.replace(/\/$/, '')}-myrecipes`);
   await mongoose.connection.dropDatabase();
@@ -74,6 +76,7 @@ before(async () => {
   };
   ana = await register('ana@test.local');
   bea = await register('bea@test.local');
+  coach = await register('coach@test.local');
 });
 after(async () => {
   if (server) await new Promise((r) => server.close(r));
@@ -85,7 +88,7 @@ let bowlId;
 maybe('save: snapshots stored, totals are the server\'s, junk is a plain 400', async () => {
   assert.equal((await call('GET', '/my-recipes')).status, 401);
   const saved = await call('POST', '/my-recipes', { token: ana, body: {
-    name: '  My yogurt bowl ', mealType: 'breakfast', items: BOWL,
+    name: '  My yogurt bowl ', mealType: 'breakfast', items: BOWL, photoBase64: PHOTO,
     totals: { calories: 1, protein: 999 }, // client arithmetic: ignored
   } });
   assert.equal(saved.status, 201, saved.text);
@@ -95,6 +98,11 @@ maybe('save: snapshots stored, totals are the server\'s, junk is a plain 400', a
   assert.equal(saved.data.totals.protein, 25.6);
   assert.equal(saved.data.items[0].macros.calories, 118);
   assert.equal(saved.data.items[1].foodItem.name, 'Granola'); // AI item, no DB food
+  assert.match(saved.data.photoUrl, /^\/my-recipes\/[a-f0-9]+\/photo\?v=/);
+  assert.equal((await call('GET', `/my-recipes/${bowlId}/photo`, { token: ana })).status, 200);
+  // Photo is required and must be a real image, on both create paths.
+  assert.equal((await call('POST', '/my-recipes', { token: ana, body: { name: 'No photo', mealType: 'breakfast', items: BOWL } })).status, 400);
+  assert.equal((await call('POST', '/my-recipes', { token: ana, body: { name: 'Fake', mealType: 'breakfast', items: BOWL, photoBase64: 'data:image/jpeg;base64,' + Buffer.from('<html>nope</html>').toString('base64') } })).status, 400);
 
   for (const body of [
     { name: '', mealType: 'breakfast', items: BOWL },
@@ -117,6 +125,13 @@ maybe('private: another client sees nothing, every verb 404s, never Diana\'s men
   assert.equal((await call('DELETE', `/my-recipes/${bowlId}`, { token: bea })).status, 404);
   assert.equal((await call('POST', `/my-recipes/${bowlId}/log`, { token: bea, body: { date: '2026-12-10', slotId: 'breakfast-1' } })).status, 404);
   assert.equal((await call('GET', '/my-recipes/not-an-id', { token: ana })).status, 404);
+  // Photo too: other client AND the coach get 404; coach list/menu never see it.
+  for (const token of [bea, coach]) {
+    assert.equal((await call('GET', `/my-recipes/${bowlId}/photo`, { token })).status, 404);
+    assert.equal((await call('GET', `/my-recipes/${bowlId}`, { token })).status, 404);
+  }
+  assert.deepEqual((await call('GET', '/my-recipes', { token: coach })).data, []);
+  assert.ok(!JSON.stringify((await call('GET', '/sazon/coach/recipes', { token: coach })).data).includes('My yogurt bowl'));
   // Untouched, and nowhere on the menu either client is served.
   assert.equal((await call('GET', `/my-recipes/${bowlId}`, { token: ana })).data.name, 'My yogurt bowl');
   for (const token of [ana, bea]) {
@@ -201,10 +216,12 @@ maybe('save today\'s logged group, edit name + amounts, recents, delete', async 
   const mealIds = logged.data.meals.map((m) => m._id);
   // Bea cannot build a recipe out of Ana's meals.
   assert.equal((await call('POST', '/my-recipes/from-meals', { token: bea,
-    body: { name: 'Stolen', mealIds } })).status, 404);
+    body: { name: 'Stolen', mealIds, photoBase64: PHOTO } })).status, 404);
+  assert.equal((await call('POST', '/my-recipes/from-meals', { token: ana,
+    body: { name: 'No photo', mealIds } })).status, 400);
 
   const saved = await call('POST', '/my-recipes/from-meals', { token: ana,
-    body: { name: 'Lazy dinner', mealType: 'dinner', mealIds } });
+    body: { name: 'Lazy dinner', mealType: 'dinner', mealIds, photoBase64: PHOTO } });
   assert.equal(saved.status, 201, saved.text);
   assert.equal(saved.data.totals.calories, 308);
 
@@ -222,11 +239,25 @@ maybe('save today\'s logged group, edit name + amounts, recents, delete', async 
   assert.ok(recents.find((r) => r.foodItem.name === 'Granola').timesLogged >= 3);
   assert.deepEqual((await call('GET', '/my-recipes/recent-foods', { token: bea })).data, []);
 
+  const photoFileId = (await require('../src/models/MyRecipe').findById(saved.data.id).lean()).photoFileId;
+  assert.ok(photoFileId);
   assert.equal((await call('DELETE', `/my-recipes/${saved.data.id}`, { token: ana })).status, 200);
+  assert.equal(await mongoose.connection.db.collection('fs.files').countDocuments({ _id: photoFileId }), 0, 'photo cleaned up');
   assert.equal((await call('GET', `/my-recipes/${saved.data.id}`, { token: ana })).status, 404);
   assert.deepEqual((await call('GET', '/my-recipes', { token: ana })).data.map((r) => r.name), ['My yogurt bowl']);
   // The Log edits exactly what the ledger counts, past days included.
   const thatDay = (await call('GET', '/meals?sazonDate=2026-12-13', { token: ana })).data;
   assert.deepEqual(thatDay.map((m) => m.foodItem.name), ['Greek Yogurt 0%', 'Granola']);
   assert.equal((await call('GET', '/meals?sazonDate=2026-02-31', { token: ana })).status, 400);
+});
+
+maybe('legacy photo-less recipe still loads, photoUrl null', async () => {
+  const user = await require('../src/models/User').findOne({ email: 'ana@test.local' }).lean();
+  const legacy = await require('../src/models/MyRecipe').create({
+    userId: user._id, tenantId: user.tenantId || 'default', name: 'Old bowl', mealType: 'breakfast', items: BOWL });
+  const got = await call('GET', `/my-recipes/${legacy._id}`, { token: ana });
+  // Tenant may differ in fixtures; if owner query misses, surface it plainly.
+  assert.equal(got.status, 200, got.text);
+  assert.equal(got.data.photoUrl, null);
+  assert.equal((await call('GET', `/my-recipes/${legacy._id}/photo`, { token: ana })).status, 404);
 });
