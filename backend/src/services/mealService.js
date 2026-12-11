@@ -110,6 +110,12 @@ const updateMeal = async (mealId, userId, tenantId, updateData) => {
   const query = mealIdQuery(mealId, userId, tenantId);
   const data = normalizeMealData(updateData);
   await assertSlotExists(userId, tenantId, data);
+  if (data.type && data.sazonSlotId === undefined) {
+    // Editing breakfast -> lunch must move it: drop the stale slot and let
+    // the day ledger map it by its new type.
+    const existing = await Meal.findOne(query).select('type').lean();
+    if (existing && existing.type !== data.type) data.sazonSlotId = null;
+  }
   const meal = await Meal.findOneAndUpdate(query, data, { new: true, runValidators: true });
 
   if (!meal) {

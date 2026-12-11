@@ -101,36 +101,80 @@ export function LogFood() {
   const sazonSlotId = searchParams.get('slotId');
   const sazonDate = searchParams.get('date') || localDateString();
   const sazonLabel = searchParams.get('label');
-  const addMeal = useCallback(async (meal: Omit<Meal, 'id'>) => {
-    // Always carry the client's local date, slot or not: without it the
-    // server falls back to the timestamp's UTC date, so an evening snack
-    // logged off-slot would deduct from tomorrow instead of today.
-    await addMealRaw({ ...meal, sazonDate, ...(sazonSlotId ? { sazonSlotId } : {}) });
-  }, [addMealRaw, sazonSlotId, sazonDate]);
   const dayBeforeRef = useRef<SazonToday | null>(null);
-  const finishSlotLog = useCallback(() => {
-    rememberDayBefore(dayBeforeRef.current, sazonSlotId);
-    if (sazonSlotId) navigate(`/today?date=${sazonDate}&adjusted=1`);
-  }, [sazonSlotId, sazonDate, navigate]);
   const { user } = useAuth();
   // Remaining comes from the Sazon day ledger (chosen recipes + logged food),
   // not logged meals alone — otherwise this card disagrees with Today.
   const [ledgerRemaining, setLedgerRemaining] = useState<Macros | null>(null);
-  const [daySlots, setDaySlots] = useState<DaySlot[]>([]);
+  // Slots keyed by the date they were read for, so "not loaded yet" (or a
+  // failed read) is distinguishable from a day that truly has no slots,
+  // and a date change can never resolve against the previous day's slots.
+  const [loadedDay, setLoadedDay] = useState<{ date: string; slots: DaySlot[] } | null>(null);
+  const slotsLoaded = loadedDay?.date === sazonDate;
+  const daySlots = slotsLoaded ? loadedDay.slots : [];
   useEffect(() => {
     let live = true;
     sazonService.getToday(sazonDate)
-      .then((d) => { if (!dayBeforeRef.current || dayBeforeRef.current.date !== d.date) dayBeforeRef.current = d; if (live) { setLedgerRemaining(d.remaining); setDaySlots(d.slots); } })
+      .then((d) => { if (!dayBeforeRef.current || dayBeforeRef.current.date !== d.date) dayBeforeRef.current = d; if (live) { setLedgerRemaining(d.remaining); setLoadedDay({ date: sazonDate, slots: d.slots }); } })
       .catch(() => { if (live) setLedgerRemaining(null); });
     return () => { live = false; };
   }, [sazonDate, meals]);
   const { t } = useTranslation();
+
+  /**
+   * The slot a meal of this type belongs in. The URL slot (a chip, or the
+   * slot Today sent us from) wins only while it is still a slot of that
+   * type — so Breakfast 2 stays Breakfast 2 — otherwise the day's first
+   * slot of the type, and no slot at all when the day has none. Before the
+   * slots load the URL slot is taken as given; with no URL slot either,
+   * the server maps the slotless meal by meal type when it reads the day.
+   * One resolver for saving and for the meal-type selector, so the chips,
+   * the selector and what is actually saved can never disagree.
+   */
+  const effectiveSlotId = useCallback((type: MealType): string | null => {
+    if (!slotsLoaded) return sazonSlotId;
+    const urlSlot = daySlots.find((s) => s.id === sazonSlotId);
+    if (urlSlot?.type === type) return urlSlot.id;
+    return daySlots.find((s) => s.type === type)?.id ?? null;
+  }, [slotsLoaded, daySlots, sazonSlotId]);
+  // Where the last save really landed (undefined = nothing saved yet), so
+  // the adjustment reveal excludes that meal, not a stale URL slot.
+  const lastLoggedSlotRef = useRef<string | null | undefined>(undefined);
+  const addMeal = useCallback(async (meal: Omit<Meal, 'id'>) => {
+    // Always carry the client's local date, slot or not: without it the
+    // server falls back to the timestamp's UTC date, so an evening snack
+    // logged off-slot would deduct from tomorrow instead of today. The
+    // slot comes from the meal's own type, never the raw URL: logging
+    // Breakfast from the Log tab with no chip tapped used to save slotless,
+    // deduct from the day, and show nowhere on Today's plan.
+    const slotId = effectiveSlotId(meal.type);
+    lastLoggedSlotRef.current = slotId;
+    await addMealRaw({ ...meal, sazonDate, sazonSlotId: slotId ?? undefined });
+  }, [addMealRaw, effectiveSlotId, sazonDate]);
+  const finishSlotLog = useCallback(() => {
+    rememberDayBefore(dayBeforeRef.current,
+      lastLoggedSlotRef.current !== undefined ? lastLoggedSlotRef.current : sazonSlotId);
+    if (sazonSlotId) navigate(`/today?date=${sazonDate}&adjusted=1`);
+  }, [sazonSlotId, sazonDate, navigate]);
 
   const [mode, setMode] = useState<Mode>('search');
   const [mealType, setMealType] = useState<MealType>(() => {
     const q = searchParams.get('mealType');
     return q === 'lunch' || q === 'dinner' || q === 'snack' ? q : 'breakfast';
   });
+  // Picking a meal type moves the slot chip and the "logging for…" banner
+  // with it (and clears both when the day has no slot of that type), so
+  // what is lit up is always where the food will go.
+  const handleMealTypeChange = useCallback((type: MealType) => {
+    setMealType(type);
+    if (!slotsLoaded) return;
+    const slot = daySlots.find((s) => s.id === effectiveSlotId(type));
+    const p = new URLSearchParams(searchParams);
+    p.set('mealType', type); p.set('date', sazonDate);
+    if (slot) { p.set('slotId', slot.id); p.set('label', slot.label); }
+    else { p.delete('slotId'); p.delete('label'); }
+    setSearchParams(p);
+  }, [slotsLoaded, daySlots, effectiveSlotId, searchParams, sazonDate, setSearchParams]);
 
   // ── Search state ──
   const [searchQuery, setSearchQuery] = useState('');
@@ -983,7 +1027,7 @@ export function LogFood() {
           <MealTypeSelectorCard
           mealType={mealType}
           options={LOG_MEAL_TYPE_OPTIONS}
-          onMealTypeChange={setMealType}
+          onMealTypeChange={handleMealTypeChange}
         />
         </motion.div>
 

@@ -257,15 +257,34 @@ async function loadDay(userId, tenantId, date, setup) {
       macros: sel.macros,
       ingredients: sel.ingredients || [],
       instructions: sel.instructions || [],
+      source: sel.source === 'plan' ? 'plan' : 'manual',
     };
   }
+  const daySetup = effectiveSetup(setup, plan, date);
+  // A logger entry with a meal type but no slot (Log tab: Breakfast picked
+  // in the meal-type selector, no slot chip) IS that meal — map it into a
+  // slot of its type at read time, so records already logged that way show
+  // up too. Only the explicit 'unassigned' sentinel (slot cleared/swapped)
+  // stays out of slots, and it is still rendered by name.
+  const slots = daySetup.configured ? engine.buildSlots(daySetup.mealCounts) : [];
+  const explicit = new Set(meals.map((m) => m.sazonSlotId).filter(Boolean));
+  const targetByType = new Map();
+  const slotForType = (type) => {
+    if (!targetByType.has(type)) {
+      const ofType = slots.filter((x) => x.type === type);
+      const pick = ofType.find((x) => !selections[x.id] && !explicit.has(x.id)) || ofType[0];
+      targetByType.set(type, pick ? pick.id : null);
+    }
+    return targetByType.get(type);
+  };
   const loggedMeals = meals.map((m) => ({
-    slotId: m.sazonSlotId || null,
+    slotId: m.sazonSlotId === 'unassigned' ? null : (m.sazonSlotId || slotForType(m.type)),
     mealId: String(m._id),
     name: m.foodItem?.name || 'Logged food',
+    type: m.type || null,
     macros: mealMacros(m),
   }));
-  return { plan, selections, loggedMeals, setup: effectiveSetup(setup, plan, date), currentSetup: setup };
+  return { plan, selections, loggedMeals, setup: daySetup, currentSetup: setup };
 }
 
 const dayObject = (date, setup, selections, loggedMeals) => ({
@@ -292,33 +311,10 @@ async function buildGuidance(day) {
   const g = guidanceSvc.analyzeDay(day);
   if (!g) return { guidance: null, quickAdds: [] };
   const { empty, ratios, ...pub } = g;
-  // Warnings box only when at risk (or complete summary). Blank and
-  // on-pace days get quick adds with no nagging.
+  // Jake 2026-12-10: suggestions stay empty until Plan My Day is clicked.
+  // Empty slots carry no quick-add; only at-risk warnings show.
   const guidance = ['blank', 'on_track'].includes(g.state) ? null : { ...pub, suggestions: [] };
-  if (!empty.length) return { guidance, quickAdds: [] };
-  const types = [...new Set(empty.map((x) => x.type))];
-  const recipes = await CoachRecipe.find({ status: 'published', alcohol: { $ne: true }, ...inCategories(types) }).lean();
-  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
-  const used = new Set(day.slots.map((x) => x.selection?.recipeId).filter(Boolean).map(String));
-  const quickAdds = [];
-  for (const slot of empty) {
-    const eligible = recipes.filter((r) => eligibleOf(r).includes(slot.type));
-    const fresh = eligible.filter((r) => !used.has(String(r._id)));
-    const pool = fresh.length ? fresh : eligible;
-    const scaled = [];
-    for (const recipe of pool) {
-      try { scaled.push(await scaledRecipe(recipe, slot.budget, foodMap)); } catch (_) { /* broken recipe skipped */ }
-    }
-    const r = guidanceSvc.rankCandidates(scaled, g)[0];
-    if (!r) continue;
-    used.add(String(r.id)); // never the same dish suggested twice in a day if avoidable
-    quickAdds.push({
-      recipeId: r.id, name: r.name, photoUrl: r.photoUrl,
-      slotId: slot.id, slotLabel: slot.label, slotType: slot.type,
-      macros: r.macros, budget: r.budget, fit: r.fit, why: r.why,
-    });
-  }
-  return { guidance, quickAdds };
+  return { guidance, quickAdds: [] };
 }
 
 /** Does that day have this slot? Current setup, or a past day's snapshot. */
@@ -413,6 +409,7 @@ async function reflowDay(userId, tenantId, date, afterSlotId) {
       updates.set(slot.id, {
         slotId: slot.id, recipeId: recipe._id, name: scaled.name, photoUrl: scaled.photoUrl,
         macros: scaled.macros, ingredients: scaled.ingredients, instructions: scaled.instructions,
+        source: slot.selection.source === 'plan' ? 'plan' : 'manual',
       });
       pool = engine.subMacros(pool, scaled.macros);
     } else {
@@ -650,7 +647,7 @@ async function getClientRecipe(userId, tenantId, id, { date: dateInput, slotId }
   return scaledRecipe(recipe, budget);
 }
 
-async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeId } = {}) {
+async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeId, source } = {}) {
   const date = validDate(dateInput);
   const recipe = await CoachRecipe.findOne({ ...recipeByIdQuery(recipeId), status: 'published' }).lean();
   if (!recipe) throw httpError(404, 'Recipe not found');
@@ -677,14 +674,15 @@ async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeI
       macros: scaled.macros,
       ingredients: scaled.ingredients,
       instructions: scaled.instructions,
+      source: source === 'plan' ? 'plan' : 'manual',
     },
   ];
   await plan.save();
   // A recipe chosen for a slot replaces its off-menu assignment (the Meal
   // records themselves are kept, just unassigned — see clearSlot).
   await Meal.updateMany(
-    { userId, tenantId, sazonDate: date, sazonSlotId: slotId },
-    { $set: { sazonSlotId: null } }
+    { userId, tenantId, _id: { $in: loggedMeals.filter((m) => m.slotId === slotId).map((m) => m.mealId) } },
+    { $set: { sazonSlotId: 'unassigned' } }
   );
   await reflowDay(userId, tenantId, date, slotId);
   return getToday(userId, tenantId, date);
@@ -698,7 +696,7 @@ async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeI
  */
 async function clearSlot(userId, tenantId, slotId, dateInput) {
   const date = validDate(dateInput);
-  const { setup, currentSetup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  const { setup, currentSetup, loggedMeals } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
   if (!engine.buildSlots(setup.mealCounts).some((s) => s.id === slotId)) {
     throw httpError(400, `Unknown slot ${slotId} for the configured meals`);
@@ -710,8 +708,8 @@ async function clearSlot(userId, tenantId, slotId, dateInput) {
         ? { $set: { setupSnapshot: snapshotOf(currentSetup) } } : {}) }
   );
   await Meal.updateMany(
-    { userId, tenantId, sazonDate: date, sazonSlotId: slotId },
-    { $set: { sazonSlotId: null } }
+    { userId, tenantId, _id: { $in: loggedMeals.filter((m) => m.slotId === slotId).map((m) => m.mealId) } },
+    { $set: { sazonSlotId: 'unassigned' } }
   );
   await reflowDay(userId, tenantId, date, slotId);
   return getToday(userId, tenantId, date);
@@ -873,11 +871,20 @@ function rateLimitPlan(userId) {
   hits.push(now); planCalls.set(key, hits);
 }
 
-async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan, shuffleHistory } = {}) {
+async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan, shuffleHistory, apply, shuffle } = {}) {
   rateLimitPlan(userId);
   const date = validDate(dateInput);
-  const { selections, loggedMeals, setup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  const loaded = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  const { loggedMeals, setup } = loaded;
   if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
+  // Shuffle re-plans ONLY auto-applied meals: manual picks and logged food
+  // are never touched. Their current dishes become the exclusions.
+  const selections = { ...loaded.selections };
+  const previousAuto = shuffle
+    ? Object.entries(selections).filter(([, v]) => v.source === 'plan')
+      .map(([slotId, v]) => ({ slotId, recipeId: String(v.recipeId) }))
+    : [];
+  for (const { slotId } of previousAuto) delete selections[slotId];
   const day = dayObject(date, setup, selections, loggedMeals);
   const empty = day.slots.filter((x) => x.status === 'empty');
   if (!empty.length) throw httpError(400, 'Every meal is already chosen. Remove one first if you want a new plan.');
@@ -910,7 +917,9 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
 
   // Shuffle memory: the plan on screen plus the ones before it. Empty
   // on a first plan; aiPlan turns it into hard exclusions on every path.
-  const shufflePlans = aiPlan.parseShufflePlans({ previousPlan, shuffleHistory });
+  const shufflePlans = aiPlan.parseShufflePlans(shuffle
+    ? { previousPlan: previousAuto, shuffleHistory: loaded.plan?.shuffleHistory || [] }
+    : { previousPlan, shuffleHistory });
   let source = 'ai'; let note = null; let picks;
   try {
     picks = await aiPlan.chooseWithAI({ date, nonce: String(nonce || ''), targets: setup.targets, guidance: g, slots, recentNames, shufflePlans });
@@ -937,6 +946,21 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
       name: r.name, photoUrl: r.photoUrl, macros: r.macros, budget: r.budget, fit: r.fit, why: pick.why });
   }
   const final = engine.computeDay({ targets: setup.targets, mealCounts: setup.mealCounts, selections: simSelections, loggedMeals });
+  if (apply) {
+    // Jake: Plan My Day auto-selects and applies — no preview step.
+    if (previousAuto.length) {
+      await SazonDayPlan.updateOne({ userId, tenantId, date },
+        { $pull: { selections: { slotId: { $in: previousAuto.map((x) => x.slotId) } } } });
+    }
+    let dayAfter = null;
+    for (const item of items) {
+      dayAfter = await selectRecipe(userId, tenantId, item.slotId, { date, recipeId: item.recipeId, source: 'plan' });
+    }
+    await SazonDayPlan.updateOne({ userId, tenantId, date }, { $set: { shuffleHistory:
+      [...(previousAuto.length ? [previousAuto] : []), ...(loaded.plan?.shuffleHistory || [])].slice(0, 5) } });
+    return { date, source, note, items, plannedSlotIds: items.map((i) => i.slotId),
+      day: dayAfter || await getToday(userId, tenantId, date) };
+  }
   return {
     date, source, note, items,
     kept: day.slots.filter((x) => x.selection).map((x) => ({
@@ -954,7 +978,7 @@ async function applyPlan(userId, tenantId, { date: dateInput, selections: picks 
   let result = day;
   for (const pick of picks) {
     if (!emptyIds.has(pick?.slotId)) continue; // filled since preview: keep theirs
-    result = await selectRecipe(userId, tenantId, pick.slotId, { date, recipeId: pick.recipeId });
+    result = await selectRecipe(userId, tenantId, pick.slotId, { date, recipeId: pick.recipeId, source: 'plan' });
   }
   return result;
 }

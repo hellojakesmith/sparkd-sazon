@@ -146,6 +146,7 @@ function computeDay({ targets, mealCounts, selections = {}, loggedMeals = [], we
           photoUrl: null,
           macros: roundMacros(sumMacros(meals.map((m) => m.macros))),
           mealIds: meals.map((m) => m.mealId),
+          items: meals.map((m) => ({ mealId: m.mealId, name: m.name, macros: roundMacros(m.macros) })),
         },
       });
     } else if (getSelection(slot.id)) {
@@ -171,6 +172,10 @@ function computeDay({ targets, mealCounts, selections = {}, loggedMeals = [], we
     consumed,
     remaining,
     unassigned,
+    // Real food is never invisible: Today/My Day render these by name.
+    unassignedMeals: unassignedMeals.map((m) => ({
+      mealId: m.mealId, name: m.name, type: m.type || null, macros: roundMacros(m.macros),
+    })),
     slots: slots.map((slot) => ({
       ...slot,
       status: filled.get(slot.id)?.status || 'empty',

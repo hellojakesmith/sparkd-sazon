@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, PenLine, RefreshCw, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CARD, ErrorState, LoadingState, MacroLine, ProfileAvatar, RecipePhoto, prettyDate, r0,
-  rememberDayBefore, tabForSlotType,
+  AlsoLoggedToday, CARD, ErrorState, LoadingState, MacroLine, ProfileAvatar, RecipePhoto,
+  SelectionName, prettyDate, r0, rememberDayBefore, tabForSlotType,
 } from '../components/sazon';
 import { localDateString, sazonService, type DaySlot, type Macros, type SazonToday } from '../services/sazonService';
 
@@ -90,11 +90,11 @@ export function MyDay() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <h3 className="flex-1 text-[17px] font-extrabold text-[var(--sazon-espresso)]">{slot.label}</h3>
-                          <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${slot.selection ? 'bg-[#EDF1E9] text-[#435437]' : 'bg-[#F5F4F1] text-[var(--sazon-muted)]'}`}>
-                            {slot.selection ? (slot.status === 'logged' ? 'Logged' : 'Selected') : 'Reserved'}
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${slot.selection ? 'bg-[#EDF1E9] text-[#435437]' : 'bg-[#F5F4F1] text-[var(--sazon-muted)]'}`}>
+                            {slot.selection ? (slot.status === 'logged' ? 'Logged · Off menu' : 'Selected') : 'Reserved'}
                           </span>
                         </div>
-                        {slot.selection && <p className="text-[14px] font-semibold text-[var(--sazon-cocoa)] leading-snug">{slot.selection.name}</p>}
+                        {slot.selection && <SelectionName selection={slot.selection} />}
                         <p>{slot.selection ? <MacroLine macros={slot.selection.macros} /> : slot.budget ? <MacroLine macros={slot.budget} /> : null}</p>
                       </div>
                     </div>
@@ -118,6 +118,8 @@ export function MyDay() {
                 ))}
               </div>
             </section>
+
+            <AlsoLoggedToday meals={today.unassignedMeals ?? []} date={date} />
           </>
         )}
       </div>

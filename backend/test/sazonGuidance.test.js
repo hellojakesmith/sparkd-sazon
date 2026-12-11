@@ -96,22 +96,15 @@ before(async () => {
 after(async () => { if (mongoose) await mongoose.connection.close(); });
 const maybe = base ? test : test.skip;
 
-maybe('blank day: no warning box, one deduped quick add per slot, scaled', async () => {
+maybe('blank day: no warning box, suggestions empty until Plan My Day', async () => {
   const day = await svc.getToday(userId, 't1', DATE);
   assert.equal(day.guidance, null);
-  assert.equal(day.quickAdds.length, 5);
-  assert.equal(new Set(day.quickAdds.map((q) => q.recipeId)).size, 5);
-  assert.ok(day.quickAdds.every((q) => !['Draft Dinner', 'Wine'].includes(q.name)));
-  for (const q of day.quickAdds) {
-    const slot = day.slots.find((s) => s.id === q.slotId);
-    assert.deepEqual(q.budget, slot.budget); // scaled to the real reserve
-    assert.ok(q.macros.calories > 0 && q.why);
-  }
-  assert.match(day.quickAdds.find((q) => q.slotType === 'breakfast').name, /Breakfast/);
-  assert.match(day.quickAdds.find((q) => q.slotId === 'snack-1').name, /Snack/);
+  assert.deepEqual(day.quickAdds, []);
+  assert.ok(day.slots.every((x) => x.status === 'empty' && x.budget.calories > 0));
 });
 
-maybe('off-menu log triggers warning and quick adds adapt; quick add itself works', async () => {
+
+maybe('off-menu log triggers warning, suggestions stay empty, manual pick works', async () => {
   const Meal = require('../src/models/Meal');
   await Meal.create({
     tenantId: 't1', userId, type: 'lunch', quantity: 100, sazonDate: DATE, sazonSlotId: 'lunch-1',
@@ -123,11 +116,11 @@ maybe('off-menu log triggers warning and quick adds adapt; quick add itself work
   });
   const day = await svc.getToday(userId, 't1', DATE);
   assert.ok(day.guidance, 'at-risk box present');
-  assert.equal(day.quickAdds.length, 3); // dinner + 2 snacks
-  const dinner = day.quickAdds.find((q) => q.slotId === 'dinner-1');
-  const after = await svc.selectRecipe(userId, 't1', 'dinner-1', { date: DATE, recipeId: dinner.recipeId });
+  assert.deepEqual(day.quickAdds, []);
+  const dinner = await require('../src/models/CoachRecipe').findOne({ name: 'Main A' }).lean();
+  const after = await svc.selectRecipe(userId, 't1', 'dinner-1', { date: DATE, recipeId: String(dinner._id) });
   assert.equal(after.slots.find((s) => s.id === 'dinner-1').status, 'recipe');
-  assert.equal(after.quickAdds.length, 2);
+  assert.equal(after.slots.find((s) => s.id === 'dinner-1').selection.source, 'manual');
 });
 
 maybe('Plan My Day: mocked AI, invalid/duplicate repair, fallback, variety, kept meals', async () => {
@@ -160,8 +153,8 @@ maybe('Plan My Day: mocked AI, invalid/duplicate repair, fallback, variety, kept
   assert.ok(days.size > 1, 'regenerate varies');
   aiPlan._setTestChooser(null);
   // Apply fills empty only; a filled slot in the payload is kept.
-  const today = await svc.getToday(u2, 't2', '2026-12-11');
-  const b = today.quickAdds.find((q) => q.slotId === 'breakfast-1');
+  const bDoc = await require('../src/models/CoachRecipe').findOne({ name: 'Breakfast A' }).lean();
+  const b = { recipeId: String(bDoc._id) };
   await svc.selectRecipe(u2, 't2', 'breakfast-1', { date: '2026-12-11', recipeId: b.recipeId });
   aiPlan._setTestChooser(async () => { throw new Error('no key'); });
   plan = await svc.planDay(u2, 't2', { date: '2026-12-11', nonce: 'z' });
