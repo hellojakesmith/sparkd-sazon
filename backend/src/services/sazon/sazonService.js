@@ -188,11 +188,13 @@ async function saveSetup(userId, tenantId, { targets, mealCounts, date, targetsS
   ).lean();
   const setup = setupFromProfile(profile);
   // Targets/counts changed: keep filled meals that still exist and reflow
-  // that one day (the client's today when supplied), refreshing its setup
-  // snapshot to the new targets first. Other days, past included, stay
-  // snapshot-fixed.
-  if (date) {
-    const day = validDate(date);
+  // the client's today (when supplied, else UTC today) AND every future
+  // plan — a week planned ahead must not keep last month's targets —
+  // refreshing each setup snapshot first. Past days stay snapshot-fixed.
+  const anchor = date ? validDate(date) : utcToday();
+  const upcoming = await SazonDayPlan.find({ userId, tenantId, date: { $gte: anchor } })
+    .select('date').sort({ date: 1 }).lean();
+  for (const { date: day } of upcoming) {
     await SazonDayPlan.updateOne({ userId, tenantId, date: day },
       { $set: { setupSnapshot: snapshotOf(setup) } });
     await reflowDay(userId, tenantId, day, null).catch(() => {});
@@ -257,6 +259,18 @@ async function loadDay(userId, tenantId, date, setup) {
       macros: sel.macros,
       ingredients: sel.ingredients || [],
       instructions: sel.instructions || [],
+      description: sel.description || '',
+      prepTimeMinutes: sel.prepTimeMinutes || 0,
+      cookTimeMinutes: sel.cookTimeMinutes || 0,
+      alcohol: Boolean(sel.alcohol),
+      scaling: sel.scaling || null,
+      servingDefinition: sel.servingDefinition || null,
+      unquantifiedIngredients: sel.unquantifiedIngredients || [],
+      unquantified: (sel.unquantifiedIngredients || []).map((text) => ({ text, countedInMacros: false })),
+      budget: sel.budget || null,
+      budgetKind: 'slot',
+      fit: sel.fit || null,
+      caution: sel.caution || null,
       source: sel.source === 'plan' ? 'plan' : 'manual',
     };
   }
@@ -297,23 +311,86 @@ async function getToday(userId, tenantId, dateInput) {
   const { selections, loggedMeals, setup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
   const day = dayObject(date, setup, selections, loggedMeals);
+  for (const slot of day.slots) slot.suggestions = [];
   Object.assign(day, await buildGuidance(day).catch(() => ({ guidance: null, quickAdds: [] })));
   return day;
 }
 
 /**
- * Suggestions box data. Blank day -> null (leave it alone). One recipe
- * query + one food query for the next slot (plus a later snack), candidates
- * scaled to the REAL reserved budgets and ranked by guidance.js. Photos
- * are CDN paths, so suggestions add no per-image backend calls.
+ * Automatic suggestions for the slots still open (Jake, 2026-12-11: "if we
+ * went out for lunch and went off the menu we need the dinner to
+ * automatically adjust proportions and meal suggestions"). A selected
+ * dinner already re-solves jointly the moment the off-menu lunch is logged
+ * (reflowDay); an EMPTY dinner gets real published Diana recipes portioned
+ * to its actual remaining reserve and ranked by how well they close the
+ * gap (guidance focus included — a carb-heavy lunch surfaces lower-carb,
+ * protein-carrying dinners). Non-alcohol only, dishes already on the day
+ * excluded, no slot leads with a dish another slot already leads with.
+ * DB-free so tests run the identical math on the real menu.
+ *
+ * Shape, on every slot of the day response (filled and blank slots []):
+ *   slot.suggestions: [{recipeId, name, photoUrl, macros, fit, caution,
+ *                       why, budget, budgetKind: 'slot', scaling}]  (top 3)
+ * Selecting one is the normal selectRecipe call, which re-solves the whole
+ * day jointly — the suggestion portion is the honest preview, not a promise
+ * the other meals will not move.
+ */
+function suggestionsForDay(day, recipes, foodMap, g) {
+  const empty = day.slots.filter((x) => x.status === 'empty');
+  const chosen = new Set(day.slots.map((x) => x.selection?.recipeId).filter(Boolean).map(String));
+  const cache = new Map(); // same type + reserve (two snacks) scales once
+  const leadUsed = new Set();
+  const out = new Map(day.slots.map((x) => [x.id, []]));
+  for (const slot of empty) {
+    const key = `${slot.type}|${JSON.stringify(slot.budget)}`;
+    if (!cache.has(key)) {
+      const scaled = [];
+      for (const recipe of recipes) {
+        if (recipe.alcohol || !eligibleOf(recipe).includes(slot.type)
+          || chosen.has(String(recipe._id))) continue;
+        try {
+          const base = baseIngredients(recipe.ingredients, foodMap);
+          scaled.push(serializeScaled(recipe,
+            engine.scaleRecipe(base, slot.budget, { alcohol: false }), base,
+            { budgetKind: 'slot', isLastSlot: empty.length === 1 }));
+        } catch (_) { /* a broken recipe is simply not suggested */ }
+      }
+      cache.set(key, scaled);
+    }
+    const pool = cache.get(key).filter((x) => !leadUsed.has(x.id));
+    const ranked = guidanceSvc.rankCandidates(pool.length ? pool : cache.get(key), g).slice(0, 3);
+    if (ranked[0]) leadUsed.add(ranked[0].id);
+    out.set(slot.id, ranked.map((x) => ({
+      recipeId: x.id, name: x.name, photoUrl: x.photoUrl, macros: x.macros,
+      fit: x.fit, caution: x.caution, why: x.why, budget: x.budget,
+      budgetKind: 'slot', scaling: x.scaling,
+    })));
+  }
+  return out;
+}
+
+/**
+ * Guidance + automatic suggestions. Blank day -> no box and NO suggestions
+ * (Jake, 2026-12-10: leave a blank day alone until Plan My Day). The moment
+ * the day has any actuals — off-menu logged food or a chosen meal — every
+ * remaining empty slot carries suggestions (above), from one recipe query
+ * and one food query; photos are CDN paths, so no per-image backend calls.
  */
 async function buildGuidance(day) {
+  for (const slot of day.slots) slot.suggestions = [];
   const g = guidanceSvc.analyzeDay(day);
   if (!g) return { guidance: null, quickAdds: [] };
   const { empty, ratios, ...pub } = g;
-  // Jake 2026-12-10: suggestions stay empty until Plan My Day is clicked.
-  // Empty slots carry no quick-add; only at-risk warnings show.
   const guidance = ['blank', 'on_track'].includes(g.state) ? null : { ...pub, suggestions: [] };
+  if (g.state !== 'blank' && empty.length) {
+    const types = [...new Set(empty.map((x) => x.type))];
+    const recipes = await CoachRecipe.find({
+      status: 'published', alcohol: { $ne: true }, ...inCategories(types),
+    }).lean();
+    const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((x) => x.foodId)));
+    const bySlot = suggestionsForDay(day, recipes, foodMap, g);
+    for (const slot of day.slots) slot.suggestions = bySlot.get(slot.id) || [];
+  }
   return { guidance, quickAdds: [] };
 }
 
@@ -350,23 +427,23 @@ function budgetForSlot(setup, selections, loggedMeals, slotId) {
 
 
 /**
- * REFLOW: re-scale already-selected recipes after the day changes.
- * Rule (documented, deterministic):
+ * REFLOW: re-portion a day after anything on it changes — a select, swap,
+ * remove, off-menu log/edit/delete (slotted, unassigned, or plain logger),
+ * or a setup change. Rule (documented, deterministic):
  *  - Logged food never moves; unassigned food always deducts.
- *  - Recipe selections at/before the changed slot are completed — fixed.
- *    Selections AFTER it are upcoming and re-scaled. afterSlotId=null
- *    (setup change, or unassigned logged food with no slot to anchor
- *    "upcoming") reflows every recipe selection that day.
- *  - Slots are walked in eating order. The pool is targets minus fixed
- *    actuals; each flexible slot (empty, or upcoming recipe) gets its
- *    weight share of the pool left among flexible slots not yet walked.
- *    Empty slots reserve their share; recipes deduct their real scaled
- *    actuals (honest poor fit included), so later slots absorb the gap
- *    and computeDay remaining/empty budgets reconcile exactly.
- *  - A selection whose recipe was deleted/unpublished keeps its snapshot.
- *  - Only the acted-on date is touched; past/other days stay snapshots.
+ *  - EVERY flexible selected recipe re-solves JOINTLY against the day
+ *    (jointScaleDay), not just the ones after the changed slot: the old
+ *    eating-order walk dumped the whole residual into the last snack and
+ *    made portions depend on pick order. afterSlotId is kept for callers
+ *    but no longer anchors anything — an unknown or 'unassigned' anchor
+ *    reflows the day exactly like any other change, never a silent no-op.
+ *  - Empty slots keep their weight reserve; a drink's fixed pour and a
+ *    deleted/unpublished/broken recipe's snapshot are constants the meals
+ *    compensate around.
+ *  - Only the acted-on date is touched, under that day's setup snapshot;
+ *    setup changes call this for today + future plans only.
  */
-async function reflowDay(userId, tenantId, date, afterSlotId) {
+async function reflowDay(userId, tenantId, date, afterSlotId) { // eslint-disable-line no-unused-vars
   const { plan, selections, loggedMeals, setup, currentSetup } =
     await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   if (!setup.configured) return null;
@@ -376,52 +453,32 @@ async function reflowDay(userId, tenantId, date, afterSlotId) {
       { $set: { setupSnapshot: snapshotOf(currentSetup) } });
   }
   const day = dayObject(date, setup, selections, loggedMeals);
-  const afterIndex = afterSlotId ? day.slots.findIndex((s) => s.id === afterSlotId) : -1;
-  if (afterSlotId && afterIndex < 0) return day;
-  const flexible = day.slots.filter((s, i) =>
-    s.status === 'empty' || (s.status === 'recipe' && i > afterIndex));
-  const toRescale = flexible.filter((s) => s.status === 'recipe');
-  if (!toRescale.length) return day;
+  const recipeSlots = day.slots.filter((x) => x.status === 'recipe');
+  if (!recipeSlots.length) return day;
   const recipes = await CoachRecipe.find({
-    _id: { $in: toRescale.map((s) => s.selection.recipeId).filter((id) => mongoose.isValidObjectId(id)) },
+    _id: { $in: recipeSlots.map((x) => x.selection.recipeId).filter((id) => mongoose.isValidObjectId(id)) },
     status: 'published',
   }).lean();
   const recipeMap = new Map(recipes.map((r) => [String(r._id), r]));
-  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
-  const fixedActuals = engine.addMacros(
-    engine.sumMacros(day.slots.filter((s) => !flexible.includes(s) && s.selection).map((s) => s.selection.macros)),
-    day.unassigned
-  );
-  let pool = engine.subMacros(setup.targets, fixedActuals);
-  const remainingFlexible = [...flexible];
+  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((x) => x.foodId)));
+  const recipeBySlot = new Map(recipeSlots.map((slot) => {
+    const recipe = recipeMap.get(String(slot.selection.recipeId)) || null;
+    // A recipe whose food was deleted keeps its snapshot (like a vanished
+    // recipe) instead of failing the whole day's reflow.
+    try { if (recipe) baseIngredients(recipe.ingredients, foodMap); } catch (_) { return [slot.id, null]; }
+    return [slot.id, recipe];
+  }));
+  const { scaled } = jointScaleDay({ targets: setup.targets, day, recipeBySlot, foodMap });
   const updates = new Map();
-  for (const slot of flexible) {
-    const budget = engine.distributeBudgets(pool, remainingFlexible).get(slot.id);
-    remainingFlexible.shift();
-    const recipe = slot.status === 'recipe' ? recipeMap.get(String(slot.selection.recipeId)) : null;
-    let scaled = null;
-    if (recipe) {
-      // A recipe whose food was deleted keeps its snapshot (like a vanished
-      // recipe) instead of failing the whole day's reflow.
-      try { scaled = await scaledRecipe(recipe, budget, foodMap); } catch (_) { scaled = null; }
-    }
-    if (scaled) {
-      updates.set(slot.id, {
-        slotId: slot.id, recipeId: recipe._id, name: scaled.name, photoUrl: scaled.photoUrl,
-        macros: scaled.macros, ingredients: scaled.ingredients, instructions: scaled.instructions,
-        source: slot.selection.source === 'plan' ? 'plan' : 'manual',
-      });
-      pool = engine.subMacros(pool, scaled.macros);
-    } else {
-      // Empty reserve, or vanished recipe snapshot kept as-is.
-      pool = engine.subMacros(pool, slot.status === 'recipe' ? slot.selection.macros : budget);
-    }
+  for (const slot of recipeSlots) {
+    const out = scaled.get(slot.id);
+    if (out) updates.set(slot.id, snapshotSelection(slot.id, recipeBySlot.get(slot.id), out, slot.selection.source));
   }
   if (updates.size) {
-    const plan = await SazonDayPlan.findOne({ userId, tenantId, date });
-    if (plan) {
-      plan.selections = plan.selections.map((s) => updates.get(s.slotId) || s);
-      await plan.save();
+    const doc = await SazonDayPlan.findOne({ userId, tenantId, date });
+    if (doc) {
+      doc.selections = doc.selections.map((x) => updates.get(x.slotId) || x);
+      await doc.save();
     }
   }
   return getToday(userId, tenantId, date);
@@ -498,17 +555,35 @@ async function serializeCoachRecipe(recipe) {
     servingsMade: recipe.servingsMade ?? null, servingDefinition: recipe.servingDefinition || null,
     statedMacros: recipe.statedMacros || null, variancePercent: recipe.variancePercent ?? null,
     source: recipe.source || null, sourceIngredients: recipe.sourceIngredients || [],
-    unquantifiedIngredients: recipe.unquantifiedIngredients || [], reviewFlags: recipe.reviewFlags || [],
+    unquantifiedIngredients: unquantifiedFor(recipe, base), reviewFlags: recipe.reviewFlags || [],
     externalId: recipe.externalId || null,
     createdAt: recipe.createdAt,
     updatedAt: recipe.updatedAt,
   };
 }
 
-async function scaledRecipe(recipe, budget, foodMap) {
-  const map = foodMap || (await foodsById((recipe.ingredients || []).map((i) => i.foodId)));
-  const scaled = engine.scaleRecipe(baseIngredients(recipe.ingredients, map), budget);
-  return {
+/**
+ * Book lines with no usable quantity, marked NOT counted in the macros.
+ * A line that does carry a quantity for an ingredient already structured
+ * (Mini Baleadas' "1 cup black beans", weighed in the ingredient list) is
+ * a duplicate of the real line, not an extra — dropped rather than shown
+ * twice. To-taste lines always stay.
+ */
+function unquantifiedFor(recipe, base = []) {
+  const cores = base.map((i) => String(i.name || '').split('(')[0].trim().toLowerCase())
+    .filter((n) => n.length >= 4);
+  return (recipe.unquantifiedIngredients || []).filter((line) => {
+    const text = String(line).trim().toLowerCase();
+    if (!/^[\d½¼¾⅓⅔]/.test(text)) return true;
+    return !cores.some((core) => text.includes(core));
+  });
+}
+
+/** One scaled recipe as the API serves it, whatever solved the portion. */
+function serializeScaled(recipe, scaled, base, opts = {}) {
+  const unquantified = unquantifiedFor(recipe, base);
+  const budgetKind = opts.budgetKind || 'slot';
+  const out = {
     id: recipe._id ? String(recipe._id) : null,
     name: recipe.name,
     description: recipe.description || '',
@@ -518,14 +593,97 @@ async function scaledRecipe(recipe, budget, foodMap) {
     cookTimeMinutes: recipe.cookTimeMinutes || 0,
     instructions: recipe.instructions || [],
     budget: scaled.budget,
+    // 'slot' = this day's real reserve; 'typical' = a normal meal of this
+    // kind (browsing with no open slot, coach preview, planner catalog).
+    budgetKind,
     macros: scaled.macros,
     fit: scaled.fit,
-    isBestFit: scaled.fit.label === 'best',
-    caution: guidanceSvc.cautionFor(scaled),
+    // Only a LIST can name its best fit (getMenu / planner catalog set the
+    // one badge); a lone recipe never badges itself.
+    isBestFit: false,
+    scaling: scaled.scaling,
     eligibleCategories: eligibleOf(recipe), tags: recipe.tags || [], alcohol: Boolean(recipe.alcohol),
     servingDefinition: recipe.servingDefinition || null,
-    unquantifiedIngredients: recipe.unquantifiedIngredients || [],
+    unquantifiedIngredients: unquantified,
+    unquantified: unquantified.map((text) => ({ text, countedInMacros: false })),
     ingredients: scaled.ingredients,
+  };
+  out.caution = guidanceSvc.cautionFor(out, {
+    isLastSlot: Boolean(opts.isLastSlot), alcohol: out.alcohol,
+    scaling: out.scaling, budgetKind,
+  });
+  return out;
+}
+
+async function scaledRecipe(recipe, budget, foodMap, opts = {}) {
+  const map = foodMap || (await foodsById((recipe.ingredients || []).map((i) => i.foodId)));
+  const base = baseIngredients(recipe.ingredients, map);
+  const scaled = engine.scaleRecipe(base, budget, { alcohol: Boolean(recipe.alcohol) });
+  return serializeScaled(recipe, scaled, base, opts);
+}
+
+/**
+ * Several recipes portioned JOINTLY (engine.solvePortions): the total pool
+ * is the sum of their budgets x times, each recipe soft-anchored to its own
+ * share. An item with fixedMacros and no recipe is a constant against the
+ * pool (a vanished snapshot); a drink is a recipe with no scalable tag, so
+ * its calories come out of the meals around it. Recipes must be valid —
+ * callers turn a broken one into a constant first.
+ * items: [{key, recipe, budget, times, fixedMacros, budgetKind, isLastSlot}]
+ * Returns a Map key -> serialized scaled recipe (null for a constant).
+ */
+function jointScaledRecipes(items, foodMap) {
+  const prepared = items.map((item) => ({
+    ...item,
+    base: item.recipe ? baseIngredients(item.recipe.ingredients, foodMap) : [],
+  }));
+  const solved = engine.solvePortions(prepared.map((item) => ({
+    key: item.key, ingredients: item.base, budget: item.budget, times: item.times,
+    alcohol: Boolean(item.recipe?.alcohol), fixedMacros: item.fixedMacros,
+  })));
+  return new Map(prepared.map((item, i) => [item.key,
+    item.recipe ? serializeScaled(item.recipe, solved[i], item.base, item) : null]));
+}
+
+/**
+ * The day's joint solve, DB-free so the service and the audit measurement
+ * run the identical math. Logged/unassigned food is fixed; what remains is
+ * split by weight over recipe + empty slots (empty slots keep their
+ * reserve outside the pool), and EVERY flexible selected recipe is solved
+ * against the selected pool at once — no eating-order walk, no last snack
+ * absorbing the whole residual, no dependence on which meal was picked
+ * first. recipeBySlot: Map slotId -> published recipe, or null to keep a
+ * snapshot as a constant.
+ */
+function jointScaleDay({ targets, day, recipeBySlot, foodMap }) {
+  const flexible = day.slots.filter((x) => x.status === 'empty' || x.status === 'recipe');
+  const fixed = engine.addMacros(
+    engine.sumMacros(day.slots.filter((x) => x.status === 'logged').map((x) => x.selection.macros)),
+    day.unassigned);
+  const budgets = engine.distributeBudgets(engine.subMacros(targets, fixed), flexible);
+  const open = flexible.filter((x) => x.status === 'empty').length;
+  const items = day.slots.filter((x) => x.status === 'recipe').map((slot) => ({
+    key: slot.id,
+    recipe: recipeBySlot.get(slot.id) || null,
+    fixedMacros: recipeBySlot.get(slot.id) ? undefined : slot.selection.macros,
+    budget: budgets.get(slot.id),
+    budgetKind: 'slot',
+    isLastSlot: open === 0,
+  }));
+  return { scaled: jointScaledRecipes(items, foodMap), budgets };
+}
+
+/** A day-plan snapshot: everything the client needs to cook it, as solved. */
+function snapshotSelection(slotId, recipe, scaled, source) {
+  return {
+    slotId, recipeId: recipe._id, name: scaled.name, photoUrl: scaled.photoUrl,
+    macros: scaled.macros, ingredients: scaled.ingredients, instructions: scaled.instructions,
+    description: scaled.description, prepTimeMinutes: scaled.prepTimeMinutes,
+    cookTimeMinutes: scaled.cookTimeMinutes, alcohol: scaled.alcohol, scaling: scaled.scaling,
+    servingDefinition: scaled.servingDefinition,
+    unquantifiedIngredients: scaled.unquantifiedIngredients,
+    budget: scaled.budget, fit: scaled.fit, caution: scaled.caution || null,
+    source: source === 'plan' ? 'plan' : 'manual',
   };
 }
 
@@ -604,16 +762,23 @@ async function resolveBudget(userId, tenantId, { date, slotId, slotTypes }) {
     await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
   if (slotId) {
-    const { slot, budget } = budgetForSlot(setup, selections, loggedMeals, slotId);
-    return { setup, slotId, slotType: slot.type, budget };
+    const { slot, budget, day } = budgetForSlot(setup, selections, loggedMeals, slotId);
+    return { setup, slotId, slotType: slot.type, budget, budgetKind: 'slot',
+      isLastSlot: day.slots.filter((x) => x.status === 'empty').length <= 1 };
   }
   const day = dayObject(date, setup, selections, loggedMeals);
-  const empty = day.slots.find((s) => s.status === 'empty' && slotTypes.includes(s.type));
-  if (empty) return { setup, slotId: empty.id, budget: empty.budget };
+  const empty = day.slots.find((x) => x.status === 'empty' && slotTypes.includes(x.type));
+  if (empty) {
+    return { setup, slotId: empty.id, slotType: empty.type, budget: empty.budget, budgetKind: 'slot',
+      isLastSlot: day.slots.filter((x) => x.status === 'empty').length <= 1 };
+  }
   return {
     setup,
     slotId: null,
+    slotType: slotTypes[0],
     budget: engine.representativeBudget(setup.targets, setup.mealCounts, slotTypes[0]),
+    budgetKind: 'typical',
+    isLastSlot: false,
   };
 }
 
@@ -628,31 +793,45 @@ async function getMenu(userId, tenantId, { tab, date: dateInput, slotId }) {
   // the alphabetical tail. The best-fit badge is still computed from fit.
   recipes.sort((a, b) =>
     (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name));
-  // An explicitly chosen slot only offers recipes that can fill it (a
-  // lunch-only dish is not dinner); browsing the tab shows the whole tab.
-  const offered = slotId
+  // A resolved slot — chosen explicitly OR the day's next open one — only
+  // offers recipes that can fill it (a lunch-only dish is not dinner, even
+  // when dinner is simply the slot that happened to be open). Browsing
+  // with no open slot (a typical budget) shows the whole tab.
+  const offered = resolved.slotId
     ? recipes.filter((r) => eligibleOf(r).includes(resolved.slotType)) : recipes;
   const foodMap = await foodsById(offered.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
   const scaled = []; const unavailable = [];
   for (const recipe of offered) {
-    try { scaled.push(await scaledRecipe(recipe, resolved.budget, foodMap)); }
+    try { scaled.push(await scaledRecipe(recipe, resolved.budget, foodMap, resolved)); }
     catch (err) {
       // One broken recipe (deleted food) must not 400 the whole menu.
       unavailable.push({ id: String(recipe._id), name: recipe.name,
         message: 'This recipe is temporarily unavailable.', error: err.message });
     }
   }
+  // Exactly one badge, and only when the closest recipe is actually a
+  // decent fit — the least-poor of a poor list is not a "best fit".
   const best = scaled.reduce((m, r) => (!m || r.fit.score > m.fit.score ? r : m), null);
-  scaled.forEach((r) => { r.isBestFit = r === best; });
-  return { tab, slotId: resolved.slotId, budget: resolved.budget, recipes: scaled, unavailable };
+  scaled.forEach((r) => { r.isBestFit = r === best && r.fit.label !== 'poor'; });
+  return { tab, slotId: resolved.slotId, slotType: resolved.slotType, budget: resolved.budget,
+    budgetKind: resolved.budgetKind, isLastSlot: resolved.isLastSlot, recipes: scaled, unavailable };
 }
 
 async function getClientRecipe(userId, tenantId, id, { date: dateInput, slotId }) {
   const recipe = await CoachRecipe.findOne({ ...recipeByIdQuery(id), status: 'published' }).lean();
   if (!recipe) throw httpError(404, 'Recipe not found');
   const date = validDate(dateInput);
-  const { budget } = await resolveBudget(userId, tenantId, { date, slotId, slotTypes: eligibleOf(recipe) });
-  return scaledRecipe(recipe, budget);
+  const resolved = await resolveBudget(userId, tenantId, { date, slotId, slotTypes: eligibleOf(recipe) });
+  // A broken recipe (deleted food) says so, like the menu list does,
+  // instead of a bare 400 with no recipe on it.
+  try {
+    return { ...(await scaledRecipe(recipe, resolved.budget, null, resolved)),
+      slotId: resolved.slotId, unavailable: false };
+  } catch (err) {
+    return { id: String(recipe._id), name: recipe.name, photoUrl: photoUrlFor(recipe),
+      unavailable: true, message: 'This recipe is temporarily unavailable.', error: err.message,
+      budget: resolved.budget, budgetKind: resolved.budgetKind, slotId: resolved.slotId };
+  }
 }
 
 async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeId, source } = {}) {
@@ -673,17 +852,8 @@ async function selectRecipe(userId, tenantId, slotId, { date: dateInput, recipeI
   if (!plan.setupSnapshot) plan.setupSnapshot = snapshotOf(setup);
   else if (date >= utcToday() && currentSetup.configured) plan.setupSnapshot = snapshotOf(currentSetup);
   plan.selections = [
-    ...plan.selections.filter((s) => s.slotId !== slotId),
-    {
-      slotId,
-      recipeId: recipe._id,
-      name: scaled.name,
-      photoUrl: scaled.photoUrl,
-      macros: scaled.macros,
-      ingredients: scaled.ingredients,
-      instructions: scaled.instructions,
-      source: source === 'plan' ? 'plan' : 'manual',
-    },
+    ...plan.selections.filter((x) => x.slotId !== slotId),
+    snapshotSelection(slotId, recipe, scaled, source),
   ];
   await plan.save();
   // A recipe chosen for a slot replaces its off-menu assignment (the Meal
@@ -875,7 +1045,7 @@ async function previewRecipe({ recipeId, recipe, targets, mealCounts, slotType }
   const source = recipeId
     ? await getCoachRecipe(recipeId)
     : { ...validateRecipeBody(recipe || {}), _id: null };
-  return { budget, scaled: await scaledRecipe(source, budget) };
+  return { budget, budgetKind: 'typical', scaled: await scaledRecipe(source, budget, null, { budgetKind: 'typical' }) };
 }
 
 // ── Plan My Day (AI picks real recipes; engine portions them) ──────────────
@@ -893,8 +1063,9 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
   const loaded = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   const { loggedMeals, setup } = loaded;
   if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
-  // Shuffle re-plans ONLY auto-applied meals: manual picks and logged food
-  // are never touched. Their current dishes become the exclusions.
+  // Shuffle re-plans ONLY auto-applied meals: manual dishes are never
+  // replaced and logged food never moves (manual portions still re-solve
+  // jointly with the new day). Current auto dishes become the exclusions.
   const selections = { ...loaded.selections };
   const previousAuto = shuffle
     ? Object.entries(selections).filter(([, v]) => v.source === 'plan')
@@ -904,6 +1075,15 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
   const day = dayObject(date, setup, selections, loggedMeals);
   const empty = day.slots.filter((x) => x.status === 'empty');
   if (!empty.length) throw httpError(400, 'Every meal is already chosen. Remove one first if you want a new plan.');
+  // Backend defense (the frontend hides the button): with no calories left
+  // there is no honest plan to portion — every pick would be squeezed
+  // against a zero budget and applied on top of a finished day.
+  if ((day.remaining?.calories ?? 0) <= 0) {
+    const over = Math.round(-day.remaining.calories);
+    throw httpError(400, over > 0
+      ? `You're already ${over} kcal over today's target, so there's nothing left to plan. Add a meal manually if you still want one, or remove something first.`
+      : "You've already reached today's calorie target, so there's nothing left to plan. Add a meal manually if you still want one, or remove something first.");
+  }
   const g = guidanceSvc.analyzeDay(day);
   // Recently used (last 7 days of plans) — deprioritized, never a hard ban
   // if the menu is small.
@@ -916,14 +1096,27 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
 
   const types = [...new Set(empty.map((x) => x.type))];
   const recipes = await CoachRecipe.find({ status: 'published', alcohol: { $ne: true }, ...inCategories(types) }).lean();
-  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
-  const recipeById = new Map(recipes.map((r) => [String(r._id), r]));
+  // Kept meals re-solve jointly with the new picks (a manual drink included),
+  // so their recipes are loaded too — preview then equals applying.
+  const keptIds = day.slots.filter((x) => x.status === 'recipe')
+    .map((x) => x.selection.recipeId).filter((id) => mongoose.isValidObjectId(id));
+  const keptRecipes = keptIds.length
+    ? await CoachRecipe.find({ _id: { $in: keptIds }, status: 'published' }).lean() : [];
+  const foodMap = await foodsById([...recipes, ...keptRecipes]
+    .flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
+  const recipeById = new Map([...recipes, ...keptRecipes].map((r) => [String(r._id), r]));
+  const unavailable = [];
   const chosenToday = new Set(day.slots.map((x) => x.selection?.recipeId).filter(Boolean).map(String));
   const slots = [];
   for (const slot of empty) {
     const scaled = [];
     for (const recipe of recipes.filter((r) => eligibleOf(r).includes(slot.type) && !chosenToday.has(String(r._id)))) {
-      try { scaled.push(await scaledRecipe(recipe, slot.budget, foodMap)); } catch (_) {}
+      try { scaled.push(await scaledRecipe(recipe, slot.budget, foodMap)); } catch (err) {
+        if (!unavailable.some((x) => x.id === String(recipe._id))) {
+          unavailable.push({ id: String(recipe._id), name: recipe.name,
+            message: 'This recipe is temporarily unavailable.', error: err.message });
+        }
+      }
     }
     const ranked = guidanceSvc.rankCandidates(scaled, g)
       .sort((a, b) => (recentIds.has(a.id) ? 1 : 0) - (recentIds.has(b.id) ? 1 : 0));
@@ -948,19 +1141,34 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
   const chosen = aiPlan.validatePicks(picks, slots, `${userId}:${date}:${nonce || ''}`, shufflePlans);
   note = [note, aiPlan.repeatNote(slots, chosen, shufflePlans)].filter(Boolean).join(' ') || null;
 
-  // Preview exactly like applying: walk slots in order, each pick scaled to
-  // the budget left after the picks before it.
+  // Preview exactly like applying: the new picks and every kept recipe
+  // solved JOINTLY against the day (reflowDay's identical math), so the
+  // items shown are the portions that land, never a sequential estimate.
   const simSelections = { ...selections };
-  const items = [];
   for (const slot of slots) {
-    const sim = engine.computeDay({ targets: setup.targets, mealCounts: setup.mealCounts, selections: simSelections, loggedMeals });
-    const budget = sim.slots.find((x) => x.id === slot.id).budget || slot.budget;
     const pick = chosen.get(slot.id);
-    const r = await scaledRecipe(recipeById.get(pick.id), budget, foodMap);
-    simSelections[slot.id] = { recipeId: r.id, name: r.name, photoUrl: r.photoUrl, macros: r.macros, ingredients: r.ingredients, instructions: r.instructions };
-    items.push({ slotId: slot.id, slotLabel: slot.label, slotType: slot.type, recipeId: r.id,
-      name: r.name, photoUrl: r.photoUrl, macros: r.macros, budget: r.budget, fit: r.fit, why: pick.why });
+    simSelections[slot.id] = { recipeId: pick.id, name: pick.name, macros: engine.zeroMacros() };
   }
+  const simDay = engine.computeDay({ targets: setup.targets, mealCounts: setup.mealCounts,
+    selections: simSelections, loggedMeals });
+  const recipeBySlot = new Map(simDay.slots.filter((x) => x.status === 'recipe').map((slot) => {
+    const recipe = recipeById.get(String(slot.selection.recipeId)) || null;
+    try { if (recipe) baseIngredients(recipe.ingredients, foodMap); } catch (_) { return [slot.id, null]; }
+    return [slot.id, recipe];
+  }));
+  const { scaled: joint } = jointScaleDay({ targets: setup.targets, day: simDay, recipeBySlot, foodMap });
+  for (const slot of simDay.slots.filter((x) => x.status === 'recipe')) {
+    const out = joint.get(slot.id);
+    if (out) simSelections[slot.id] = { ...selections[slot.id], recipeId: out.id, name: out.name,
+      photoUrl: out.photoUrl, macros: out.macros, ingredients: out.ingredients, instructions: out.instructions };
+    else if (selections[slot.id]) simSelections[slot.id] = selections[slot.id];
+  }
+  const itemOf = (slot, out) => ({ slotId: slot.id, slotLabel: slot.label, slotType: slot.type,
+    recipeId: out.id || out.recipeId, name: out.name, photoUrl: out.photoUrl, macros: out.macros,
+    ingredients: out.ingredients || [], instructions: out.instructions || [],
+    budget: out.budget, budgetKind: 'slot', fit: out.fit, scaling: out.scaling || null,
+    caution: out.caution || null, why: chosen.get(slot.id)?.why });
+  const items = slots.map((slot) => itemOf(slot, joint.get(slot.id)));
   const final = engine.computeDay({ targets: setup.targets, mealCounts: setup.mealCounts, selections: simSelections, loggedMeals });
   if (apply) {
     // Jake: Plan My Day auto-selects and applies — no preview step.
@@ -974,12 +1182,19 @@ async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan,
     }
     await SazonDayPlan.updateOne({ userId, tenantId, date }, { $set: { shuffleHistory:
       [...(previousAuto.length ? [previousAuto] : []), ...(loaded.plan?.shuffleHistory || [])].slice(0, 5) } });
-    return { date, source, note, items, plannedSlotIds: items.map((i) => i.slotId),
-      day: dayAfter || await getToday(userId, tenantId, date) };
+    dayAfter = dayAfter || await getToday(userId, tenantId, date);
+    // Items rebuilt from the FINAL day: each select re-solved the whole
+    // day, so the pre-apply portions are already history.
+    const finalItems = slots.map((slot) => {
+      const sel = dayAfter.slots.find((x) => x.id === slot.id)?.selection;
+      return sel ? itemOf(slot, sel) : items.find((x) => x.slotId === slot.id);
+    });
+    return { date, source, note, items: finalItems, unavailable,
+      plannedSlotIds: finalItems.map((i) => i.slotId), day: dayAfter };
   }
   return {
-    date, source, note, items,
-    kept: day.slots.filter((x) => x.selection).map((x) => ({
+    date, source, note, items, unavailable,
+    kept: final.slots.filter((x) => x.selection && !slots.some((y) => y.id === x.id)).map((x) => ({
       slotId: x.id, slotLabel: x.label, name: x.selection.name, macros: x.selection.macros })),
     totals: final.consumed, targets: setup.targets, remainingAfter: final.remaining,
   };
@@ -1027,4 +1242,6 @@ module.exports = {
   recipeByIdQuery,
   // Shared with planner.js (same engine, same food records)
   requireSetup, foodsById, baseIngredients, scaledRecipe, photoUrlFor, eligibleOf, inCategories,
+  // DB-free joint solves, shared with planner.js and the audit measurement
+  jointScaledRecipes, jointScaleDay, unquantifiedFor, suggestionsForDay,
 };

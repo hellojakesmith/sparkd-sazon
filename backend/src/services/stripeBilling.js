@@ -1,5 +1,5 @@
 /**
- * Stripe subscriptions for the mobile web app: $5/month or $50/year, with a
+ * Stripe subscriptions for the mobile web app: $7/month, with a
  * 7-day free trial for NEW subscribers (both plans, card required up front,
  * auto-renews unless canceled; once per user — any prior subscription or
  * trial means no trial on resubscribe). Free coupon time is OUR database
@@ -32,9 +32,9 @@ const { isPaywallEnabled } = require('./sazon/config');
 // differs (the coach may deliberately charge something else) — the amount
 // actually charged/displayed always comes from Stripe, never from here.
 const PLANS = {
-  monthly: { label: 'Monthly', period: '/month', intended: '$5', env: 'STRIPE_PRICE_MONTHLY',
+  monthly: { label: 'Monthly', period: '/month', intended: '$7', env: 'STRIPE_PRICE_MONTHLY',
     appField: 'stripePriceMonthly', bodyField: 'monthlyPriceId',
-    expectedAmount: 500, expectedCurrency: 'usd', interval: 'month' },
+    expectedAmount: 700, expectedCurrency: 'usd', interval: 'month' },
   yearly: { label: 'Yearly', period: '/year', intended: '$50', env: 'STRIPE_PRICE_YEARLY',
     appField: 'stripePriceYearly', bodyField: 'yearlyPriceId',
     expectedAmount: 5000, expectedCurrency: 'usd', interval: 'year' },
@@ -193,7 +193,7 @@ async function updateStripeSettings(user, body) {
   for (const [id, other] of [['monthly', 'yearly'], ['yearly', 'monthly']]) {
     if (fields[id].present && fields[id].value && fields[id].value === resulting[other]) {
       throw err(`The monthly and yearly plans cannot use the same Stripe price (${fields[id].value}). `
-        + 'Create two recurring prices in Stripe — $5/month and $50/year — and paste each ID in its own field.', 400);
+        + 'Create two recurring prices in Stripe — $7/month and a yearly price — and paste each ID in its own field.', 400);
     }
   }
   const verification = { monthly: null, yearly: null };
@@ -228,7 +228,7 @@ async function config() {
   const plans = [];
   for (const [id, p] of Object.entries(PLANS)) {
     // Per plan, Nutra Vida style: the amount shown is the STORE's amount or
-    // nothing — never our intended $5/$50 dressed up as real. One good plan
+    // nothing — never our intended prices dressed up as real. One good plan
     // is purchasable even when the other is broken, and the reason code lets
     // coach/dev see exactly which piece is missing (no IDs or secrets here).
     let price = null; let amount = null; let reason = null;

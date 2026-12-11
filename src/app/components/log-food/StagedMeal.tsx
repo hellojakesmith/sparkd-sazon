@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Minus, Pencil, Plus, X } from 'lucide-react';
-import { CARD, MacroLine, fmtAmount, r0 } from '../sazon';
+import { CARD, MacroLine, fmtQty, r0 } from '../sazon';
 import { Input } from '../ui/input';
 import { itemMacros, type StagedItem } from '../../services/myRecipeService';
 import type { Macros } from '../../services/sazonService';
@@ -72,6 +72,11 @@ function ItemRow({ item, onChange, onRemove }: {
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <p className="text-[15px] font-extrabold leading-snug text-[var(--sazon-espresso)]">{item.foodItem.name}</p>
+          {item.foodItem.id?.startsWith('ai-log-') && (
+            <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-burgundy)] mt-0.5">
+              AI estimate — check the amount
+            </p>
+          )}
           {item.foodItem.brand && <p className="text-[12px] text-[var(--sazon-muted)]">{item.foodItem.brand}</p>}
           <p className="mt-0.5"><MacroLine macros={macros} /></p>
         </div>
@@ -121,7 +126,7 @@ function ItemRow({ item, onChange, onRemove }: {
       {editing && (
         <div className="mt-3 rounded-[16px] bg-[var(--sazon-surface)] p-3">
           <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-muted)]">
-            Macros for {fmtAmount(item.quantity)} {servingUnit}
+            Macros for {fmtQty(item.quantity, servingUnit)}
           </p>
           <div className="grid grid-cols-4 gap-2 mt-2">
             {([['calories', 'Cal'], ['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']] as Array<[keyof Macros, string]>)

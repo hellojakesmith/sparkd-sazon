@@ -148,7 +148,9 @@ maybe('real groceries: packages, yields, pantry, grams-only, shared onion', asyn
   assert.ok(!line('menu-cooked-chicken-breast'));
   const chicken = line('menu-chicken-breast');
   assert.ok(chicken && chicken.contributors.length >= 3 && chicken.buy);
-  const club = plan.catalog.find((r) => /Club/.test(r.name));
+  // Groceries shop the JOINTLY compensated selected portion, not the
+  // catalog's typical portion, so the yield is checked against that.
+  const club = plan.selections.map((x) => x.recipe).find((r) => /Club/.test(r.name));
   const cookedPer = club.ingredients.find((i) => i.foodId === 'menu-cooked-chicken-breast').amount;
   const clubLine = chicken.contributors.find((c) => /Club/.test(c.name));
   assert.ok(Math.abs(clubLine.amountPerPortion - cookedPer / 0.75) < 0.2, `${clubLine.amountPerPortion} vs ${cookedPer}`);
