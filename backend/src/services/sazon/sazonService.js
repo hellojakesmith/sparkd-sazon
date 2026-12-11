@@ -12,6 +12,8 @@ const CoachRecipe = require('../../models/CoachRecipe');
 const SazonDayPlan = require('../../models/SazonDayPlan');
 const { MEAL_WEIGHTS, SLOT_TYPES, DEFAULT_MEAL_COUNTS, isPaywallEnabled } = require('./config');
 const engine = require('./engine');
+const guidanceSvc = require('./guidance');
+const aiPlan = require('./aiPlan');
 const ingredientsSvc = require('./ingredients');
 const { calculateFiberTarget } = require('../macroTargets');
 const { validateCalculatorInputs } = require('./macroCalculator');
@@ -275,7 +277,48 @@ async function getToday(userId, tenantId, dateInput) {
   const date = validDate(dateInput);
   const { selections, loggedMeals, setup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
   if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
-  return dayObject(date, setup, selections, loggedMeals);
+  const day = dayObject(date, setup, selections, loggedMeals);
+  Object.assign(day, await buildGuidance(day).catch(() => ({ guidance: null, quickAdds: [] })));
+  return day;
+}
+
+/**
+ * Suggestions box data. Blank day -> null (leave it alone). One recipe
+ * query + one food query for the next slot (plus a later snack), candidates
+ * scaled to the REAL reserved budgets and ranked by guidance.js. Photos
+ * are CDN paths, so suggestions add no per-image backend calls.
+ */
+async function buildGuidance(day) {
+  const g = guidanceSvc.analyzeDay(day);
+  if (!g) return { guidance: null, quickAdds: [] };
+  const { empty, ratios, ...pub } = g;
+  // Warnings box only when at risk (or complete summary). Blank and
+  // on-pace days get quick adds with no nagging.
+  const guidance = ['blank', 'on_track'].includes(g.state) ? null : { ...pub, suggestions: [] };
+  if (!empty.length) return { guidance, quickAdds: [] };
+  const types = [...new Set(empty.map((x) => x.type))];
+  const recipes = await CoachRecipe.find({ status: 'published', alcohol: { $ne: true }, ...inCategories(types) }).lean();
+  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
+  const used = new Set(day.slots.map((x) => x.selection?.recipeId).filter(Boolean).map(String));
+  const quickAdds = [];
+  for (const slot of empty) {
+    const eligible = recipes.filter((r) => eligibleOf(r).includes(slot.type));
+    const fresh = eligible.filter((r) => !used.has(String(r._id)));
+    const pool = fresh.length ? fresh : eligible;
+    const scaled = [];
+    for (const recipe of pool) {
+      try { scaled.push(await scaledRecipe(recipe, slot.budget, foodMap)); } catch (_) { /* broken recipe skipped */ }
+    }
+    const r = guidanceSvc.rankCandidates(scaled, g)[0];
+    if (!r) continue;
+    used.add(String(r.id)); // never the same dish suggested twice in a day if avoidable
+    quickAdds.push({
+      recipeId: r.id, name: r.name, photoUrl: r.photoUrl,
+      slotId: slot.id, slotLabel: slot.label, slotType: slot.type,
+      macros: r.macros, budget: r.budget, fit: r.fit, why: r.why,
+    });
+  }
+  return { guidance, quickAdds };
 }
 
 /** Does that day have this slot? Current setup, or a past day's snapshot. */
@@ -481,6 +524,7 @@ async function scaledRecipe(recipe, budget, foodMap) {
     macros: scaled.macros,
     fit: scaled.fit,
     isBestFit: scaled.fit.label === 'best',
+    caution: guidanceSvc.cautionFor(scaled),
     eligibleCategories: eligibleOf(recipe), tags: recipe.tags || [], alcohol: Boolean(recipe.alcohol),
     servingDefinition: recipe.servingDefinition || null,
     unquantifiedIngredients: recipe.unquantifiedIngredients || [],
@@ -820,6 +864,98 @@ async function previewRecipe({ recipeId, recipe, targets, mealCounts, slotType }
   return { budget, scaled: await scaledRecipe(source, budget) };
 }
 
+// ── Plan My Day (AI picks real recipes; engine portions them) ──────────────
+const planCalls = new Map(); // per-user, per-instance abuse brake
+function rateLimitPlan(userId) {
+  const now = Date.now(); const key = String(userId);
+  const hits = (planCalls.get(key) || []).filter((t) => now - t < 60000);
+  if (hits.length >= 10) throw httpError(429, 'Give Diana a moment — try Plan My Day again in a minute.');
+  hits.push(now); planCalls.set(key, hits);
+}
+
+async function planDay(userId, tenantId, { date: dateInput, nonce } = {}) {
+  rateLimitPlan(userId);
+  const date = validDate(dateInput);
+  const { selections, loggedMeals, setup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
+  if (!setup.configured) throw httpError(400, 'Sazon setup required: enter daily targets and meal counts first');
+  const day = dayObject(date, setup, selections, loggedMeals);
+  const empty = day.slots.filter((x) => x.status === 'empty');
+  if (!empty.length) throw httpError(400, 'Every meal is already chosen. Remove one first if you want a new plan.');
+  const g = guidanceSvc.analyzeDay(day);
+  // Recently used (last 7 days of plans) — deprioritized, never a hard ban
+  // if the menu is small.
+  const since = new Date(`${date}T00:00:00Z`); since.setUTCDate(since.getUTCDate() - 7);
+  const recentPlans = await SazonDayPlan.find({
+    userId, tenantId, date: { $gte: since.toISOString().slice(0, 10), $lt: date },
+  }).lean();
+  const recentIds = new Set(recentPlans.flatMap((x) => (x.selections || []).map((y) => String(y.recipeId))));
+  const recentNames = [...new Set(recentPlans.flatMap((x) => (x.selections || []).map((y) => y.name)))].slice(0, 20);
+
+  const types = [...new Set(empty.map((x) => x.type))];
+  const recipes = await CoachRecipe.find({ status: 'published', alcohol: { $ne: true }, ...inCategories(types) }).lean();
+  const foodMap = await foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
+  const recipeById = new Map(recipes.map((r) => [String(r._id), r]));
+  const chosenToday = new Set(day.slots.map((x) => x.selection?.recipeId).filter(Boolean).map(String));
+  const slots = [];
+  for (const slot of empty) {
+    const scaled = [];
+    for (const recipe of recipes.filter((r) => eligibleOf(r).includes(slot.type) && !chosenToday.has(String(r._id)))) {
+      try { scaled.push(await scaledRecipe(recipe, slot.budget, foodMap)); } catch (_) {}
+    }
+    const ranked = guidanceSvc.rankCandidates(scaled, g)
+      .sort((a, b) => (recentIds.has(a.id) ? 1 : 0) - (recentIds.has(b.id) ? 1 : 0));
+    slots.push({ ...slot, candidates: ranked.slice(0, 8) });
+  }
+  if (slots.some((x) => !x.candidates.length)) throw httpError(400, 'Diana has no published recipe for one of your meals yet.');
+
+  let source = 'ai'; let note = null; let picks;
+  try {
+    picks = await aiPlan.chooseWithAI({ date, nonce: String(nonce || ''), targets: setup.targets, guidance: g, slots, recentNames });
+  } catch (err) {
+    source = 'fallback';
+    note = 'Diana\u2019s AI planner is unavailable right now, so this day was built from your best-fitting menu picks instead.';
+    console.warn('[planDay] AI unavailable, deterministic fallback:', err.message);
+    picks = [];
+  }
+  const chosen = aiPlan.validatePicks(picks, slots, `${userId}:${date}:${nonce || ''}`);
+
+  // Preview exactly like applying: walk slots in order, each pick scaled to
+  // the budget left after the picks before it.
+  const simSelections = { ...selections };
+  const items = [];
+  for (const slot of slots) {
+    const sim = engine.computeDay({ targets: setup.targets, mealCounts: setup.mealCounts, selections: simSelections, loggedMeals });
+    const budget = sim.slots.find((x) => x.id === slot.id).budget || slot.budget;
+    const pick = chosen.get(slot.id);
+    const r = await scaledRecipe(recipeById.get(pick.id), budget, foodMap);
+    simSelections[slot.id] = { recipeId: r.id, name: r.name, photoUrl: r.photoUrl, macros: r.macros, ingredients: r.ingredients, instructions: r.instructions };
+    items.push({ slotId: slot.id, slotLabel: slot.label, slotType: slot.type, recipeId: r.id,
+      name: r.name, photoUrl: r.photoUrl, macros: r.macros, budget: r.budget, fit: r.fit, why: pick.why });
+  }
+  const final = engine.computeDay({ targets: setup.targets, mealCounts: setup.mealCounts, selections: simSelections, loggedMeals });
+  return {
+    date, source, note, items,
+    kept: day.slots.filter((x) => x.selection).map((x) => ({
+      slotId: x.id, slotLabel: x.label, name: x.selection.name, macros: x.selection.macros })),
+    totals: final.consumed, targets: setup.targets, remainingAfter: final.remaining,
+  };
+}
+
+/** Apply a preview: EMPTY slots only — a client's picks are never overwritten. */
+async function applyPlan(userId, tenantId, { date: dateInput, selections: picks } = {}) {
+  const date = validDate(dateInput);
+  if (!Array.isArray(picks) || !picks.length) throw httpError(400, 'selections are required');
+  const day = await getToday(userId, tenantId, date);
+  const emptyIds = new Set(day.slots.filter((x) => x.status === 'empty').map((x) => x.id));
+  let result = day;
+  for (const pick of picks) {
+    if (!emptyIds.has(pick?.slotId)) continue; // filled since preview: keep theirs
+    result = await selectRecipe(userId, tenantId, pick.slotId, { date, recipeId: pick.recipeId });
+  }
+  return result;
+}
+
+
 module.exports = {
   TABS,
   httpError,
@@ -831,6 +967,8 @@ module.exports = {
   getMenu,
   getClientRecipe,
   selectRecipe,
+  planDay,
+  applyPlan,
   clearSlot,
   reflowDay,
   searchCoachFoods,

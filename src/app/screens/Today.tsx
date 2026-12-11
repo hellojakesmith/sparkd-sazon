@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Apple, ArrowRight, Check, ChevronLeft, ChevronRight, Moon, PenLine, RefreshCw,
+  Apple, ArrowRight, Check, ChevronLeft, ChevronRight, Moon, PenLine, Plus, RefreshCw,
   Soup, Sparkles, Sun, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
+import { PlanMyDay } from '../components/PlanMyDay';
 import {
-  AdjustedReveal, BrandLockup, CARD, EmptyCard, ErrorState, LoadingState, MacroLine,
-  ProfileAvatar, RecipePhoto, prettyDate, r0, rememberDayBefore, tabForSlotType, takeAdjustment,
-  type AdjustmentRow,
+  AdjustedReveal, BrandLockup, CARD, CoachAvatar, EmptyCard, ErrorState, GUIDANCE_TONE, LoadingState,
+  MacroLine, ProfileAvatar, RecipePhoto, prettyDate, r0, rememberDayBefore, tabForSlotType,
+  takeAdjustment, type AdjustmentRow,
 } from '../components/sazon';
 import {
   addDays, localDateString, sazonService, sazonPhotoUrl,
-  type DaySlot, type Macros, type SazonToday, type SlotType,
+  type DaySlot, type Macros, type SazonGuidance, type SazonToday, type SlotType, type SuggestedRecipe,
 } from '../services/sazonService';
 
 const SLOT_ICONS: Record<SlotType, { icon: typeof Sun; tone: string }> = {
@@ -86,12 +87,90 @@ function DailyBalance({ today, allChosen }: { today: SazonToday; allChosen: bool
           );
         })}
       </div>
-      {today.remaining.calories < 0 && (
+      {/* Guidance below says this properly when the server sent it. */}
+      {!today.guidance && today.remaining.calories < 0 && (
         <p className="text-sm text-[var(--sazon-muted)] mt-3">
           A little over your target — no problem. Anything you still choose will be portioned gently around it.
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * Warnings only — the server sends guidance when the day is at risk (or as
+ * the complete-day summary), never on a blank or on-track day. Headline,
+ * detail and notes; the recipes themselves sit in each meal's quick add.
+ */
+function GuidanceBox({ guidance }: { guidance: SazonGuidance }) {
+  const tone = GUIDANCE_TONE[guidance.tone] ?? GUIDANCE_TONE.calm;
+  const complete = guidance.state === 'complete';
+  return (
+    <section className={`${CARD} overflow-hidden`} aria-label={complete ? 'Your day' : 'For the rest of your day'}>
+      <div className={`${tone} px-5 py-5`}>
+        <div className="flex items-start gap-3">
+          <CoachAvatar className="w-11 h-11 text-[20px]" />
+          <div className="min-w-0">
+            <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">{complete ? 'Your day' : 'For the rest of your day'}</p>
+            <h2 className="sazon-display text-[24px] leading-tight text-[var(--sazon-espresso)] mt-1">{guidance.headline}</h2>
+            {guidance.detail && (
+              <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">{guidance.detail}</p>
+            )}
+          </div>
+        </div>
+        {guidance.notes.length > 0 && (
+          <ul className="mt-4 space-y-1.5">
+            {guidance.notes.map((note) => (
+              <li key={note} className="flex gap-2.5 text-[13px] text-[var(--sazon-cocoa)] leading-snug">
+                <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-[var(--sazon-gold)] flex-shrink-0" aria-hidden="true" />
+                <span>{note}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Diana's suggestion for one empty meal: one recipe, already portioned for
+ * this slot, one tap to add. Photo and name open the full recipe; browsing
+ * the whole menu stays right underneath.
+ */
+function QuickAddRow({ suggestion, date, busy, disabled, onAdd }: {
+  suggestion: SuggestedRecipe; date: string; busy: boolean; disabled: boolean;
+  onAdd: (s: SuggestedRecipe) => void;
+}) {
+  const href = `/menu/${encodeURIComponent(suggestion.recipeId)}?slotId=${encodeURIComponent(suggestion.slotId)}&date=${date}`;
+  return (
+    <div className="rounded-[18px] border border-[var(--sazon-border-soft)] bg-[var(--sazon-taupe-soft)] p-3">
+      <div className="flex items-center gap-2">
+        <CoachAvatar className="w-6 h-6 text-[12px]" />
+        <p className="sazon-eyebrow text-[var(--sazon-burgundy)]">Diana's suggestion</p>
+      </div>
+      <div className="flex items-center gap-3 mt-2.5">
+        <Link to={href} aria-label={suggestion.name}
+          className="w-[60px] h-[60px] rounded-[16px] overflow-hidden flex-shrink-0 border border-[var(--sazon-border-soft)]">
+          <RecipePhoto photoUrl={suggestion.photoUrl} name={suggestion.name} className="w-full h-full" />
+        </Link>
+        <div className="flex-1 min-w-0">
+          <Link to={href} className="sazon-display text-[17px] leading-tight text-[var(--sazon-espresso)]">
+            {suggestion.name}
+          </Link>
+          {suggestion.why && (
+            <p className="text-[12.5px] text-[var(--sazon-muted)] leading-snug mt-0.5">{suggestion.why}</p>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-3 mt-2.5">
+        <p className="flex-1 min-w-0 leading-snug"><MacroLine macros={suggestion.macros} /></p>
+        <Button size="sm" className="h-10 px-4 text-[13px] font-extrabold" disabled={disabled}
+          onClick={() => onAdd(suggestion)}>
+          {busy ? 'Adding…' : <><Plus className="w-4 h-4" /> Quick add</>}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -106,7 +185,6 @@ export function Today() {
   const [adjusted, setAdjusted] = useState(params.get('adjusted') === '1');
   const [adjRows, setAdjRows] = useState<AdjustmentRow[]>([]);
   const [busySlot, setBusySlot] = useState<string | null>(null);
-  const [heroPhoto, setHeroPhoto] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -138,21 +216,11 @@ export function Today() {
   const unassigned = today ? unassignedMacros(today) : null;
   const completed = slots.filter((s) => s.status !== 'empty').length;
 
-  // Up-next hero photo: a real recipe from that meal's menu (best fit first).
-  const nextId = nextEmpty?.id;
-  const nextType = nextEmpty?.type;
-  useEffect(() => {
-    if (!nextId || !nextType) { setHeroPhoto(null); return; }
-    let live = true;
-    sazonService.getMenu(tabForSlotType(nextType), date, nextId)
-      .then((m) => {
-        if (!live) return;
-        const withPhoto = m.recipes.filter((r) => r.photoUrl);
-        setHeroPhoto((withPhoto.find((r) => r.isBestFit) ?? withPhoto[0])?.photoUrl ?? null);
-      })
-      .catch(() => { if (live) setHeroPhoto(null); });
-    return () => { live = false; };
-  }, [nextId, nextType, date]);
+  const guidance = today?.guidance ?? null;
+  const quickAdds = today?.quickAdds ?? [];
+  // Up-next hero photo is Diana's suggestion for that meal — it rides along
+  // with the day, so Today needs no menu call at all.
+  const heroPhoto = quickAdds.find((q) => q.slotId === nextEmpty?.id)?.photoUrl ?? null;
 
   const goDate = (d: string) => {
     const next = new URLSearchParams(params);
@@ -171,6 +239,24 @@ export function Today() {
       setAdjusted(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not clear that meal');
+    } finally {
+      setBusySlot(null);
+    }
+  };
+
+  /** One tap, in place: the response is the whole rebalanced day, quick
+   *  adds included, so every meal below is already recalculated. */
+  const quickAdd = async (suggestion: SuggestedRecipe) => {
+    if (busySlot) return;
+    setBusySlot(suggestion.slotId);
+    try {
+      rememberDayBefore(today, suggestion.slotId);
+      const d = await sazonService.chooseRecipe(suggestion.slotId, date, suggestion.recipeId);
+      setToday(d);
+      setAdjRows(takeAdjustment(d));
+      setAdjusted(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add that meal');
     } finally {
       setBusySlot(null);
     }
@@ -221,7 +307,19 @@ export function Today() {
             <DailyBalance today={today} allChosen={allChosen} />
 
             {(adjusted || adjRows.length > 0) && (
-              <AdjustedReveal rows={adjRows} date={date} onDismiss={() => { setAdjusted(false); setAdjRows([]); }} />
+              <AdjustedReveal rows={adjRows} date={date} quickAdds={quickAdds}
+                onDismiss={() => { setAdjusted(false); setAdjRows([]); }} />
+            )}
+
+            {guidance && <GuidanceBox guidance={guidance} />}
+
+            {/* The whole-day alternative to choosing meal by meal below.
+                Keyed by date so a plan can never follow the client to
+                another day; applying replaces the day with the server's
+                response and drops any stale adjustment reveal. */}
+            {nextEmpty && (
+              <PlanMyDay key={date} date={date} slots={slots} disabled={busySlot !== null}
+                onApplied={(d) => { setToday(d); setAdjusted(false); setAdjRows([]); }} />
             )}
 
             {nextEmpty ? (
@@ -252,7 +350,8 @@ export function Today() {
                   </div>
                 </div>
               </section>
-            ) : allChosen ? (
+            ) : allChosen && !guidance ? (
+              // Guidance's complete summary replaces this when the server sends it.
               <section className={`${CARD} p-6`} style={{ background: '#EEF1E9' }}>
                 <Check className="w-7 h-7 text-[#3F5834]" />
                 <h2 className="sazon-display text-[27px] text-[var(--sazon-espresso)] mt-2">Your day is all set.</h2>
@@ -277,6 +376,7 @@ export function Today() {
                 <div className="space-y-3">
                   {slots.map((slot) => {
                     const isNext = nextEmpty?.id === slot.id;
+                    const suggestion = slot.selection ? undefined : quickAdds.find((q) => q.slotId === slot.id);
                     const { icon: SlotIcon, tone } = SLOT_ICONS[slot.type];
                     const pill = slot.selection
                       ? <span className="rounded-full bg-[#EDF1E9] px-2.5 py-1 text-[11px] font-bold text-[#435437] flex-shrink-0">{slot.status === 'logged' ? 'Logged' : 'Selected'}</span>
@@ -316,6 +416,11 @@ export function Today() {
                               </p>
                             </div>
                           </div>
+                          {suggestion && (
+                            <QuickAddRow suggestion={suggestion} date={date}
+                              busy={busySlot === slot.id} disabled={busySlot !== null}
+                              onAdd={(s) => void quickAdd(s)} />
+                          )}
                           {slot.selection ? (
                             <div className="flex items-center gap-4 pt-0.5">
                               <button onClick={() => navigate(menuHref(slot))} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-espresso)]">

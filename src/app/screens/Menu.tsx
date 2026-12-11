@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, Clock } from 'lucide-react';
+import { ArrowLeft, Clock, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import {
-  BestFitBadge, BrandMark, CARD, EmptyCard, ErrorState, LoadingState, MENU_TABS, MacroLine, MacroNumbers, MacroTiles, rememberDayBefore,
+  BestFitBadge, BrandMark, CARD, CoachAvatar, EmptyCard, ErrorState, GUIDANCE_TONE, LoadingState, MENU_TABS, MacroLine, MacroNumbers, MacroTiles, rememberDayBefore,
   RecipePhoto, SLOT_LABELS, fitLabel, fmtAmount, r0, slotTypesForCategory, tabForSlotType,
 } from '../components/sazon';
 import {
   localDateString, sazonService,
-  type DaySlot, type MenuTab, type ScaledRecipe, type SazonMenu, type SazonToday,
+  type DaySlot, type MenuTab, type ScaledRecipe, type SazonGuidance, type SazonMenu, type SazonToday,
 } from '../services/sazonService';
 
 function timeLabel(r: ScaledRecipe): string | null {
@@ -26,6 +26,16 @@ function FitNote({ recipe }: { recipe: ScaledRecipe }) {
   return <span className="text-xs font-semibold text-[var(--sazon-faint)]">{fitLabel(recipe.fit.label)}</span>;
 }
 
+/** A gentle heads-up before adding, in warm gold — never a block, never red. */
+function CautionNote({ text }: { text: string }) {
+  return (
+    <p className="flex items-start gap-2 rounded-[14px] bg-[#FAF3E3] px-3 py-2 text-[12.5px] text-[#6A5643] leading-snug">
+      <Info className="w-3.5 h-3.5 mt-[1px] text-[var(--sazon-gold-deep)] flex-shrink-0" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
 export function Menu() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -36,6 +46,7 @@ export function Menu() {
   const [menu, setMenu] = useState<SazonMenu | null>(null);
   const [slot, setSlot] = useState<DaySlot | null>(null);
   const [allSlots, setAllSlots] = useState<DaySlot[]>([]);
+  const [guidance, setGuidance] = useState<SazonGuidance | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,13 +55,15 @@ export function Menu() {
     try {
       const [m, today] = await Promise.all([
         sazonService.getMenu(tab, date, slotId),
-        // Only to name the slot we're choosing for; budgets come from the menu.
+        // Names the slot we're choosing for and carries any at-risk guidance;
+        // budgets themselves come from the menu.
         sazonService.getToday(date).catch(() => null),
       ]);
       setMenu(m);
       const effective = slotId || m.slotId;
       setSlot(today?.slots.find((s) => s.id === effective) ?? null);
       setAllSlots(today?.slots ?? []);
+      setGuidance(today?.guidance ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the menu');
     } finally {
@@ -98,6 +111,20 @@ export function Menu() {
             <p className="text-xs text-[var(--sazon-muted)] mt-2">
               Pick what sounds good. We'll take care of the portions.
             </p>
+          </div>
+        )}
+
+        {/* At risk only: guidance is null on a blank or on-track day, and a
+            complete day has nothing left to steer here. */}
+        {guidance && guidance.state !== 'complete' && (
+          <div className={`flex items-start gap-3 rounded-[20px] border border-[var(--sazon-border)] px-4 py-3.5 ${GUIDANCE_TONE[guidance.tone] ?? GUIDANCE_TONE.calm}`}>
+            <CoachAvatar className="w-9 h-9 text-[16px]" />
+            <div className="min-w-0">
+              <p className="text-[15px] font-extrabold leading-snug text-[var(--sazon-espresso)]">{guidance.headline}</p>
+              {guidance.detail && (
+                <p className="text-[13px] text-[var(--sazon-muted)] leading-snug mt-0.5">{guidance.detail}</p>
+              )}
+            </div>
           </div>
         )}
 
@@ -156,6 +183,7 @@ export function Menu() {
                   )}
                   <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-faint)]">Your portion</p>
                   <MacroNumbers macros={recipe.macros} size="sm" />
+                  {recipe.caution && <CautionNote text={recipe.caution} />}
                   <div className="flex items-center gap-3 pt-1">
                     {timeLabel(recipe) && (
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sazon-faint)]">
@@ -291,16 +319,20 @@ export function RecipeDetail() {
                   </p>
                   <MacroTiles macros={recipe.macros} targets={recipe.budget} />
                 </div>
-                {recipe.budget && (
+                {(recipe.budget || recipe.caution) && (
                   <div className="rounded-[18px] bg-[var(--sazon-cream)] p-4 space-y-1.5 text-sm">
-                    <p><span className="font-bold text-[var(--sazon-espresso)]">Reserved: </span><MacroLine macros={recipe.budget} /></p>
-                    {recipe.fit && (
+                    {recipe.budget && (
+                      <p><span className="font-bold text-[var(--sazon-espresso)]">Reserved: </span><MacroLine macros={recipe.budget} /></p>
+                    )}
+                    {recipe.budget && recipe.fit && (
                       <p className="text-[var(--sazon-muted)]">
                         This portion lands {signed(recipe.fit.deltas.calories)} cal, {signed(recipe.fit.deltas.protein)}g protein,{' '}
                         {signed(recipe.fit.deltas.carbs)}g carbs and {signed(recipe.fit.deltas.fat)}g fat from that —
                         add it and we'll adjust your other meals around it.
                       </p>
                     )}
+                    {/* Heads-up only — the Add button below is never held back. */}
+                    {recipe.caution && <CautionNote text={recipe.caution} />}
                   </div>
                 )}
               </div>

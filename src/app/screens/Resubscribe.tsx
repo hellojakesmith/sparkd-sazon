@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import logo from '../../assets/sparkd-sazon-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
+import { CoachAvatar } from '../components/sazon';
 import { Input } from '../components/ui/input';
 import { subscriptionService, couponGrantLabel, type BillingConfig, type SubscriptionStatus } from '../services/subscriptionService';
 
@@ -109,6 +110,13 @@ export function Resubscribe({ registration = false }: { registration?: boolean }
           {config?.testMode && <p className="text-xs font-extrabold uppercase tracking-widest text-amber-700 mt-3">Stripe test mode</p>}
         </div>
         <div className="bg-white rounded-[24px] border border-[var(--sazon-border)] p-5 space-y-3 shadow-[0_10px_24px_rgba(17,17,16,0.05)]">
+          <div className="flex items-center gap-3 pb-3 border-b border-[var(--sazon-border-soft)]">
+            <CoachAvatar className="w-11 h-11 text-[20px]" />
+            <div>
+              <p className="sazon-display text-[19px] leading-tight text-[var(--sazon-espresso)]">Diana</p>
+              <p className="text-[12px] font-semibold text-[var(--sazon-muted)]">Your coach</p>
+            </div>
+          </div>
           {FEATURES.map((f) => (
             <div key={f} className="flex items-center gap-3">
               <CheckCircle2 className="w-4 h-4 text-[var(--sazon-burgundy)] flex-shrink-0" />

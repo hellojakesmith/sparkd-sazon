@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import logo from '../../assets/sparkd-sazon-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
+import { CoachAvatar } from '../components/sazon';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
@@ -117,6 +118,10 @@ export function Login() {
             <motion.p variants={fadeUp} className="text-gray-500">
               {t('login.subtitle')}
             </motion.p>
+            <motion.div variants={fadeUp} className="mt-5 flex items-center justify-center gap-2.5">
+              <CoachAvatar className="w-9 h-9 text-[16px]" />
+              <p className="text-sm font-semibold text-[var(--sazon-cocoa)]">Diana's recipes, portioned for your day.</p>
+            </motion.div>
           </motion.div>
 
           {loginError && (
