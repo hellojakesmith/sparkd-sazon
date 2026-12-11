@@ -1,6 +1,6 @@
 /**
- * Grocery Planner (multi-select). Clients pick as many published menu
- * recipes as they want across Breakfasts / Lunch-Dinners / Snacks, with
+ * Grocery Planner (multi-select; 1, 3 or 7 days only). Clients pick as
+ * many published menu recipes as they want across Breakfasts / Lunch-Dinners / Snacks, with
  * search and real recently-used history. Each recipe is portioned by the
  * tagged engine to the typical reserved budget for its meal kind (lunch
  * and dinner keep their own budgets inside the shared tab). Default times
@@ -9,7 +9,7 @@
  * coverage shown honestly). Lunch/dinner dishes eligible for BOTH slots
  * (Diana's whole Lunch / Dinners book) pool the lunch+dinner occasions —
  * the two slots carry identical weight, so one portion size is honest for
- * either — instead of landing in lunch alone and shopping half a week.
+ * either — instead of landing in lunch alone and shopping half the plan.
  * Lunch-only / dinner-only recipes stay capped to their own kind, and
  * coverage attributes dual portions across the two rows. Counts are editable; groceries shop the
  * explicit counts, consolidated on the PURCHASE ingredient (cooked chicken
@@ -25,6 +25,7 @@ const SazonDayPlan = require('../../models/SazonDayPlan');
 const engine = require('./engine');
 const sazon = require('./sazonService');
 const ingredientsSvc = require('./ingredients');
+const { PLANNER_DAYS, normalizePlannerDays } = require('./config');
 
 const KINDS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const fingerprint = (s) => JSON.stringify([s.targets, s.mealCounts]);
@@ -51,7 +52,7 @@ function splitByWeights(total, weights) {
 /**
  * Attribute dual lunch/dinner portions to the two coverage rows: fill each
  * kind's unplanned deficit in proportion first (10 dual portions in a
- * 7+7 week read 5/5, not 7/3), any excess in proportion to occasions.
+ * 7+7 plan read 5/5, not 7/3), any excess in proportion to occasions.
  */
 function attributeDual(total, occasions, singlePlanned) {
   const kinds = ['lunch', 'dinner'];
@@ -148,6 +149,73 @@ async function recentlyUsed(userId, tenantId, plan, publishedIds) {
   return out;
 }
 
+/** Which occasion pool a recipe shops from for this client's meal counts. */
+function classify(recipe, setup) {
+  const eligible = sazon.eligibleOf(recipe);
+  const dual = isDualLunchDinner(eligible);
+  const category = dual
+    ? ((setup.mealCounts.lunch || 0) > 0 ? 'lunch' : 'dinner')
+    : eligible.find((k) => (setup.mealCounts[k] || 0) > 0) || recipe.category;
+  return { category, group: dual ? 'lunch_dinner' : category };
+}
+
+/**
+ * Fill null times for a horizon: breakfasts/snacks sent all-null get the
+ * even default split of their occasions (a lone null beside explicit
+ * counts shops once); lunch/dinner is one pooled system (dual dishes).
+ * Explicit counts are never touched.
+ */
+function assignDefaultTimes(clean, setup, days) {
+  for (const kind of ['breakfast', 'snack']) {
+    const group = clean.filter((s) => s.group === kind);
+    if (group.length && group.every((s) => s.times == null)) {
+      const defaults = defaultTimes(group.length, (setup.mealCounts[kind] || 0) * days);
+      group.forEach((s, i) => { s.times = defaults[i]; });
+    }
+    group.forEach((s) => { if (s.times == null) s.times = 1; });
+  }
+  defaultLunchDinnerTimes(
+    clean.filter((s) => ['lunch', 'dinner', 'lunch_dinner'].includes(s.group)),
+    { lunch: (setup.mealCounts.lunch || 0) * days,
+      dinner: (setup.mealCounts.dinner || 0) * days });
+}
+
+/**
+ * A plan saved under a retired horizon (30 days) migrates on first read:
+ * the horizon clamps to 7 and the stored portion counts are RE-DERIVED
+ * for 7 days with the same default-split engine a duration change uses —
+ * never the old 30-day counts shopped as a 7-day list, and no pool left
+ * over its occasions except the designed 1-each when more recipes are
+ * picked than occasions exist. Every selection is kept, in order: a
+ * recipe the client stepped to 0 stays 0 (and takes no occasions),
+ * off-menu recipes re-derive by their kind and still show unavailable,
+ * and a recipe that no longer exists at all is kept at 1 portion,
+ * unshopped, rather than silently dropped. Checked items clear, exactly
+ * like an edited plan — the amounts changed. The conditional update
+ * makes two concurrent first reads migrate once.
+ */
+async function migrateLegacyHorizon(plan, setup) {
+  const days = normalizePlannerDays(plan.days);
+  const recipes = await CoachRecipe.find({
+    _id: { $in: (plan.selections || []).map((s) => s.recipeId).filter(Boolean) },
+  }).lean();
+  const byId = new Map(recipes.map((r) => [String(r._id), r]));
+  const clean = (plan.selections || []).map((s) => {
+    const recipe = byId.get(String(s.recipeId));
+    if (!recipe) return { recipeId: s.recipeId, times: s.times > 0 ? 1 : 0, group: null };
+    return { recipeId: s.recipeId, times: s.times > 0 ? null : 0, ...classify(recipe, setup) };
+  });
+  // Zeroed and vanished selections take no occasions from the remaining picks.
+  assignDefaultTimes(clean.filter((s) => s.group && s.times == null), setup, days);
+  const migrated = await SazonPlanner.findOneAndUpdate(
+    { _id: plan._id, days: plan.days },
+    { $set: { days, checked: [],
+      selections: clean.map(({ recipeId, times }) => ({ recipeId, times })) } },
+    { new: true }
+  );
+  return migrated || SazonPlanner.findById(plan._id); // a concurrent read won
+}
+
 async function load(userId, tenantId, setup) {
   // Atomic first-GET: two concurrent loads must not race the unique index.
   let plan = await SazonPlanner.findOneAndUpdate(
@@ -155,6 +223,7 @@ async function load(userId, tenantId, setup) {
     { $setOnInsert: { userId, tenantId, setupFingerprint: fingerprint(setup) } },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
+  if (!PLANNER_DAYS.includes(plan.days)) plan = await migrateLegacyHorizon(plan, setup);
   if (plan.setupFingerprint !== fingerprint(setup)) {
     plan.checked = []; plan.setupFingerprint = fingerprint(setup); await plan.save();
   }
@@ -289,7 +358,7 @@ function defaultTimes(count, occasions) {
  * remaining lunch and dinner occasions are then dealt one by one to the
  * null-times recipe with the fewest so far that can fill that kind
  * (single-kind recipes win ties, they have nowhere else to go). So two
- * dual dishes in a 1-lunch/1-dinner week get 7 each (14 pooled), a
+ * dual dishes in a 1-lunch/1-dinner 7 days get 7 each (14 pooled), a
  * lunch-only dish alone gets 7, and mixed picks cover 14 between them.
  * More null recipes than occasions left = 1 each, nothing dropped.
  */
@@ -330,7 +399,7 @@ function defaultLunchDinnerTimes(group, occasions) {
 
 async function savePlanner(userId, tenantId, { days, selections } = {}) {
   const setup = await sazon.requireSetup(userId, tenantId);
-  if (![1, 7, 30].includes(Number(days))) throw sazon.httpError(400, 'days must be 1, 7 or 30');
+  if (!PLANNER_DAYS.includes(Number(days))) throw sazon.httpError(400, 'days must be 1, 3 or 7');
   if (!Array.isArray(selections)) throw sazon.httpError(400, 'selections must be an array');
   const { valid } = await publishedValid();
   const byId = new Map(valid.map((r) => [String(r._id), r]));
@@ -343,27 +412,9 @@ async function savePlanner(userId, tenantId, { days, selections } = {}) {
     if (times != null && (!Number.isInteger(times) || times < 0 || times > 500)) {
       throw sazon.httpError(400, 'times must be a whole number 0-500');
     }
-    const eligible = sazon.eligibleOf(byId.get(id));
-    const dual = isDualLunchDinner(eligible);
-    const category = dual
-      ? ((setup.mealCounts.lunch || 0) > 0 ? 'lunch' : 'dinner')
-      : eligible.find((k) => (setup.mealCounts[k] || 0) > 0) || byId.get(id).category;
-    clean.push({ recipeId: id, times, category, group: dual ? 'lunch_dinner' : category });
+    clean.push({ recipeId: id, times, ...classify(byId.get(id), setup) });
   }
-  // Breakfasts/snacks: a kind sent with all-null times gets the even
-  // default split. Lunch/dinner is one pooled system (dual dishes).
-  for (const kind of ['breakfast', 'snack']) {
-    const group = clean.filter((s) => s.group === kind);
-    if (group.length && group.every((s) => s.times == null)) {
-      const defaults = defaultTimes(group.length, (setup.mealCounts[kind] || 0) * Number(days));
-      group.forEach((s, i) => { s.times = defaults[i]; });
-    }
-    group.forEach((s) => { if (s.times == null) s.times = 1; });
-  }
-  defaultLunchDinnerTimes(
-    clean.filter((s) => ['lunch', 'dinner', 'lunch_dinner'].includes(s.group)),
-    { lunch: (setup.mealCounts.lunch || 0) * Number(days),
-      dinner: (setup.mealCounts.dinner || 0) * Number(days) });
+  assignDefaultTimes(clean, setup, Number(days));
   const plan = await load(userId, tenantId, setup);
   plan.days = Number(days);
   plan.selections = clean.map(({ recipeId, times }) => ({ recipeId, times }));
@@ -385,4 +436,4 @@ async function saveChecks(userId, tenantId, { checked } = {}) {
   return compute(userId, tenantId, plan, setup);
 }
 
-module.exports = { getPlanner, savePlanner, saveChecks, searchCatalog, defaultTimes, attributeDual, defaultLunchDinnerTimes };
+module.exports = { getPlanner, savePlanner, saveChecks, searchCatalog, defaultTimes, attributeDual, defaultLunchDinnerTimes, assignDefaultTimes };

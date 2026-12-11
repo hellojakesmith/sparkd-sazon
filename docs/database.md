@@ -72,8 +72,9 @@ never server timestamps.
   (tenant, user, timestamp), (tenant, user, sazonDate), (user, sazonDate),
   (user, timestamp).
 - **sazonplanners** — one per client, unique (user, tenant): horizon
-  1/7/30 days, selections with portion counts, recents, checked grocery
-  items, setup fingerprint. Current state only — no planner history. Dual
+  1/3/7 days (a legacy 30-day row migrates on read to 7, counts
+  re-derived, selections kept), selections with portion counts, recents,
+  checked grocery items, setup fingerprint. Current state only — no planner history. Dual
   lunch/dinner dishes pool lunch+dinner occasions; explicit stepper counts
   reserve occasions first.
 

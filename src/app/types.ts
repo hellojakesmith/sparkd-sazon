@@ -3,6 +3,8 @@
 export interface FoodItem {
   id: string;
   gsId?: string;
+  /** Backend snapshot id (search foods); AI / quick-add items may have none. */
+  foodId?: string;
   name: string;
   brand?: string;
   source?: string;

@@ -27,7 +27,7 @@ export function MyDay() {
   useEffect(() => { void load(); }, [load]);
 
   const menuHref = (s: DaySlot) => `/menu?tab=${tabForSlotType(s.type)}&slotId=${encodeURIComponent(s.id)}&date=${date}`;
-  const logHref = (s: DaySlot) => `/log?slotId=${encodeURIComponent(s.id)}&date=${date}&mealType=${s.type}&label=${encodeURIComponent(s.label)}`;
+  const logHref = (s: DaySlot) => `/log?slotId=${encodeURIComponent(s.id)}&date=${date}&mealType=${s.type}&label=${encodeURIComponent(s.label)}&from=my-day`;
   const clear = async (s: DaySlot) => {
     setBusy(s.id);
     try { rememberDayBefore(today, s.id); setToday(await sazonService.clearSlot(s.id, date)); }
@@ -106,6 +106,9 @@ export function MyDay() {
                           {slot.selection.recipeId && (
                             <Link to={`/menu/${encodeURIComponent(slot.selection.recipeId)}?slotId=${encodeURIComponent(slot.id)}&date=${date}`} className="ml-auto text-sm font-bold text-[var(--sazon-burgundy)]">Your portion</Link>
                           )}
+                          {slot.status === 'logged' && (
+                            <button onClick={() => navigate(logHref(slot))} className="ml-auto inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-burgundy)]"><PenLine className="w-3.5 h-3.5" /> Edit in Log</button>
+                          )}
                         </>
                       ) : (
                         <>
@@ -119,7 +122,7 @@ export function MyDay() {
               </div>
             </section>
 
-            <AlsoLoggedToday meals={today.unassignedMeals ?? []} date={date} />
+            <AlsoLoggedToday meals={today.unassignedMeals ?? []} date={date} from="my-day" />
           </>
         )}
       </div>

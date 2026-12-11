@@ -6,7 +6,7 @@ import { Input } from '../components/ui/input';
 import { CARD, ErrorState, LoadingState, MacroLine, ProfileAvatar, RecipePhoto, SLOT_LABELS, fitLabel } from '../components/sazon';
 import { sazonService, type PlannerRecipe, type SazonPlanner, type SlotType } from '../services/sazonService';
 
-const PERIODS = [{ days: 1, name: 'Day' }, { days: 7, name: 'Week' }, { days: 30, name: 'Month' }] as const;
+const PERIODS = [{ days: 1, name: '1 day' }, { days: 3, name: '3 days' }, { days: 7, name: '7 days' }] as const;
 const TABS: Array<{ key: string; label: string; kinds: SlotType[] }> = [
   { key: 'breakfasts', label: 'Breakfasts', kinds: ['breakfast'] },
   { key: 'lunch_dinners', label: 'Lunch / Dinners', kinds: ['lunch', 'dinner'] },
@@ -114,7 +114,6 @@ export function Planner() {
                   plan.selections.map((s) => ({ recipeId: s.recipeId, times: null }))))}
                 className={`rounded-[18px] border py-3 text-center ${plan.days === p.days ? 'border-[var(--sazon-espresso)] bg-[var(--sazon-cream)]' : 'border-[var(--sazon-border)]'}`}>
                 <span className="block font-extrabold">{p.name}</span>
-                <span className="text-[12px] text-[var(--sazon-muted)]">{p.days} {p.days === 1 ? 'day' : 'days'}</span>
               </button>
             ))}
           </div>

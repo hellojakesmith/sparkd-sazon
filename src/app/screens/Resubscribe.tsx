@@ -12,7 +12,7 @@ import { subscriptionService, couponGrantLabel, type BillingConfig, type Subscri
 const FEATURES = [
   "Diana's recipes, portioned to your targets",
   'Your day rebalances around every meal',
-  'Grocery Planner for a day, week or month',
+  'Grocery Planner for 1, 3 or 7 days',
   'Full food logger for off-menu eating',
 ];
 

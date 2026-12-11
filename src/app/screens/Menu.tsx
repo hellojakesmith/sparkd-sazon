@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Clock, Info } from 'lucide-react';
+import { ArrowLeft, Clock, Info, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import {
@@ -153,6 +153,20 @@ export function Menu() {
           </div>
         )}
         {!slot && !loading && <p className="text-sm text-[var(--sazon-muted)] px-1">Browsing Diana's menu — pick a meal on your day to see your exact portion.</p>}
+
+        {/* Off menu from here too: same slot, same date, back to this menu after. */}
+        <button
+          onClick={() => navigate(slot
+            ? `/log?slotId=${encodeURIComponent(slot.id)}&date=${date}&mealType=${slot.type}&label=${encodeURIComponent(slot.label)}&from=menu`
+            : `/log?date=${date}&from=menu`)}
+          className="flex w-full items-center gap-2.5 rounded-[20px] border border-[var(--sazon-border-soft)] bg-[#F5F4F1] px-4 py-3.5 text-left text-sm text-[var(--sazon-muted)]">
+          <PenLine className="w-4 h-4 text-[var(--sazon-burgundy)] flex-shrink-0" />
+          <span>Eating something else?{' '}
+            <span className="font-extrabold text-[var(--sazon-espresso)]">
+              Log it{slot ? ` for ${slot.label.toLowerCase()}` : ''} — the rest of your day adjusts.
+            </span>
+          </span>
+        </button>
 
         {loading ? (
           <LoadingState label="Portioning the menu for you…" />

@@ -31,24 +31,6 @@ const en = {
     other: 'Other',
   },
 
-  // ─── Log Food ───────────────────────────────────────────────────────────────
-  logFood: {
-    title: 'LOG FOOD',
-    mealType: 'Meal Type',
-    searchPlaceholder: 'Search 900,000+ foods…',
-    typeToSearch: 'Type to search the USDA database',
-    searching: 'Searching…',
-    results: '{{count}} Results',
-    noResults: 'No results found',
-    emptyState: 'Search for any food to get accurate nutrition data from the USDA FoodData Central database.',
-    quantity: 'Quantity ({{unit}})',
-    nutritionFacts: 'Nutrition Facts',
-    addTo: 'ADD TO {{meal}}',
-    adding: 'ADDING…',
-    errorDatabase: 'Could not reach food database. Please try again.',
-    errorLog: 'Failed to log meal. Please try again.',
-    successLog: '{{food}} added to {{meal}}!',
-  },
 
   // ─── Login ──────────────────────────────────────────────────────────────────
   login: {

@@ -37,6 +37,7 @@ const CoachRecipe = require('../models/CoachRecipe');
 const SazonPlanner = require('../models/SazonPlanner');
 const sazon = require('../services/sazon/sazonService');
 const engine = require('../services/sazon/engine');
+const { PLANNER_DAYS, normalizePlannerDays } = require('../services/sazon/config');
 const { tabForCategory } = require('./recipes');
 const { invalid, notFound } = require('./errors');
 
@@ -280,8 +281,11 @@ async function setupsFor(clients) {
 }
 
 /**
- * Grocery Planner usage (SazonPlanner: one planner per client, 1/7/30-day
- * horizon, recipe selections with portion counts, checked grocery items). Current state
+ * Grocery Planner usage (SazonPlanner: one planner per client, 1/3/7-day
+ * horizon, recipe selections with portion counts, checked grocery items). A
+ * legacy 30-day row the client has not reopened yet reports as 7 days here
+ * (read-only — planner.js re-derives its counts on the client's next read),
+ * so its portion total can still be the old one until then. Current state
  * only — the app stores no planner history, so "in range" means the planner
  * was last updated then.
  */
@@ -292,8 +296,8 @@ async function plannerUsage(clients, range) {
     clientsWithPlannerPicks: withPicks.length,
     plannersUpdatedInRange: planners.filter((x) => x.updatedAt >= parseDate(range.startDate)
       && x.updatedAt < new Date(parseDate(range.endDate).getTime() + DAY_MS)).length,
-    byHorizonDays: Object.fromEntries([1, 7, 30].map((d) =>
-      [d, withPicks.filter((x) => x.days === d).length])),
+    byHorizonDays: Object.fromEntries(PLANNER_DAYS.map((d) =>
+      [d, withPicks.filter((x) => normalizePlannerDays(x.days) === d).length])),
     totalSelections: withPicks.reduce((n, x) => n + x.selections.length, 0),
     totalPortions: withPicks.reduce((n, x) => n + x.selections.reduce((m, y) => m + (y.times || 0), 0), 0),
     checkedGroceryItems: planners.reduce((n, x) => n + (x.checked?.length || 0), 0),
@@ -307,7 +311,7 @@ async function plannerUsage(clients, range) {
     }).select('name category status').lean();
     const byId = new Map(recipes.map((r) => [String(r._id), r]));
     out.planner = {
-      horizonDays: planner.days,
+      horizonDays: normalizePlannerDays(planner.days),
       selections: (planner.selections || []).map((x) => ({
         times: x.times,
         recipeId: x.recipeId ? String(x.recipeId) : null,

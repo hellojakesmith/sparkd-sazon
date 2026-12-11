@@ -9,6 +9,23 @@
 const MEAL_WEIGHTS = Object.freeze({ breakfast: 25, lunch: 30, dinner: 30, snack: 7.5 });
 
 const SLOT_TYPES = Object.freeze(['breakfast', 'lunch', 'dinner', 'snack']);
+
+// Grocery Planner horizons (Jake, 2026-12-10): exactly 1, 3 or 7 days.
+const PLANNER_DAYS = Object.freeze([1, 3, 7]);
+const DEFAULT_PLANNER_DAYS = 7;
+
+/**
+ * A stored horizon as one of PLANNER_DAYS: unsupported values clamp DOWN
+ * to the largest allowed horizon not above them (a legacy 30-day plan
+ * becomes 7, never a longer shop than was saved); missing/corrupt values
+ * take the default. planner.js re-derives the portion counts to match.
+ */
+function normalizePlannerDays(days) {
+  const n = Number(days);
+  if (PLANNER_DAYS.includes(n)) return n;
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_PLANNER_DAYS;
+  return [...PLANNER_DAYS].reverse().find((d) => d <= n) ?? PLANNER_DAYS[0];
+}
 const DEFAULT_MEAL_COUNTS = Object.freeze({ breakfast: 1, lunch: 1, dinner: 1, snack: 2 });
 
 // Scaled ingredient bounds, as a multiple of Diana's base amount.
@@ -36,6 +53,9 @@ const roleForEmail = (email) =>
 module.exports = {
   MEAL_WEIGHTS,
   SLOT_TYPES,
+  PLANNER_DAYS,
+  DEFAULT_PLANNER_DAYS,
+  normalizePlannerDays,
   DEFAULT_MEAL_COUNTS,
   SCALE_MIN,
   SCALE_MAX,

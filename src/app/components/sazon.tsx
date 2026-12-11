@@ -288,7 +288,7 @@ export function SelectionName({ selection }: { selection: SlotSelection }) {
  * client cannot see reads as the app losing their food. Editing lives in
  * the Log, where the foods themselves are.
  */
-export function AlsoLoggedToday({ meals, date }: { meals: UnassignedMeal[]; date: string }) {
+export function AlsoLoggedToday({ meals, date, from = 'today' }: { meals: UnassignedMeal[]; date: string; from?: string }) {
   if (meals.length === 0) return null;
   return (
     <section className={`${CARD} p-4`} aria-label="Also logged">
@@ -296,7 +296,7 @@ export function AlsoLoggedToday({ meals, date }: { meals: UnassignedMeal[]; date
         <h2 className="flex-1 text-[17px] font-extrabold tracking-tight text-[var(--sazon-espresso)]">
           {date === localDateString() ? 'Also logged today' : 'Also logged'}
         </h2>
-        <Link to={`/log?date=${date}`}
+        <Link to={`/log?date=${date}&from=${from}`}
           className="inline-flex shrink-0 items-center gap-1.5 text-[13px] font-bold text-[var(--sazon-burgundy)]">
           <PenLine className="w-3.5 h-3.5" /> Edit in Log
         </Link>
