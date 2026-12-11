@@ -6,8 +6,8 @@ import { CARD, CoachAvatar } from './sazon';
 import { sazonService, type DaySlot, type SazonToday } from '../services/sazonService';
 
 /**
- * Plan My Day — the one place suggestions exist. Nothing is suggested by
- * default anywhere on Today; tapping this has Diana auto-select the meals
+ * Plan My Day — the whole-day tap. A blank day suggests nothing by default
+ * (post-actuals cards live on the empty slots); tapping this has Diana auto-select the meals
  * and apply them in the same call (no preview, no "Use this day" sheet),
  * and the server returns the full day to swap into state. Planning fills
  * only empty slots; Shuffle replaces only the meals Diana planned
@@ -42,6 +42,12 @@ export function PlanMyDay({ date, slots, disabled = false, onApplied }: {
   const plannedCount = slots.filter((s) => s.selection?.source === 'plan').length;
   // All manual/logged and filled: the day is set, so no card and no dead button.
   if (emptyCount === 0 && plannedCount === 0) return null;
+  // Target already used up (empty budgets floor at 0 server-side): planning
+  // every open meal at minimum portions would only dress up going further
+  // over as a plan. The slot cards still offer the lightest option, honestly.
+  const emptyCalories = slots.filter((x) => x.status === 'empty')
+    .reduce((sum, x) => sum + (x.budget?.calories ?? 0), 0);
+  if (emptyCount > 0 && emptyCalories <= 0 && plannedCount === 0) return null;
   const hasKept = emptyCount < slots.length;
 
   const run = async (action: PlanAction) => {
@@ -81,7 +87,7 @@ export function PlanMyDay({ date, slots, disabled = false, onApplied }: {
               : emptyCount > 0
                 ? hasKept
                   ? "One tap fills only your empty meals — what you've chosen stays put."
-                  : "One tap and Diana picks a full day from her menu, portioned to your targets."
+                  : "One tap and Diana picks a full day from her menu, portioned toward your targets."
                 : "Diana's picks are in. Shuffle swaps only her planned meals — your own choices and logged meals stay put."}
           </p>
           <div className="flex flex-wrap gap-2 mt-4">

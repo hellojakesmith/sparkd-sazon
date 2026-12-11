@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, Camera, ChevronRight, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { CARD, MacroLine, MacroNumbers, RecipePhoto, SLOT_LABELS, fmtAmount } from '../sazon';
+import { CARD, MacroLine, MacroNumbers, RecipePhoto, SLOT_LABELS, fmtQty } from '../sazon';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -126,7 +126,7 @@ export function SaveRecipeDialog({ open, items, mealType, onClose, onSave }: {
               <li key={i} className="py-2 flex items-baseline gap-2 text-sm">
                 <span className="flex-1 min-w-0 font-semibold text-[var(--sazon-cocoa)]">{item.foodItem.name}</span>
                 <span className="shrink-0 font-semibold tabular-nums text-[var(--sazon-muted)]">
-                  {fmtAmount(item.quantity)} {item.foodItem.servingUnit}
+                  {fmtQty(item.quantity, item.foodItem.servingUnit)}
                 </span>
               </li>
             ))}
@@ -208,7 +208,7 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
               </>
             ) : (
               <span className="shrink-0 text-sm font-bold tabular-nums text-[var(--sazon-muted)]">
-                {fmtAmount(Math.round(item.quantity * multiplier * 10) / 10)} {item.foodItem.servingUnit}
+                {fmtQty(item.quantity * multiplier, item.foodItem.servingUnit)}
               </span>
             )}
           </li>

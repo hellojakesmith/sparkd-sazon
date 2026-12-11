@@ -76,7 +76,7 @@ Diana/Jake in the panel; say so plainly if asked, everything else is yours.
   eligibleCategories ["lunch","dinner"] and can fill either slot, scaled to it.
 - Ingredients are real foods, an amount in that food's servingUnit, and a
   tag: protein / carb / fat (the ingredient the scaler may move to hit that
-  macro) or fixed (never moves — salsa, spices, a bun). Tag the main protein,
+  macro) or fixed (produce/toppings as written; seasonings and liquids only scale sublinearly with the portion, alcohol never). Tag the main protein,
   main carb and main fat so scaling can hit all three macros.
 - Macros are always computed by the server from the food database. Never
   send totals; the schemas reject them.
@@ -158,7 +158,7 @@ const SCHEMA_DOC = {
     protein: 'scaler moves this to hit the protein budget',
     carb: 'scaler moves this to hit the carb budget',
     fat: 'scaler moves this to hit the fat budget',
-    fixed: 'never moves',
+    fixed: 'as written, except seasonings/liquids scale sublinearly with the portion (alcohol never)',
   },
   recipe: {
     name: 'string, required',

@@ -5,7 +5,6 @@ import {
   Lock,
   ScanFace,
   Fingerprint,
-  Bell,
   Scale,
   Target,
   LogOut,
@@ -117,43 +116,6 @@ function SettingsRow({
   );
 }
 
-function Toggle({
-  enabled,
-  onToggle,
-  label,
-  last = false,
-}: {
-  enabled: boolean;
-  onToggle: () => void;
-  label: string;
-  last?: boolean;
-}) {
-  return (
-    <div
-      className={`flex items-center justify-between px-5 py-4 ${
-        !last ? 'border-b border-[var(--sazon-border)]' : ''
-      }`}
-    >
-      <span className="text-gray-900 text-sm font-medium">{label}</span>
-      <motion.button
-        whileTap={tap.button}
-        animate={{
-          backgroundColor: enabled ? 'var(--sazon-burgundy)' : 'var(--sazon-border)',
-        }}
-        transition={{ duration: 0.2 }}
-        onClick={onToggle}
-        className="relative inline-flex h-6 w-11 items-center rounded-full focus:outline-none"
-      >
-        <motion.span
-          animate={{ x: enabled ? 20 : 0 }}
-          transition={spring.snappy}
-          className="inline-block h-4 w-4 rounded-full bg-white shadow ml-1"
-        />
-      </motion.button>
-    </div>
-  );
-}
-
 export function Settings() {
   const PAYWALL_ENABLED = usePaywallEnabled() === true;
   const navigate = useNavigate();
@@ -168,7 +130,6 @@ export function Settings() {
     notifications: { email: true, push: true, mealReminders: false },
     privacy: { shareData: false },
   });
-  const [settingsLoading, setSettingsLoading] = useState(true);
 
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileDraft, setProfileDraft] = useState<Partial<UserProfile>>({});
@@ -220,8 +181,7 @@ export function Settings() {
     userSettingsService
       .getSettings()
       .then(setAppSettings)
-      .catch(() => {})
-      .finally(() => setSettingsLoading(false));
+      .catch(() => {});
   }, []);
 
   const handleLogout = async () => {
@@ -757,6 +717,10 @@ export function Settings() {
         <motion.div variants={fadeUp}>
           <SectionHeader icon={Ruler} title={t('settings.physicalStats')} />
           <SettingsCard>
+            <p className="px-5 pt-4 text-[13px] text-[var(--sazon-muted)] leading-relaxed">
+              Kept on your profile. Changing these does not recalculate your
+              targets — use Edit targets &amp; meals above for that.
+            </p>
             {!editingProfile ? (
               <>
                 <SettingsRow label={t('settings.height')} value={userProfile?.height ? formatHeight(userProfile.height, units) : '—'} />
@@ -914,6 +878,11 @@ export function Settings() {
           <SectionHeader icon={Target} title={t('settings.goals')} />
           <SettingsCard>
             <div className="p-5 space-y-4">
+              <p className="text-[13px] text-[var(--sazon-muted)] leading-relaxed">
+                Context for Diana — your goal is visible to her. Neither choice
+                changes your daily targets or portions; Edit targets &amp; meals
+                above does that.
+              </p>
               <div>
                 <label className="text-xs text-gray-500 uppercase tracking-wide mb-2 block">
                   {t('settings.activityLevel')}
@@ -988,60 +957,19 @@ export function Settings() {
           </SettingsCard>
         </motion.div>
 
-        <motion.div variants={fadeUp}>
-          <SectionHeader icon={Bell} title={t('settings.notifications')} />
-          <SettingsCard>
-            {settingsLoading ? (
-              <div className="px-5 py-6 text-gray-400 text-sm text-center">{t('common.loading')}</div>
-            ) : (
-              <>
-                <Toggle
-                  label={t('settings.emailNotifications')}
-                  enabled={appSettings.notifications.email}
-                  onToggle={() =>
-                    patchSettings({
-                      notifications: {
-                        ...appSettings.notifications,
-                        email: !appSettings.notifications.email,
-                      },
-                    })
-                  }
-                />
-                <Toggle
-                  label={t('settings.pushNotifications')}
-                  enabled={appSettings.notifications.push}
-                  onToggle={() =>
-                    patchSettings({
-                      notifications: {
-                        ...appSettings.notifications,
-                        push: !appSettings.notifications.push,
-                      },
-                    })
-                  }
-                />
-                <Toggle
-                  label={t('settings.mealReminders')}
-                  enabled={appSettings.notifications.mealReminders}
-                  onToggle={() =>
-                    patchSettings({
-                      notifications: {
-                        ...appSettings.notifications,
-                        mealReminders: !appSettings.notifications.mealReminders,
-                      },
-                    })
-                  }
-                  last
-                />
-              </>
-            )}
-          </SettingsCard>
-        </motion.div>
-
+        {/* No notification or share-data toggles: nothing in Sazon sends
+            push/meal reminders or reads those legacy flags, so a switch
+            here would only pretend to do something. Marketing email/text
+            choices live in Contact above, where they are real. */}
         <motion.div variants={fadeUp}>
           <SectionHeader icon={User} title={t('settings.preferences')} />
           <SettingsCard>
-            <div className="px-5 py-4 border-b border-[var(--sazon-border)]">
-              <p className="text-sm font-medium text-gray-900 mb-2">{t('settings.units')}</p>
+            <div className="px-5 py-4">
+              <p className="text-sm font-medium text-gray-900">{t('settings.units')}</p>
+              <p className="text-[13px] text-[var(--sazon-muted)] mt-0.5 mb-2">
+                For height and weight here. Recipe and grocery amounts stay in
+                the units Diana wrote them in.
+              </p>
               <div className="flex gap-2">
                 {(['metric', 'imperial'] as const).map((u) => (
                   <motion.button
@@ -1064,16 +992,6 @@ export function Settings() {
               </div>
             </div>
 
-            <Toggle
-              label={t('settings.shareData')}
-              enabled={appSettings.privacy.shareData}
-              onToggle={() =>
-                patchSettings({
-                  privacy: { ...appSettings.privacy, shareData: !appSettings.privacy.shareData },
-                })
-              }
-              last
-            />
           </SettingsCard>
         </motion.div>
 

@@ -12,7 +12,14 @@
  * either — instead of landing in lunch alone and shopping half the plan.
  * Lunch-only / dinner-only recipes stay capped to their own kind, and
  * coverage attributes dual portions across the two rows. Counts are editable; groceries shop the
- * explicit counts, consolidated on the PURCHASE ingredient (cooked chicken
+ * explicit counts. Selected portions are then solved JOINTLY across kinds
+ * (one representative pool: kind budgets x portions, so a fully covered
+ * plan's average day approaches the targets instead of every kind missing
+ * in the same direction, and a partial plan is never inflated to cover
+ * meals not picked); the catalog keeps typical portions. Average deltas,
+ * coverage and alcohol warnings are returned plainly. A meal-count change
+ * re-derives the counts (14 snacks do not survive dropping to one a day).
+ * Groceries consolidate on the PURCHASE ingredient (cooked chicken
  * shops as raw, cooked rice as dry, via IngredientCatalog yields). Retail
  * packages round up with exact need + leftover; pantry staples say check
  * the pantry; no known package = exact grams/ml, flagged. No prices.
@@ -89,11 +96,18 @@ async function publishedValid() {
   const recipes = await CoachRecipe.find({ status: 'published' }).lean();
   recipes.sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name));
   const foodMap = await sazon.foodsById(recipes.flatMap((r) => (r.ingredients || []).map((i) => i.foodId)));
-  const valid = recipes.filter((r) => {
-    try { return r.ingredients?.length && sazon.baseIngredients(r.ingredients, foodMap).length > 0; }
-    catch { return false; }
-  });
-  return { valid, foodMap };
+  const valid = []; const unavailable = [];
+  for (const r of recipes) {
+    try {
+      if (!r.ingredients?.length || !sazon.baseIngredients(r.ingredients, foodMap).length) throw new Error('No ingredients');
+      valid.push(r);
+    } catch (err) {
+      // Passed to the client, never silently missing from the catalog.
+      unavailable.push({ id: String(r._id), name: r.name,
+        message: 'This recipe is temporarily unavailable.', error: err.message });
+    }
+  }
+  return { valid, foodMap, unavailable };
 }
 
 function budgetsByKind(setup) {
@@ -119,18 +133,39 @@ async function catalog(setup, valid, foodMap) {
     const plannerKind = dual
       ? ((setup.mealCounts.lunch || 0) > 0 ? 'lunch' : 'dinner')
       : eligible.find((k) => (setup.mealCounts[k] || 0) > 0) || r.category;
-    const portion = await sazon.scaledRecipe(r, budgets[plannerKind], foodMap);
+    const portion = await sazon.scaledRecipe(r, budgets[plannerKind], foodMap, { budgetKind: 'typical' });
     rows.push({
       id: String(r._id), name: r.name, description: r.description || '',
       category: r.category, eligibleCategories: eligible, plannerKind,
       plannerGroup: dual ? 'lunch_dinner' : plannerKind,
       tags: r.tags || [], alcohol: Boolean(r.alcohol), photoUrl: sazon.photoUrlFor(r),
-      budget: portion.budget, macros: portion.macros, fit: portion.fit,
+      budget: portion.budget, budgetKind: 'typical', macros: portion.macros, fit: portion.fit,
+      scaling: portion.scaling, caution: portion.caution, isBestFit: false, compensated: false,
+      instructions: portion.instructions, description: portion.description,
+      prepTimeMinutes: portion.prepTimeMinutes, cookTimeMinutes: portion.cookTimeMinutes,
+      servingDefinition: portion.servingDefinition,
+      unquantifiedIngredients: portion.unquantifiedIngredients, unquantified: portion.unquantified,
       ingredients: portion.ingredients,
       ingredientNames: portion.ingredients.map((i) => i.name),
     });
   }
+  // One badge per meal kind, only for an actually decent fit — the same
+  // rule as the menu list, never a recipe badging itself.
+  for (const kind of KINDS) {
+    const ofKind = rows.filter((r) => r.plannerKind === kind && !r.alcohol);
+    const best = ofKind.reduce((m, r) => (!m || r.fit.score > m.fit.score ? r : m), null);
+    if (best && best.fit.label !== 'poor') best.isBestFit = true;
+  }
   return rows;
+}
+
+/**
+ * Selected portions solved together across kinds (sazonService's joint
+ * solve): budgets x portions is the pool, drinks are fixed constants whose
+ * calories come out of the meals. items: [{key, recipe, budget, times}].
+ */
+function compensatedPortions(items, foodMap) {
+  return sazon.jointScaledRecipes(items.map((x) => ({ ...x, budgetKind: 'typical' })), foodMap);
 }
 
 async function recentlyUsed(userId, tenantId, plan, publishedIds) {
@@ -194,23 +229,27 @@ function assignDefaultTimes(clean, setup, days) {
  * like an edited plan — the amounts changed. The conditional update
  * makes two concurrent first reads migrate once.
  */
-async function migrateLegacyHorizon(plan, setup) {
-  const days = normalizePlannerDays(plan.days);
+/** Portion counts re-derived for a horizon + meal counts (see above). */
+async function rederivedSelections(plan, setup, days) {
   const recipes = await CoachRecipe.find({
-    _id: { $in: (plan.selections || []).map((s) => s.recipeId).filter(Boolean) },
+    _id: { $in: (plan.selections || []).map((x) => x.recipeId).filter(Boolean) },
   }).lean();
   const byId = new Map(recipes.map((r) => [String(r._id), r]));
-  const clean = (plan.selections || []).map((s) => {
-    const recipe = byId.get(String(s.recipeId));
-    if (!recipe) return { recipeId: s.recipeId, times: s.times > 0 ? 1 : 0, group: null };
-    return { recipeId: s.recipeId, times: s.times > 0 ? null : 0, ...classify(recipe, setup) };
+  const clean = (plan.selections || []).map((x) => {
+    const recipe = byId.get(String(x.recipeId));
+    if (!recipe) return { recipeId: x.recipeId, times: x.times > 0 ? 1 : 0, group: null };
+    return { recipeId: x.recipeId, times: x.times > 0 ? null : 0, ...classify(recipe, setup) };
   });
   // Zeroed and vanished selections take no occasions from the remaining picks.
-  assignDefaultTimes(clean.filter((s) => s.group && s.times == null), setup, days);
+  assignDefaultTimes(clean.filter((x) => x.group && x.times == null), setup, days);
+  return clean.map(({ recipeId, times }) => ({ recipeId, times }));
+}
+
+async function migrateLegacyHorizon(plan, setup) {
+  const days = normalizePlannerDays(plan.days);
   const migrated = await SazonPlanner.findOneAndUpdate(
     { _id: plan._id, days: plan.days },
-    { $set: { days, checked: [],
-      selections: clean.map(({ recipeId, times }) => ({ recipeId, times })) } },
+    { $set: { days, checked: [], selections: await rederivedSelections(plan, setup, days) } },
     { new: true }
   );
   return migrated || SazonPlanner.findById(plan._id); // a concurrent read won
@@ -225,15 +264,40 @@ async function load(userId, tenantId, setup) {
   );
   if (!PLANNER_DAYS.includes(plan.days)) plan = await migrateLegacyHorizon(plan, setup);
   if (plan.setupFingerprint !== fingerprint(setup)) {
+    // Meal counts changed: the stored counts were derived for other
+    // occasions (14 snacks in a 7-day plan after dropping to one snack a
+    // day), so re-derive them with the same engine a horizon change uses.
+    // A targets-only change keeps the client's explicit counts; portions
+    // re-solve at read time either way. Checked items clear — amounts moved.
+    let previousCounts = null;
+    try { previousCounts = JSON.parse(plan.setupFingerprint)?.[1] || null; } catch (_) {}
+    if (previousCounts && JSON.stringify(previousCounts) !== JSON.stringify(setup.mealCounts)
+      && plan.selections?.length) {
+      plan.selections = await rederivedSelections(plan, setup, plan.days);
+    }
     plan.checked = []; plan.setupFingerprint = fingerprint(setup); await plan.save();
   }
   return plan;
 }
 
 async function compute(userId, tenantId, plan, setup) {
-  const { valid, foodMap } = await publishedValid();
+  const { valid, foodMap, unavailable: catalogUnavailable } = await publishedValid();
   const rows = await catalog(setup, valid, foodMap);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const docById = new Map(valid.map((r) => [String(r._id), r]));
+  // Selected portions compensated across kinds; the catalog above keeps
+  // typical portions for browsing. Zeroed selections shop nothing and take
+  // no part in the pool.
+  const shopped = (plan.selections || []).filter((x) => x.times > 0 && byId.has(String(x.recipeId)));
+  const compensated = shopped.length ? compensatedPortions(shopped.map((x) => ({
+    key: String(x.recipeId), recipe: docById.get(String(x.recipeId)),
+    budget: byId.get(String(x.recipeId)).budget, times: x.times,
+  })), foodMap) : new Map();
+  const portionOf = (row) => {
+    const out = compensated.get(row.id);
+    return out ? { ...row, macros: out.macros, ingredients: out.ingredients, fit: out.fit,
+      scaling: out.scaling, caution: out.caution, compensated: true } : row;
+  };
   const catMap = await ingredientsSvc.catalogWithPurchases([...foodMap.keys()]);
   const extra = await sazon.foodsById([...catMap.keys()].filter((id) => !foodMap.has(id)));
   for (const [k, v] of extra) foodMap.set(k, v);
@@ -247,10 +311,11 @@ async function compute(userId, tenantId, plan, setup) {
         message: 'A recipe in this plan is no longer on the menu and is not shopped.' });
       continue;
     }
-    selections.push({ recipeId: recipe.id, times: sel.times, recipe });
+    const portioned = portionOf(recipe);
+    selections.push({ recipeId: recipe.id, times: sel.times, recipe: portioned });
     portions += sel.times;
-    totalMacros = engine.addMacros(totalMacros, engine.scaleMacros(recipe.macros, sel.times));
-    for (const ing of recipe.ingredients) {
+    totalMacros = engine.addMacros(totalMacros, engine.scaleMacros(portioned.macros, sel.times));
+    for (const ing of portioned.ingredients) {
       if (!sel.times) continue;
       const cat = catMap.get(ing.foodId);
       if (cat?.groceryExclude) continue; // water, reserved broth
@@ -317,12 +382,32 @@ async function compute(userId, tenantId, plan, setup) {
     return { kind, occasions, planned, unplanned: Math.max(0, occasions - planned),
       over: Math.max(0, planned - occasions) };
   });
+  const averageDailyMacros = engine.roundMacros(engine.scaleMacros(totalMacros, 1 / plan.days));
+  const averageDailyDeltas = engine.roundMacros(engine.subMacros(averageDailyMacros, setup.targets));
+  const warnings = [];
+  for (const c of coverage) {
+    if (c.unplanned > 0 && selections.length) warnings.push({ code: 'coverage_under', kind: c.kind,
+      message: `${c.unplanned} of ${c.occasions} ${c.kind} meals are not in this plan, so the daily average covers only what is picked.` });
+    if (c.over > 0) warnings.push({ code: 'coverage_over', kind: c.kind,
+      message: `${c.planned} ${c.kind} portions for ${c.occasions} meals — more than the plan needs.` });
+  }
+  const drinks = selections.filter((x) => x.recipe.alcohol && x.times > 0);
+  if (drinks.length) warnings.push({ code: 'alcohol',
+    recipeIds: drinks.map((x) => x.recipeId),
+    message: 'Drinks are fixed pours: their calories count and the meals adjust around them, but a drink cannot carry protein, carbs or fat — expect the average day to land a little short on macros.' });
+  if (unavailable.length) warnings.push({ code: 'unavailable',
+    message: 'A recipe in this plan is no longer on the menu and is not shopped.' });
+  const tolerance = { calories: Math.max(75, setup.targets.calories * 0.05), protein: 10, carbs: 10, fat: 5 };
+  const off = engine.MACRO_KEYS.filter((k) => Math.abs(averageDailyDeltas[k]) > tolerance[k]);
+  if (selections.some((x) => x.times > 0) && off.length) warnings.push({ code: 'average_off_target',
+    macros: off, deltas: averageDailyDeltas,
+    message: `The average day lands ${off.map((k) => `${Math.abs(Math.round(averageDailyDeltas[k]))}${k === 'calories' ? ' kcal' : `g ${k}`} ${averageDailyDeltas[k] > 0 ? 'over' : 'short'}`).join(', ')} — these recipes cannot carry every macro at once; swapping one for a closer fit helps.` });
   return {
     days: plan.days, targets: setup.targets, mealCounts: setup.mealCounts,
-    catalog: rows, selections, unavailable,
+    catalog: rows, selections, unavailable, catalogUnavailable, warnings,
     recentIds: await recentlyUsed(userId, tenantId, plan, new Set(byId.keys())),
     groceries: groceryRows, coverage,
-    averageDailyMacros: engine.roundMacros(engine.scaleMacros(totalMacros, 1 / plan.days)),
+    averageDailyMacros, averageDailyDeltas,
     summary: { days: plan.days, portions, ingredients: groceryRows.length,
       checked: groceryRows.filter((g) => g.checked).length,
       occasions: coverage.reduce((a, c) => a + c.occasions, 0) },
@@ -436,4 +521,4 @@ async function saveChecks(userId, tenantId, { checked } = {}) {
   return compute(userId, tenantId, plan, setup);
 }
 
-module.exports = { getPlanner, savePlanner, saveChecks, searchCatalog, defaultTimes, attributeDual, defaultLunchDinnerTimes, assignDefaultTimes };
+module.exports = { getPlanner, savePlanner, saveChecks, searchCatalog, defaultTimes, attributeDual, defaultLunchDinnerTimes, assignDefaultTimes, compensatedPortions, budgetsByKind };

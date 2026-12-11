@@ -20,7 +20,7 @@ export function Profile() {
   const counts = sazonSetup?.mealCounts;
   const rows = [
     { icon: ShoppingBasket, label: 'Planner', body: 'Your grocery list for 1, 3 or 7 days', to: '/planner' },
-    { icon: SettingsIcon, label: 'Settings', body: 'Account, units, notifications', to: '/settings' },
+    { icon: SettingsIcon, label: 'Settings', body: 'Account, contact and preferences', to: '/settings' },
   ];
 
   return (

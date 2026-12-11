@@ -22,13 +22,13 @@ let seq = 0;
 const nowS = () => Math.floor(Date.now() / 1000);
 
 const price = (id, o = {}) => ({ id, active: o.active !== false,
-  currency: o.currency || 'usd', unit_amount: o.amount === undefined ? 500 : o.amount,
+  currency: o.currency || 'usd', unit_amount: o.amount === undefined ? 700 : o.amount,
   recurring: o.recurring === null ? null
     : { interval: o.interval || 'month', interval_count: o.count || 1 } });
 const PRICES = new Map([
   price('price_envmonth'), price('price_envyear', { amount: 5000, interval: 'year' }),
   price('price_dbmonth'), price('price_dbyear', { amount: 5000, interval: 'year' }),
-  price('price_seven', { amount: 700 }), price('price_euros', { currency: 'eur' }),
+  price('price_seven', { amount: 700 }), price('price_nine', { amount: 900 }), price('price_euros', { currency: 'eur' }),
   price('price_inactive', { active: false }), price('price_onetime', { recurring: null }),
   price('price_quarter', { count: 3 }), price('price_tiered', { amount: null }),
 ].map((p) => [p.id, p]));
@@ -125,7 +125,7 @@ maybe('coach-only; GET shape, env fallback, booleans only — no secret values',
   assert.equal(res.status, 200, res.text);
   assert.deepEqual(res.json.data.prices.monthly, { effectivePriceId: 'price_envmonth',
     appPriceId: null, envPriceId: 'price_envmonth', source: 'env',
-    expectedAmount: 500, expectedCurrency: 'usd', interval: 'month' });
+    expectedAmount: 700, expectedCurrency: 'usd', interval: 'month' });
   assert.deepEqual(res.json.data.prices.yearly, { effectivePriceId: 'price_envyear',
     appPriceId: null, envPriceId: 'price_envyear', source: 'env',
     expectedAmount: 5000, expectedCurrency: 'usd', interval: 'year' });
@@ -147,8 +147,8 @@ maybe('PUT trims, DB overrides env immediately; checkout+config use it; clear re
   assert.equal(res.json.data.prices.monthly.source, 'app');
   assert.equal(res.json.data.prices.yearly.source, 'env'); // absent = unchanged
   assert.deepEqual(res.json.data.verification.monthly, { status: 'verified',
-    priceId: 'price_dbmonth', active: true, amount: 500, currency: 'usd',
-    interval: 'month', intervalCount: 1, formattedAmount: '$5.00', warning: null });
+    priceId: 'price_dbmonth', active: true, amount: 700, currency: 'usd',
+    interval: 'month', intervalCount: 1, formattedAmount: '$7.00', warning: null });
   assert.equal(res.json.data.verification.yearly, null);
   const doc = await AppSettings.findOne({ key: 'app' }).lean();
   assert.equal(String(doc.updatedBy), String(coach._id));
@@ -161,7 +161,7 @@ maybe('PUT trims, DB overrides env immediately; checkout+config use it; clear re
   const cfg = (await call('GET', '/billing/config', { token: clientToken })).json.data;
   assert.equal(cfg.configured, true);
   assert.deepEqual(mock.retrieved, ['price_dbmonth', 'price_envyear']);
-  assert.deepEqual(cfg.plans.map((p) => p.price), ['$5.00', '$50.00']);
+  assert.deepEqual(cfg.plans.map((p) => p.price), ['$7.00', '$50.00']);
   assert.ok(!JSON.stringify(cfg).includes('price_dbmonth')); // clients never see IDs
 
   const cleared = await settings('PUT', { monthlyPriceId: '' });
@@ -214,25 +214,25 @@ maybe('400s: format, not found, inactive, one-time, interval, count, tiered, sam
 
 maybe('amount/currency mismatch saves with a clear warning; test endpoint writes nothing', async () => {
   await reset();
-  const res = await settings('PUT', { monthlyPriceId: 'price_seven' });
+  const res = await settings('PUT', { monthlyPriceId: 'price_nine' });
   assert.equal(res.status, 200, res.text);
-  assert.equal(res.json.data.prices.monthly.effectivePriceId, 'price_seven');
+  assert.equal(res.json.data.prices.monthly.effectivePriceId, 'price_nine');
   assert.match(res.json.data.verification.monthly.warning,
-    /Expected \$5\.00 \(USD\) for the monthly plan, but this Stripe price is \$7\.00 \(USD\)/);
+    /Expected \$7\.00 \(USD\) for the monthly plan, but this Stripe price is \$9\.00 \(USD\)/);
   // Test: supplied ID beats effective, absent = effective, nothing saved.
   const t = await settings('POST', { monthlyPriceId: 'price_euros' }, '/billing/stripe-settings/test');
   assert.equal(t.status, 200, t.text);
   assert.equal(t.json.data.verification.monthly.currency, 'eur');
-  assert.match(t.json.data.verification.monthly.warning, /Expected \$5\.00 \(USD\).*\(EUR\)/);
+  assert.match(t.json.data.verification.monthly.warning, /Expected \$7\.00 \(USD\).*\(EUR\)/);
   assert.equal(t.json.data.verification.yearly.priceId, 'price_envyear');
   assert.equal(t.json.data.verification.yearly.formattedAmount, '$50.00');
-  assert.equal((await settings()).json.data.prices.monthly.effectivePriceId, 'price_seven');
+  assert.equal((await settings()).json.data.prices.monthly.effectivePriceId, 'price_nine');
   assert.equal((await settings('POST', { monthlyPriceId: 'prod_x' }, '/billing/stripe-settings/test')).status, 400);
   // No ID anywhere for a plan = null, not an error.
   delete process.env.STRIPE_PRICE_YEARLY;
   const partial = await settings('POST', {}, '/billing/stripe-settings/test');
   assert.equal(partial.json.data.verification.yearly, null);
-  assert.equal(partial.json.data.verification.monthly.priceId, 'price_seven');
+  assert.equal(partial.json.data.verification.monthly.priceId, 'price_nine');
 });
 
 maybe('no secret key: format-only unverified save; checkout 503 clean', async () => {
@@ -275,7 +275,7 @@ maybe('missing price IDs: config not configured without leaking, checkout 503, p
   await assert.rejects(async () => billing.checkout(user, 'yearly'), (e) => e.statusCode === 503);
   const cfg2 = (await call('GET', '/billing/config', { token: clientToken })).json.data;
   assert.equal(cfg2.configured, false);
-  assert.deepEqual(cfg2.plans.map((p) => p.price), ['$5.00', null]);
+  assert.deepEqual(cfg2.plans.map((p) => p.price), ['$7.00', null]);
   assert.equal(await billing.configured(), false);
 });
 
@@ -313,8 +313,8 @@ maybe("Jake's screen: $7 monthly in Stripe, yearly missing — monthly purchasab
   process.env.STRIPE_PRICE_MONTHLY = 'price_seven';
   const cfg = (await call('GET', '/billing/config')).json.data; // public, no token
   const [m, y] = cfg.plans;
-  assert.equal(m.price, '$7.00'); // Stripe's real amount, never intended $5
-  assert.equal(m.available, true); assert.equal(m.differsFromIntended, true);
+  assert.equal(m.price, '$7.00'); // Stripe's real amount, Stripe's real amount
+  assert.equal(m.available, true); assert.equal(m.differsFromIntended, false);
   assert.equal(y.price, null); assert.equal(y.available, false); assert.equal(y.reason, 'id_missing');
   assert.equal(cfg.anyAvailable, true); assert.equal(cfg.configured, false);
   const { user } = await makeUser('sevenbucks');

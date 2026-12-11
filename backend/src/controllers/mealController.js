@@ -4,20 +4,23 @@ const Meal = require('../models/Meal');
 const mixpanel = require('../config/mixpanel');
 const sazon = require('../services/sazon/sazonService');
 
-// Off-menu food changes the Sazon day. In a slot: recipes chosen after it
-// re-scale around it. Unassigned (a date, no slot): it still deducts from
-// the ledger, and with no slot to anchor "upcoming" every selected recipe
-// that day re-scales around it (afterSlotId=null). Never blocks/fails the
-// logger itself. Several meals (an edit that moved date/slot) reflow each
+// Off-menu food changes the Sazon day: every flexible selected recipe
+// re-solves jointly around it (sazonService.reflowDay). A plain logger
+// entry with no sazonDate still counts toward its timestamp's UTC date
+// (mealsForDate), so that date reflows too; the 'unassigned' sentinel is
+// no anchor at all, never a reason to skip. Never blocks/fails the logger
+// itself. Several meals (an edit that moved date/slot) reflow each
 // distinct day once.
 async function reflowForMeal(req, ...meals) {
   const seen = new Set();
   for (const meal of meals) {
-    if (!meal?.sazonDate) continue;
-    const key = `${meal.sazonDate}|${meal.sazonSlotId || ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    await sazon.reflowDay(req.user._id, req.tenantId, meal.sazonDate, meal.sazonSlotId || null).catch(() => {});
+    const stamp = meal?.timestamp ? new Date(meal.timestamp) : null;
+    const date = meal?.sazonDate
+      || (stamp && !Number.isNaN(stamp.getTime()) ? stamp.toISOString().slice(0, 10) : null);
+    if (!date || seen.has(date)) continue;
+    seen.add(date);
+    const slotId = meal.sazonSlotId && meal.sazonSlotId !== 'unassigned' ? meal.sazonSlotId : null;
+    await sazon.reflowDay(req.user._id, req.tenantId, date, slotId).catch(() => {});
   }
 }
 

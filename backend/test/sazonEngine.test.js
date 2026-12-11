@@ -114,7 +114,7 @@ test('scaling approaches the budget with cross-macro contributions counted', () 
   assert.ok(Math.abs(rice.amount / 150 - beans.amount / 100) < 0.02);
 });
 
-test('fixed ingredients never move', () => {
+test('fixed toppings never move (seasonings/liquids: sazonJointSolve)', () => {
   const r = e.scaleRecipe(BOWL, { calories: 300, protein: 20, carbs: 30, fat: 8 });
   assert.equal(r.ingredients.find((i) => i.foodId === 'salsa').amount, 50);
 });

@@ -4,8 +4,8 @@ import { ArrowLeft, Clock, Info, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import {
-  BestFitBadge, BrandMark, CARD, CoachAvatar, EmptyCard, ErrorState, GUIDANCE_TONE, LoadingState, MENU_TABS, MacroLine, MacroNumbers, MacroTiles, rememberDayBefore,
-  RecipePhoto, SLOT_LABELS, fitLabel, fmtAmount, r0, slotTypesForCategory, tabForSlotType,
+  BestFitBadge, BrandMark, CARD, CoachAvatar, EmptyCard, ErrorState, GUIDANCE_TONE, LoadingState, MEAL_OFF, MENU_TABS, MacroLine, MacroNumbers, MacroTiles, ScalingNote, rememberDayBefore,
+  RecipePhoto, SLOT_LABELS, displayedDelta, fitLabel, fmtAmount, fmtQty, isAlcohol, offText, r0, slotTypesForCategory, tabForSlotType,
 } from '../components/sazon';
 import {
   localDateString, sazonService,
@@ -85,12 +85,17 @@ export function Menu() {
 
   const effectiveSlotId = slotId || menu?.slotId || null;
   const budget = menu?.budget ?? slot?.budget ?? null;
+  // A representative budget (no real meal behind it) must not read as reserved.
+  const typical = menu?.budgetKind ? menu.budgetKind === 'typical' : !effectiveSlotId;
+  const unavailableCount = Array.isArray(menu?.unavailable) ? menu.unavailable.length : menu?.unavailable ?? 0;
+  // Diana's order, with alcohol last.
+  const recipes = [...(menu?.recipes ?? [])].sort((a, b) => Number(isAlcohol(a)) - Number(isAlcohol(b)));
 
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-10 pb-32">
       <div className="max-w-sm md:max-w-[640px] mx-auto space-y-5">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate(`/today?date=${date}`)} aria-label="Back to today"
+          <button onClick={() => navigate(`/today?date=${date}`)} aria-label="Back to your day"
             className="w-10 h-10 rounded-full bg-white border border-[var(--sazon-border)] flex items-center justify-center flex-shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -105,11 +110,13 @@ export function Menu() {
         {budget && (
           <div className="rounded-[24px] bg-[var(--sazon-taupe-soft)] border border-[var(--sazon-border)] p-5">
             <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-burgundy)] mb-2">
-              {slot ? `Reserved for ${slot.label.toLowerCase()}` : 'Reserved for this meal'}
+              {typical ? 'Typical meal budget' : slot ? `Reserved for ${slot.label.toLowerCase()}` : 'Reserved for this meal'}
             </p>
             <MacroNumbers macros={budget} />
             <p className="text-xs text-[var(--sazon-muted)] mt-2">
-              Pick what sounds good. We'll take care of the portions.
+              {typical
+                ? 'A representative meal, not a specific day — pick a meal on your day for its real budget.'
+                : "Pick what sounds good. We'll take care of the portions."}
             </p>
           </div>
         )}
@@ -152,7 +159,7 @@ export function Menu() {
             ))}
           </div>
         )}
-        {!slot && !loading && <p className="text-sm text-[var(--sazon-muted)] px-1">Browsing Diana's menu — pick a meal on your day to see your exact portion.</p>}
+        {!slot && !loading && <p className="text-sm text-[var(--sazon-muted)] px-1">Browsing Diana's menu — pick a meal on your day to see a portion for that meal.</p>}
 
         {/* Off menu from here too: same slot, same date, back to this menu after. */}
         <button
@@ -163,52 +170,79 @@ export function Menu() {
           <PenLine className="w-4 h-4 text-[var(--sazon-burgundy)] flex-shrink-0" />
           <span>Eating something else?{' '}
             <span className="font-extrabold text-[var(--sazon-espresso)]">
-              Log it{slot ? ` for ${slot.label.toLowerCase()}` : ''} — the rest of your day adjusts.
+              Log it{slot ? ` for ${slot.label.toLowerCase()}` : ''} — your day adjusts around it.
             </span>
           </span>
         </button>
+
+        {!loading && !error && unavailableCount > 0 && (
+          <p className="text-[13px] text-[var(--sazon-muted)] px-1">
+            {unavailableCount} {unavailableCount === 1 ? 'recipe is' : 'recipes are'} temporarily unavailable and not shown here.
+          </p>
+        )}
 
         {loading ? (
           <LoadingState label="Portioning the menu for you…" />
         ) : error ? (
           <ErrorState message={error} onRetry={() => void load()} />
-        ) : !menu || menu.recipes.length === 0 ? (
+        ) : !menu || recipes.length === 0 ? (
           <EmptyCard
             title="Nothing here just yet"
-            body="Diana hasn't added recipes to this part of the menu. You can log something else from your day, and the rest will still adjust."
+            body="Diana hasn't added recipes to this part of the menu. You can log something else from your day, and your open meals will rebalance."
           />
         ) : (
           <div className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
-            {menu.recipes.map((recipe) => (
+            {recipes.map((recipe) => {
+              const current = !!slot?.selection?.recipeId && slot.selection.recipeId === recipe.id;
+              // The meal already in the day shows its saved portion, never a
+              // fresh hypothetical re-portion of the same recipe.
+              const macros = current ? slot!.selection!.macros : recipe.macros;
+              const recipeTypical = recipe.budgetKind ? recipe.budgetKind === 'typical' : typical;
+              const off = !current && recipe.budget ? offText(recipe.macros, recipe.budget, MEAL_OFF) : '';
+              return (
               <Link
                 key={recipe.id}
                 to={`/menu/${encodeURIComponent(recipe.id)}?date=${date}${effectiveSlotId ? `&slotId=${encodeURIComponent(effectiveSlotId)}` : ''}`}
-                className={`${CARD} block overflow-hidden active:scale-[0.99] transition-transform`}
+                className={`${CARD} block overflow-hidden active:scale-[0.99] transition-transform ${current ? 'border-[var(--sazon-espresso)]' : ''}`}
               >
                 <div className="relative">
                   <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="h-40 w-full" />
-                  {recipe.isBestFit && <span className="absolute top-3 left-3"><BestFitBadge /></span>}
-                  {recipe.alcohol && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
+                  {current
+                    ? <span className="absolute top-3 left-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">In your day</span>
+                    : recipe.isBestFit && <span className="absolute top-3 left-3"><BestFitBadge /></span>}
+                  {isAlcohol(recipe) && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
                 </div>
                 <div className="p-5 space-y-2.5">
                   <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)] leading-tight">{recipe.name}</h2>
                   {recipe.description && (
                     <p className="text-sm text-[var(--sazon-muted)] leading-relaxed line-clamp-2">{recipe.description}</p>
                   )}
-                  <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-faint)]">Your portion</p>
-                  <MacroNumbers macros={recipe.macros} size="sm" />
-                  {recipe.caution && <CautionNote text={recipe.caution} />}
+                  <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-faint)]">
+                    {current ? 'Portion counted in your day' : recipeTypical ? 'Typical portion' : 'Your portion'}
+                  </p>
+                  <MacroNumbers macros={macros} size="sm" />
+                  {!current && !recipe.caution && <ScalingNote recipe={recipe} />}
+                  {off && (
+                    <p className="text-[12.5px] text-[var(--sazon-muted)] leading-snug">
+                      Against {recipeTypical ? 'a typical budget' : 'this meal’s budget'}: {off}.
+                    </p>
+                  )}
+                  {!current && recipe.caution && <CautionNote text={recipe.caution} />}
                   <div className="flex items-center gap-3 pt-1">
                     {timeLabel(recipe) && (
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sazon-faint)]">
                         <Clock className="w-3.5 h-3.5" /> {timeLabel(recipe)}
                       </span>
                     )}
-                    <FitNote recipe={recipe} />
+                    {!current && <FitNote recipe={recipe} />}
+                    <span className="ml-auto text-[13px] font-extrabold text-[var(--sazon-burgundy)]">
+                      {current ? 'Your current meal' : slot?.selection ? 'Swap to this' : slot ? 'Choose' : 'View'}
+                    </span>
                   </div>
                 </div>
               </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -231,14 +265,37 @@ export function RecipeDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [snapshot, setSnapshot] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setSnapshot(false);
     try {
-      const [r, today] = await Promise.all([
-        sazonService.getRecipe(recipeId, date, slotId),
-        sazonService.getToday(date).catch(() => null),
-      ]);
+      // The day first: if this slot already holds this recipe, the saved
+      // snapshot IS the portion counted in the day. Refetching the recipe
+      // would re-portion it against a hypothetical swap budget (and 404
+      // outright once Diana unpublishes it), so it is never fetched here.
+      // Older snapshots may lack description/times; nothing is invented,
+      // and the pick-time budget is not shown as today's reserve.
+      const today = await sazonService.getToday(date).catch(() => null);
+      const held = slotId ? today?.slots.find((s) => s.id === slotId) : undefined;
+      if (today && held?.status === 'recipe' && held.selection?.recipeId === recipeId) {
+        const sel = held.selection;
+        setRecipe({
+          id: recipeId, name: sel.name, description: sel.description ?? '', category: held.type,
+          photoUrl: sel.photoUrl, prepTimeMinutes: sel.prepTimeMinutes ?? 0,
+          cookTimeMinutes: sel.cookTimeMinutes ?? 0, servingDefinition: sel.servingDefinition,
+          instructions: sel.instructions ?? [], budget: null, macros: sel.macros,
+          fit: null, isBestFit: false, ingredients: sel.ingredients ?? [],
+          scaling: sel.scaling, alcohol: sel.alcohol, tags: sel.tags,
+          unquantifiedIngredients: sel.unquantifiedIngredients,
+        });
+        setDayBefore(today);
+        setSlot(held);
+        setSnapshot(true);
+        return;
+      }
+      const r = await sazonService.getRecipe(recipeId, date, slotId);
+      if (r.unavailable) throw new Error(r.message || 'This recipe is temporarily unavailable.');
       if (!slotId && today) {
         // Opened without a slot: take the first empty one this recipe can fill,
         // then reload so the portion is scaled for that actual meal.
@@ -295,6 +352,7 @@ export function RecipeDetail() {
 
   const mealName = slot?.label ?? (recipe ? SLOT_LABELS[recipe.category] : 'your day');
   const alreadyChosen = !!slot?.selection?.recipeId && slot.selection.recipeId === recipe?.id;
+  const typical = recipe?.budgetKind ? recipe.budgetKind === 'typical' : !slotId;
 
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-10 pb-44">
@@ -314,7 +372,7 @@ export function RecipeDetail() {
               <div className="relative">
                 <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="h-52 w-full" />
                 {recipe.isBestFit && <span className="absolute top-3 left-3"><BestFitBadge /></span>}
-                  {recipe.alcohol && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
+                  {isAlcohol(recipe) && <span className="absolute top-3 right-3 rounded-full bg-[var(--sazon-espresso)] text-white text-[10px] font-black uppercase tracking-widest px-2.5 py-1">Alcohol</span>}
               </div>
               <div className="p-6 space-y-3">
                 <h1 className="sazon-display text-[29px] text-[var(--sazon-espresso)] leading-tight">{recipe.name}</h1>
@@ -329,20 +387,44 @@ export function RecipeDetail() {
                 </div>
                 <div className="pt-3 border-t border-[var(--sazon-border-soft)]">
                   <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-faint)] mb-2">
-                    Your portion{slot ? ` for ${slot.label.toLowerCase()}` : ''}
+                    {snapshot
+                      ? `Portion counted in your day${slot ? ` · ${slot.label}` : ''}`
+                      : typical ? 'Typical portion' : `Your portion${slot ? ` for ${slot.label.toLowerCase()}` : ''}`}
                   </p>
                   <MacroTiles macros={recipe.macros} targets={recipe.budget} />
+                  {!recipe.caution && <ScalingNote recipe={recipe} className="mt-2.5" />}
+                  {snapshot && (
+                    <p className="text-[12.5px] text-[var(--sazon-muted)] leading-snug mt-2.5">
+                      This is the portion saved on your day — it stays as chosen even if
+                      Diana later edits or unpublishes the recipe.
+                    </p>
+                  )}
+                  {!snapshot && typical && (
+                    <p className="text-[12.5px] text-[var(--sazon-muted)] leading-snug mt-2.5">
+                      Portioned to a typical meal, not a specific day.
+                    </p>
+                  )}
+                  {!snapshot && slot?.status === 'logged' && (
+                    <p className="text-[12.5px] text-[var(--sazon-muted)] leading-snug mt-2.5">
+                      You've logged food for {slot.label.toLowerCase()}. Choosing this moves
+                      that food to “Also logged” — it still counts in your day.
+                    </p>
+                  )}
                 </div>
                 {(recipe.budget || recipe.caution) && (
                   <div className="rounded-[18px] bg-[var(--sazon-cream)] p-4 space-y-1.5 text-sm">
                     {recipe.budget && (
-                      <p><span className="font-bold text-[var(--sazon-espresso)]">Reserved: </span><MacroLine macros={recipe.budget} /></p>
+                      <p><span className="font-bold text-[var(--sazon-espresso)]">{typical ? 'Typical budget' : 'Reserved'}: </span><MacroLine macros={recipe.budget} /></p>
                     )}
-                    {recipe.budget && recipe.fit && (
+                    {recipe.budget && (
                       <p className="text-[var(--sazon-muted)]">
-                        This portion lands {signed(recipe.fit.deltas.calories)} cal, {signed(recipe.fit.deltas.protein)}g protein,{' '}
-                        {signed(recipe.fit.deltas.carbs)}g carbs and {signed(recipe.fit.deltas.fat)}g fat from that —
-                        add it and we'll adjust your other meals around it.
+                        {/* From the rounded numbers above, so this line can
+                            never disagree with the tiles by a gram. */}
+                        This portion lands {signed(displayedDelta(recipe.macros, recipe.budget, 'calories'))} cal,{' '}
+                        {signed(displayedDelta(recipe.macros, recipe.budget, 'protein'))}g protein,{' '}
+                        {signed(displayedDelta(recipe.macros, recipe.budget, 'carbs'))}g carbs and{' '}
+                        {signed(displayedDelta(recipe.macros, recipe.budget, 'fat'))}g fat from that
+                        {typical ? '.' : ' — add it and your day rebalances around it.'}
                       </p>
                     )}
                     {/* Heads-up only — the Add button below is never held back. */}
@@ -353,7 +435,7 @@ export function RecipeDetail() {
             </div>
 
             <section className={`${CARD} p-6`}>
-              <h2 className="sazon-display text-[23px] text-[var(--sazon-espresso)]">Ingredients, adjusted for you</h2>
+              <h2 className="sazon-display text-[23px] text-[var(--sazon-espresso)]">{snapshot ? 'Ingredients in your portion' : recipe.scaling === 'fixed' ? 'Ingredients' : 'Ingredients, adjusted for you'}</h2>
               <div className="mt-3 divide-y divide-[var(--sazon-border-soft)]">
                 {recipe.ingredients.map((ing, i) => (
                   <div key={`${ing.foodId}-${i}`} className="py-3 flex items-baseline gap-3">
@@ -362,9 +444,9 @@ export function RecipeDetail() {
                       {ing.servingNote && <p className="text-xs text-[var(--sazon-faint)]">{ing.servingNote}</p>}
                     </div>
                     <span className="text-[15px] font-black text-[var(--sazon-burgundy)] whitespace-nowrap">
-                      {fmtAmount(ing.amount)} {ing.unit}
+                      {fmtQty(ing.amount, ing.unit)}
                       {fmtAmount(ing.baseAmount) !== fmtAmount(ing.amount) && (
-                        <span className="block text-[11px] font-semibold text-[var(--sazon-faint)] text-right">base {fmtAmount(ing.baseAmount)} {ing.unit}</span>
+                        <span className="block text-[11px] font-semibold text-[var(--sazon-faint)] text-right">base {fmtQty(ing.baseAmount, ing.unit)}</span>
                       )}
                     </span>
                   </div>
@@ -374,6 +456,7 @@ export function RecipeDetail() {
                 <p className="mt-3 text-[13px] text-[var(--sazon-muted)] leading-relaxed">
                   <span className="font-bold text-[var(--sazon-espresso)]">Also, as written: </span>
                   {recipe.unquantifiedIngredients.join(' · ')}
+                  <span className="block text-[12px] text-[var(--sazon-faint)] mt-1">Not included in macros or groceries.</span>
                 </p>
               )}
             </section>
@@ -381,6 +464,9 @@ export function RecipeDetail() {
             {recipe.instructions.length > 0 && (
               <section className={`${CARD} p-6`}>
                 <h2 className="sazon-display text-[23px] text-[var(--sazon-espresso)]">How to make it</h2>
+                <p className="text-[12.5px] text-[var(--sazon-muted)] leading-snug mt-1.5">
+                  Use the adjusted amounts above; the method may mention Diana's original quantities.
+                </p>
                 <ol className="mt-4 space-y-4">
                   {recipe.instructions.map((step, i) => (
                     <li key={i} className="flex gap-3">
@@ -415,7 +501,9 @@ export function RecipeDetail() {
               </div>
             ) : (
               <Button variant="exotic" className="w-full" size="lg" disabled={!slotId || adding} onClick={() => void add()}>
-                {adding ? 'Adding…' : slotId ? `Add to ${mealName.toLowerCase()}` : 'No open meal for this today'}
+                {adding ? 'Adding…'
+                  : slotId ? (slot?.selection ? `Swap ${mealName.toLowerCase()} to this` : `Add to ${mealName.toLowerCase()}`)
+                  : `No open meal for this ${date === localDateString() ? 'today' : 'that day'}`}
               </Button>
             )}
             {noSlot && !slotId && (

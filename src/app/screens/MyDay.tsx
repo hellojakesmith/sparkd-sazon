@@ -4,7 +4,8 @@ import { ArrowRight, Check, PenLine, RefreshCw, Sparkles, X } from 'lucide-react
 import { toast } from 'sonner';
 import {
   AlsoLoggedToday, CARD, ErrorState, LoadingState, MacroLine, ProfileAvatar, RecipePhoto,
-  SelectionName, prettyDate, r0, rememberDayBefore, tabForSlotType,
+  RemoveLoggedDialog, SelectionName, honestHeadline, materiallyOff, offText, prettyDate, r0,
+  rememberDayBefore, tabForSlotType,
 } from '../components/sazon';
 import { localDateString, sazonService, type DaySlot, type Macros, type SazonToday } from '../services/sazonService';
 
@@ -17,6 +18,7 @@ export function MyDay() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [removingLogged, setRemovingLogged] = useState<DaySlot | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -35,7 +37,10 @@ export function MyDay() {
     finally { setBusy(null); }
   };
   const completed = today?.slots.filter((s) => s.status !== 'empty').length ?? 0;
-  const allSet = !!today && today.slots.length > 0 && completed === today.slots.length;
+  const allChosen = !!today && today.slots.length > 0 && completed === today.slots.length;
+  // Chosen is not the same as on target: judge the server's totals against
+  // its targets (guidance, when sent, says it in the server's own words).
+  const off = today ? materiallyOff(today.consumed, today.targets) : [];
 
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-6 pb-32">
@@ -67,15 +72,32 @@ export function MyDay() {
                       <th scope="row" className="py-2.5 font-bold text-[var(--sazon-espresso)]">{label}</th>
                       <td className="py-2.5 text-right text-[var(--sazon-muted)]">{r0(today.targets[key]).toLocaleString()}{unit}</td>
                       <td className="py-2.5 text-right text-[var(--sazon-muted)]">{r0(today.consumed[key]).toLocaleString()}{unit}</td>
-                      <td className="py-2.5 text-right font-extrabold text-[var(--sazon-espresso)]">{r0(today.remaining[key]).toLocaleString()}{unit}</td>
+                      <td className="py-2.5 text-right font-extrabold text-[var(--sazon-espresso)]">
+                        {(() => { const left = r0(today.targets[key]) - r0(today.consumed[key]);
+                          return left < 0 ? `${Math.abs(left).toLocaleString()}${unit} over` : `${left.toLocaleString()}${unit}`; })()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="mt-4 rounded-[16px] bg-[#EDF1E9] px-3.5 py-3 text-sm text-[#435437] flex items-center gap-2">
-                {allSet ? <Check className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
-                {allSet ? 'Your day is all set. Every meal is chosen.' : `${completed} of ${today.slots.length} meals chosen.`}
-              </p>
+              <div className={`mt-4 rounded-[16px] px-3.5 py-3 text-sm flex items-start gap-2 ${allChosen && off.length ? 'bg-[#FAF3E3] text-[#6A5643]' : 'bg-[#EDF1E9] text-[#435437]'}`}>
+                {allChosen && !off.length ? <Check className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <Sparkles className="w-4 h-4 mt-0.5 flex-shrink-0" />}
+                <span>
+                  {allChosen && today.guidance
+                    ? `${honestHeadline(today.guidance.headline)} ${today.guidance.detail}`.trim()
+                    : !allChosen
+                      ? `${completed} of ${today.slots.length} meals chosen.`
+                      : off.length
+                        ? `Every meal is chosen, and the day lands ${offText(today.consumed, today.targets)}. Swap a meal below if you'd like it closer.`
+                        : 'Every meal is chosen, and the day lands close to your targets.'}
+                  {!allChosen && today.guidance && (
+                    <span className="block mt-1 text-[13px] opacity-90">
+                      {honestHeadline(today.guidance.headline)}
+                      {today.guidance.detail ? ` ${today.guidance.detail}` : ''}
+                    </span>
+                  )}
+                </span>
+              </div>
             </section>
 
             <section>
@@ -102,7 +124,7 @@ export function MyDay() {
                       {slot.selection ? (
                         <>
                           <button onClick={() => navigate(menuHref(slot))} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-espresso)]"><RefreshCw className="w-4 h-4" /> Swap</button>
-                          <button disabled={busy === slot.id} onClick={() => void clear(slot)} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--sazon-muted)]"><X className="w-4 h-4" /> Remove</button>
+                          <button disabled={busy === slot.id} onClick={() => (slot.status === 'logged' ? setRemovingLogged(slot) : void clear(slot))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--sazon-muted)]"><X className="w-4 h-4" /> Remove</button>
                           {slot.selection.recipeId && (
                             <Link to={`/menu/${encodeURIComponent(slot.selection.recipeId)}?slotId=${encodeURIComponent(slot.id)}&date=${date}`} className="ml-auto text-sm font-bold text-[var(--sazon-burgundy)]">Your portion</Link>
                           )}
@@ -124,6 +146,10 @@ export function MyDay() {
 
             <AlsoLoggedToday meals={today.unassignedMeals ?? []} date={date} from="my-day" />
           </>
+        )}
+        {removingLogged && (
+          <RemoveLoggedDialog slot={removingLogged} date={date}
+            onClose={() => setRemovingLogged(null)} onDone={setToday} />
         )}
       </div>
     </div>

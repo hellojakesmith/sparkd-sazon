@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bookmark, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CARD, MacroLine, SLOT_LABELS, fmtAmount, r0 } from '../sazon';
+import { CARD, MacroLine, SLOT_LABELS, fmtQty, r0 } from '../sazon';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { AmountInput } from './StagedMeal';
@@ -178,7 +178,7 @@ export function LoggedMeals({ day, meals, date, onSaveGroup, onChanged }: {
                 <div className="flex-1 min-w-0">
                   <p className="text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{meal.foodItem.name}</p>
                   <p className="text-[12px] text-[var(--sazon-muted)]">
-                    {fmtAmount(meal.quantity)} {meal.foodItem.servingUnit} · {r0(itemMacros(meal).calories)} cal
+                    {fmtQty(meal.quantity, meal.foodItem.servingUnit)} · {r0(itemMacros(meal).calories)} cal
                   </p>
                 </div>
                 <button onClick={() => setEditing(meal)} aria-label={`Edit ${meal.foodItem.name}`}

@@ -7,7 +7,9 @@ import { spring, tap, triggerHaptic } from '../lib/motion';
 
 export function BottomNav() {
   const { t } = useTranslation();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  // Looking at another day? My Day opens that same day, not today.
+  const date = new URLSearchParams(search).get('date');
   const prevActive = useRef<string | null>(null);
 
   const leftLinks = [
@@ -16,7 +18,7 @@ export function BottomNav() {
   ];
 
   const rightLinks = [
-    { to: '/my-day', icon: ListChecks, label: 'My Day' },
+    { to: date ? `/my-day?date=${encodeURIComponent(date)}` : '/my-day', icon: ListChecks, label: 'My Day' },
     { to: '/planner', icon: ShoppingBasket, label: 'Planner' },
   ];
 

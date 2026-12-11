@@ -228,7 +228,9 @@ maybe('draft-first menu: create, publish, reorder, client order + badge', async 
   assert.equal(menu.tabs.lunch_dinners.draftsOffMenu.length, 1);
 
   const second = await ok('create_recipe_draft', {
-    recipe: { ...bowl, name: 'AAA Egg Bowl', category: 'dinner',
+    // Dual-eligible: the client menu follows the resolved (lunch) slot, so
+    // a dinner-only dish would rightly not be offered for lunch.
+    recipe: { ...bowl, name: 'AAA Egg Bowl', category: 'dinner', eligibleCategories: ['lunch', 'dinner'],
       ingredients: [{ foodId: 't-egg', amount: 200, tag: 'protein' }, { foodId: 't-rice', amount: 100, tag: 'carb' }, { foodId: 't-avo', amount: 50, tag: 'fat' }] },
   });
   secondId = second.recipe.id;

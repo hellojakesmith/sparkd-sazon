@@ -96,15 +96,16 @@ before(async () => {
 after(async () => { if (mongoose) await mongoose.connection.close(); });
 const maybe = base ? test : test.skip;
 
-maybe('blank day: no warning box, suggestions empty until Plan My Day', async () => {
+maybe('blank day: no warning box, no suggestions until something is eaten or chosen', async () => {
   const day = await svc.getToday(userId, 't1', DATE);
   assert.equal(day.guidance, null);
   assert.deepEqual(day.quickAdds, []);
   assert.ok(day.slots.every((x) => x.status === 'empty' && x.budget.calories > 0));
+  assert.ok(day.slots.every((x) => !x.suggestions.length));
 });
 
 
-maybe('off-menu log triggers warning, suggestions stay empty, manual pick works', async () => {
+maybe('off-menu log triggers warning and automatic suggestions, manual pick works', async () => {
   const Meal = require('../src/models/Meal');
   await Meal.create({
     tenantId: 't1', userId, type: 'lunch', quantity: 100, sazonDate: DATE, sazonSlotId: 'lunch-1',
@@ -117,6 +118,11 @@ maybe('off-menu log triggers warning, suggestions stay empty, manual pick works'
   const day = await svc.getToday(userId, 't1', DATE);
   assert.ok(day.guidance, 'at-risk box present');
   assert.deepEqual(day.quickAdds, []);
+  // Jake 2026-12-11: the empty dinner suggests real recipes for what is left.
+  const dinnerSlot = day.slots.find((x) => x.id === 'dinner-1');
+  assert.ok(dinnerSlot.suggestions.length >= 1);
+  assert.ok(dinnerSlot.suggestions.every((x) => x.name !== 'Wine' && x.name !== 'Draft Dinner'));
+  assert.deepEqual(day.slots.find((x) => x.id === 'lunch-1').suggestions, []);
   const dinner = await require('../src/models/CoachRecipe').findOne({ name: 'Main A' }).lean();
   const after = await svc.selectRecipe(userId, 't1', 'dinner-1', { date: DATE, recipeId: String(dinner._id) });
   assert.equal(after.slots.find((s) => s.id === 'dinner-1').status, 'recipe');
@@ -165,4 +171,25 @@ maybe('Plan My Day: mocked AI, invalid/duplicate repair, fallback, variety, kept
   assert.equal(applied.slots.find((s) => s.id === 'breakfast-1').selection.recipeId, b.recipeId);
   assert.ok(applied.slots.every((s) => s.status !== 'empty'));
   aiPlan._setTestChooser(null);
+});
+
+maybe('Plan My Day guard: no calories left is refused, not planned on a zero budget', async () => {
+  const Meal = require('../src/models/Meal');
+  const u3 = new mongoose.Types.ObjectId();
+  await svc.saveSetup(u3, 't3', { targets, mealCounts });
+  const log = (date, calories) => Meal.create({
+    tenantId: 't3', userId: u3, type: 'lunch', quantity: 100, sazonDate: date, sazonSlotId: 'lunch-1',
+    foodItem: { name: 'Brunch out', calories, protein: 60, carbs: 180, fat: 70, servingSize: 100, servingUnit: 'g' },
+  });
+  await log('2026-12-12', targets.calories + 100);
+  await assert.rejects(svc.planDay(u3, 't3', { date: '2026-12-12', apply: true }),
+    /100 kcal over today's target, so there's nothing left to plan/);
+  await log('2026-12-13', targets.calories);
+  await assert.rejects(svc.planDay(u3, 't3', { date: '2026-12-13', apply: true }),
+    /already reached today's calorie target/);
+  // Nothing was applied on either day.
+  for (const date of ['2026-12-12', '2026-12-13']) {
+    const day = await svc.getToday(u3, 't3', date);
+    assert.ok(day.slots.every((x) => x.status !== 'recipe'), date);
+  }
 });

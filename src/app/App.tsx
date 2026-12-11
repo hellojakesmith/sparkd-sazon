@@ -3,6 +3,7 @@ import { RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { AppProvider } from './context/AppContext';
 import { router } from './routes';
+import { AppToaster } from './Layout';
 
 function PullToRefreshHandler() {
   useEffect(() => {
@@ -70,6 +71,9 @@ export default function App() {
       <AppProvider>
         <PullToRefreshHandler />
         <RouterProvider router={router} />
+        {/* One toaster for EVERY route — auth and payment screens live
+            outside Layout, and their toast errors were invisible. */}
+        <AppToaster />
       </AppProvider>
     </AuthProvider>
   );

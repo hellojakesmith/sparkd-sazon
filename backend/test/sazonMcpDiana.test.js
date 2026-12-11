@@ -257,7 +257,9 @@ maybe('replace_recipe: preview, then apply — new dish live with photo, snapsho
 
   // The client menu: photo + macros scaled to Ana's meal budget.
   const sazon = require('../src/services/sazon/sazonService');
-  const clientMenu = await sazon.getMenu(ana._id, ana.tenantId, { tab: 'lunch_dinners', date: '2026-12-10' });
+  // Menu eligibility follows the resolved slot: a dinner-only dish is
+  // offered for dinner, not for the lunch slot that happens to be open.
+  const clientMenu = await sazon.getMenu(ana._id, ana.tenantId, { tab: 'lunch_dinners', date: '2026-12-10', slotId: 'dinner-1' });
   const dish = clientMenu.recipes.find((r) => r.id === newId);
   assert.ok(dish, 'new dish on client menu');
   assert.ok(dish.photoUrl);

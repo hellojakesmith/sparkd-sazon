@@ -20,6 +20,12 @@ export type SlotType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export type RecipeCategory = SlotType;
 export type MenuTab = 'breakfasts' | 'lunch_dinners' | 'snacks';
 export type IngredientTag = 'protein' | 'carb' | 'fat' | 'fixed';
+/** How far the server could adjust a recipe ('fixed' = amounts stay put,
+ *  e.g. an alcohol pour). Absent on older responses. */
+export type ScalingKind = 'scaled' | 'fixed' | 'partial';
+/** 'slot' = portioned to a real meal's reserved budget; 'typical' = a
+ *  representative meal budget (browsing, planner), not a specific day. */
+export type BudgetKind = 'slot' | 'typical';
 
 export type SlotWeights = Record<SlotType, number>;
 export type MealCounts = Record<SlotType, number>;
@@ -86,6 +92,9 @@ export interface ScaledRecipe {
   ingredients: ScaledIngredient[];
   eligibleCategories?: SlotType[]; tags?: string[]; alcohol?: boolean;
   servingDefinition?: string | null; unquantifiedIngredients?: string[];
+  scaling?: ScalingKind | null; budgetKind?: BudgetKind;
+  /** Broken recipe (deleted food): no portion follows, only the message. */
+  unavailable?: boolean; message?: string;
 }
 
 /** One off-menu food the client logged, as the server grouped it. */
@@ -115,6 +124,32 @@ export interface SlotSelection {
    *  'manual' (or absent, e.g. logged) when the client chose it — planning
    *  and shuffling never touch those. */
   source?: 'plan' | 'manual';
+  scaling?: ScalingKind | null; alcohol?: boolean; tags?: string[];
+  unquantifiedIngredients?: string[];
+  description?: string; prepTimeMinutes?: number; cookTimeMinutes?: number;
+  servingDefinition?: string | null; budget?: Macros | null;
+}
+
+/**
+ * One recipe the server portioned for an EMPTY slot after the day has
+ * actuals (Jake, 2026-12-11: off-menu lunch -> dinner proportions AND meal
+ * suggestions adjust automatically). Optional on the wire: a blank day
+ * sends none, and an older server that does not send the field at all
+ * renders exactly the clean empty slot it always did.
+ */
+export interface SlotSuggestion {
+  recipeId: string;
+  name: string;
+  photoUrl: string | null;
+  /** Portioned to this slot's rebalanced budget — not Diana's base serving. */
+  macros: Macros;
+  fit?: { score?: number; label?: string; deltas?: Macros } | string | null;
+  /** Server honesty line when the portion cannot really carry the budget. */
+  caution?: string | null;
+  why?: string | null;
+  budget?: Macros | null;
+  budgetKind?: BudgetKind;
+  scaling?: ScalingKind | null;
 }
 
 export interface DaySlot {
@@ -126,6 +161,8 @@ export interface DaySlot {
   status: 'empty' | 'recipe' | 'logged';
   budget: Macros | null;
   selection: SlotSelection | null;
+  /** Empty slots only, and only once the day has actuals. Never on a blank day. */
+  suggestions?: SlotSuggestion[];
 }
 
 export type GuidanceState =
@@ -151,9 +188,9 @@ export interface SuggestedRecipe {
 /**
  * Warnings only. Null on a blank day and while the day is on track; non-null
  * for at-risk states (protein gap, something tight, under, over, inconsistent)
- * and for the complete-day summary. There are no default recipe
- * suggestions anywhere (quickAdds/suggestions come back empty) — recipes
- * are suggested only when the client taps Plan My Day, which applies them.
+ * and for the complete-day summary. Recipe suggestions do not ride along
+ * here: they live on the empty slot itself (DaySlot.suggestions), and only
+ * once the day has actuals — a blank day stays clean.
  * All wording and ranking is the server's; the client only renders it.
  */
 export interface SazonGuidance {
@@ -172,9 +209,8 @@ export interface SazonToday {
   consumed: Macros;
   remaining: Macros;
   guidance: SazonGuidance | null;
-  /** Always [] from the server now — kept in the wire type only. Empty slots
-   *  stay clean; Plan My Day is the one place suggestions are made, and it
-   *  auto-selects and applies them instead of previewing them here. */
+  /** Always [] from the server now — kept in the wire type only. Post-actuals
+   *  suggestions arrive per empty slot (DaySlot.suggestions), never here. */
   quickAdds: SuggestedRecipe[];
   /** Macros logged outside any slot (plain Macros; mealIds if the server sends them). */
   unassigned: (Macros & { mealIds?: string[] }) | { macros: Macros; mealIds?: string[] } | null;
@@ -217,7 +253,11 @@ export interface SazonMenu {
   tab: MenuTab;
   slotId: string | null;
   budget: Macros | null;
+  budgetKind?: BudgetKind;
   recipes: ScaledRecipe[];
+  /** Recipes the server could not portion (e.g. a deleted food), so the
+   *  menu can say some are missing instead of silently shrinking. */
+  unavailable?: Array<{ id?: string; recipeId?: string; name?: string; message?: string }> | number;
 }
 
 export interface PlannerRecipe {
@@ -226,6 +266,7 @@ export interface PlannerRecipe {
   fit: { score: number; label: string; deltas: Macros };
   ingredients: ScaledIngredient[]; ingredientNames: string[];
   eligibleCategories?: SlotType[]; plannerKind?: SlotType; tags?: string[]; alcohol?: boolean;
+  scaling?: ScalingKind | null; budgetKind?: BudgetKind;
 }
 /** Grocery Planner horizons: exactly 1, 3 or 7 days. */
 export type PlannerDays = 1 | 3 | 7;
@@ -243,7 +284,7 @@ export interface SazonPlanner {
     contributors: Array<{ recipeId: string; name: string; photoUrl: string | null; category: SlotType;
       times: number; unit: string; amountPerPortion: number; amount: number; display: string }> }>;
   coverage: Array<{ kind: SlotType; occasions: number; planned: number; unplanned: number; over: number }>;
-  averageDailyMacros: Macros;
+  averageDailyMacros: Macros; budgetKind?: BudgetKind;
   summary: { days: number; portions: number; ingredients: number; checked: number; occasions: number };
 }
 export interface CoachFood {

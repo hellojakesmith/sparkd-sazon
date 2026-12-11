@@ -9,6 +9,41 @@ const { buildGetSparkdReference } = require('../data/getsparkdFoods');
 
 const GS_FOOD_REFERENCE = buildGetSparkdReference();
 
+// Shared by every logging prompt (chat, photo-only, text): eating out is
+// where drinks vanish from a log, and ethanol is where fake macros appear.
+const DRINK_RULES = `DRINKS AND ALCOHOL (never skip them):
+- Explicitly identify drinks, not just food: mimosas, margaritas, tequila and other spirits, shots, wine, champagne, beer, cocktails, coffee and lattes, juice, soda, smoothies and milk. A glass beside the plate is an item to log, not garnish.
+- Count every glass, shot, can, bottle or cup that is visible or stated: two mimosas are two mimosas. Make the count clear in the item name and total the volume (e.g. "Mimosa (2 glasses)", 360 ml). Never invent refills or rounds that are not shown or stated.
+- Alcohol calories are real: ethanol is about 7 kcal per gram, and the full amount belongs in calories. Ethanol itself has 0g protein, 0g carbs, 0g fat and 0g fiber. Carbs come only from what is actually there — juice, syrup, mixers, beer, residual wine sugar — so a straight tequila or vodka shot has 0g carbs. NEVER add fake carbs, fat or protein so the macros multiply out to the calories: alcohol calories will not reconcile with 4/4/9, and that is correct.
+- Rough anchors: a 44 ml tequila shot is about 97 kcal with 0g macros; 150 ml of wine about 125 kcal and 4g carbs; a 355 ml regular beer about 153 kcal and 13g carbs; a 180 ml mimosa about 120 kcal and 9g carbs.
+- Log coffee too: black coffee is only a few kcal, but milk, cream, sugar and syrup count. Plain water can be omitted.`;
+
+const PHOTO_CLARITY_RULES = `WHEN THE PHOTO IS UNCLEAR:
+- If the photo is too blurry, dark, cropped or ambiguous to identify the food or drinks with reasonable confidence — or no food or drink is visible at all — set confidence to "unclear", return an EMPTY items list, and say plainly in the note what you could not make out. Never invent likely items to fill the log.
+- If some items are clear and others are not, log only the clear ones, set confidence to "low", and name what you left out in the note.
+- "low" means the items are identifiable but portions are uncertain; "unclear" means you cannot honestly say what it is.`;
+
+// Five photos of a multi-item meal with drinks overflowed 1024 tokens of
+// structured items; the schema itself is the brake, not truncation.
+const PHOTO_MAX_OUTPUT_TOKENS = 4096;
+
+/** Photo tool output -> API result. An unclear photo is an honest
+ *  done:false with no items, never an invented meal. */
+function normalizePhotoResult(input = {}) {
+  const items = Array.isArray(input.items) ? input.items : [];
+  const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim() : null;
+  if (input.confidence === 'unclear' || !items.length) {
+    const reply = note
+      || 'I could not make out that meal clearly enough to log it honestly — describe it in words, or try a clearer photo.';
+    return { done: false, reply, items: [], confidence: 'unclear', note: reply };
+  }
+  return {
+    done: true, reply: input.summary, items,
+    confidence: ['high', 'medium', 'low'].includes(input.confidence) ? input.confidence : 'medium',
+    note,
+  };
+}
+
 /**
  * Conversational meal logging — asks follow-up questions until it has enough detail,
  * then calls the ready_to_log tool to return structured food items.
@@ -34,7 +69,9 @@ BEHAVIOUR:
 IMAGES:
 - The user may attach photos of their food. When images are present, identify every visible component, estimate portion size from visual cues (plate size, utensils, hands, packaging), and note preparation method (grilled, fried, raw, etc.).
 - When images are attached, do NOT call ready_to_log on the very first turn. Instead, reply with what you see and ask ONE short confirmation question to verify the components, portion size, or anything ambiguous (e.g. "Looks like grilled chicken (~170g) with rice and broccoli — does that sound right, and roughly how much rice?"). Only call ready_to_log on a later turn once the user confirms.
-- If you cannot tell what the food is from the image, say so plainly and ask the user to describe it.
+- If you cannot tell what the food is from the image, say so plainly and ask the user to describe it. Never invent likely items to fill the log.
+
+${DRINK_RULES}
 
 MACRO RULES:
 - ALWAYS check the verified food database below FIRST. If the food matches, use those EXACT calorie and macro values — do not substitute generic USDA data.
@@ -109,7 +146,7 @@ ${GS_FOOD_REFERENCE}
 
   const { toolCalls, text } = await generateText({
     model: getModel('default'),
-    maxOutputTokens: 1024,
+    maxOutputTokens: hasImages ? PHOTO_MAX_OUTPUT_TOKENS : 1024,
     system: systemPrompt,
     tools: {
       ready_to_log: {
@@ -142,10 +179,13 @@ const photoOnlyParseLog = async (mealType, todayConsumed = { calories: 0, protei
 IMPORTANT:
 - This is photo-only logging. Do NOT ask follow-up questions.
 - Do NOT request confirmation or clarification.
-- Do NOT return partial text only. Always call ready_to_log if you can identify food items with reasonable confidence.
+- Do NOT return partial text only. Always call ready_to_log — with the items you can identify, or with an empty list when the photo is unclear (below).
 - Identify every visible food component, estimate portion sizes from visual cues, and note preparation method when relevant.
 - Break composite meals into their main components (for example, a cheeseburger should become patty, bun, cheese, condiments).
-- If the photo is too unclear to parse confidently, still provide your best estimate and include the likely visible items.
+
+${PHOTO_CLARITY_RULES}
+
+${DRINK_RULES}
 
 MACRO RULES:
 - ALWAYS check the verified food database below FIRST. If the food matches, use those EXACT calorie and macro values — do not substitute generic USDA data.
@@ -163,15 +203,24 @@ ${GS_FOOD_REFERENCE}
 
   const toolSchema = {
     type: 'object',
-    required: ['summary', 'items'],
+    required: ['summary', 'confidence', 'items'],
     properties: {
       summary: {
         type: 'string',
         description: 'Brief confirmation summary for the identified meal items.',
       },
+      confidence: {
+        type: 'string',
+        enum: ['high', 'medium', 'low', 'unclear'],
+        description: 'unclear = cannot honestly identify the meal; items must then be empty',
+      },
+      note: {
+        type: 'string',
+        description: 'What was unclear or left out, when anything was; otherwise omit',
+      },
       items: {
         type: 'array',
-        minItems: 1,
+        description: 'Identified food and drink items; empty when confidence is unclear',
         items: {
           type: 'object',
           required: ['name', 'quantity', 'unit', 'calories', 'protein', 'carbs', 'fat', 'fiber'],
@@ -204,7 +253,7 @@ ${GS_FOOD_REFERENCE}
 
   const { toolCalls } = await generateText({
     model: getModel('default'),
-    maxOutputTokens: 1024,
+    maxOutputTokens: PHOTO_MAX_OUTPUT_TOKENS,
     system: systemPrompt,
     tools: {
       ready_to_log: {
@@ -218,7 +267,7 @@ ${GS_FOOD_REFERENCE}
 
   const toolResult = toolCalls?.[0];
   if (!toolResult) throw new Error('Could not analyze meal photo');
-  return { done: true, reply: toolResult.input.summary, items: toolResult.input.items };
+  return normalizePhotoResult(toolResult.input);
 };
 
 /**
@@ -239,6 +288,8 @@ RULES:
 - Use COOKED weight for proteins and grains (chicken, beef, rice, pasta, eggs, etc.).
 - Provide accurate macro data scaled to the exact quantity specified.
 - If the user mentions a branded product (e.g. "Snickers bar"), use real data for that product.
+
+${DRINK_RULES}
 
 COOKED macro references (per 100g cooked weight):
 - Chicken breast: 165 kcal, 31g P, 0g C, 3.6g F
@@ -300,4 +351,5 @@ COOKED macro references (per 100g cooked weight):
   return toolResult.input.items;
 };
 
-module.exports = { chatAndParseLog, photoOnlyParseLog, parseNaturalMealLog };
+module.exports = { chatAndParseLog, photoOnlyParseLog, parseNaturalMealLog,
+  DRINK_RULES, PHOTO_CLARITY_RULES, PHOTO_MAX_OUTPUT_TOKENS, normalizePhotoResult };

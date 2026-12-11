@@ -3,7 +3,10 @@ import { ArrowRight, Check, Minus, Plus, Search, ShoppingBasket } from 'lucide-r
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import { CARD, ErrorState, LoadingState, MacroLine, ProfileAvatar, RecipePhoto, SLOT_LABELS, fitLabel } from '../components/sazon';
+import {
+  CARD, ErrorState, LoadingState, MacroLine, ProfileAvatar, RecipePhoto, SLOT_LABELS, ScalingNote,
+  allDeltasText, fitLabel, materiallyOff, offText,
+} from '../components/sazon';
 import { sazonService, type PlannerRecipe, type SazonPlanner, type SlotType } from '../services/sazonService';
 
 const PERIODS = [{ days: 1, name: '1 day' }, { days: 3, name: '3 days' }, { days: 7, name: '7 days' }] as const;
@@ -62,6 +65,9 @@ export function Planner() {
   const visible = needle ? plan.catalog.filter(matches) : plan.catalog.filter((r) => (r.eligibleCategories ?? [r.category]).some((k) => kinds.includes(k)));
   const recents = plan.recentIds.map((id) => plan.catalog.find((r) => r.id === id)).filter(Boolean) as PlannerRecipe[];
   const groups = ['Produce', 'Protein & dairy', 'Bakery', 'Frozen', 'Pantry', 'Alcohol'];
+  const overCoverage = plan.coverage.filter((c) => c.over > 0);
+  const unplanned = plan.coverage.reduce((a, c) => a + c.unplanned, 0);
+  const avgOff = materiallyOff(plan.averageDailyMacros, plan.targets);
 
   const card = (r: PlannerRecipe) => {
     const sel = selected.get(r.id);
@@ -79,7 +85,10 @@ export function Planner() {
               {sel ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             </button>
           </div>
-          <p className="text-[12px] text-[var(--sazon-muted)] mt-1"><MacroLine macros={r.macros} /> · your portion</p>
+          <p className="text-[12px] text-[var(--sazon-muted)] mt-1">
+            <MacroLine macros={r.macros} /> · {r.budgetKind === 'slot' ? 'your portion' : 'typical portion'}
+          </p>
+          <ScalingNote recipe={r} className="mt-1" />
           {sel && (
             <div className="flex items-center gap-2 mt-2">
               <span className="text-[12px] font-bold text-[var(--sazon-muted)] flex-1">Times</span>
@@ -100,7 +109,8 @@ export function Planner() {
           <div className="flex-1">
             <p className="sazon-eyebrow">Grocery Planner</p>
             <h1 className="sazon-display text-[36px] leading-tight">Plan it. Shop it.</h1>
-            <p className="text-sm text-[var(--sazon-muted)]">Add as many recipes as you want. Your grocery list builds itself, portioned to your macros.</p>
+            <p className="text-sm text-[var(--sazon-muted)]">Add as many recipes as you want. Your grocery list builds itself from typical
+              portions for your targets — a real day's portions may differ as it rebalances.</p>
           </div>
           <ProfileAvatar />
         </div>
@@ -118,7 +128,7 @@ export function Planner() {
             ))}
           </div>
           <p className="text-[12px] text-[var(--sazon-muted)] mt-3">
-            {plan.summary.portions} portions added
+            {plan.summary.portions} {plan.summary.portions === 1 ? 'portion' : 'portions'} added
             {(() => { const ld = plan.coverage.filter((c) => c.kind === 'lunch' || c.kind === 'dinner');
               const rows = [...plan.coverage.filter((c) => c.kind === 'breakfast'),
                 ...(ld.some((c) => c.occasions || c.planned) ? [{ kind: 'lunch' as SlotType,
@@ -128,6 +138,14 @@ export function Planner() {
                 .map((c) => ` · ${c.kind === 'lunch' ? 'Lunch / Dinner' : SLOT_LABELS[c.kind]} ${c.planned}/${c.occasions}`).join(''); })()}
           </p>
         </section>
+
+        {overCoverage.length > 0 && (
+          <p className="text-sm font-semibold text-[#6A5643] bg-[#FAF3E3] border border-[var(--sazon-border)] rounded-[18px] p-3">
+            More planned than this stretch holds: {overCoverage.map((c) =>
+              `${SLOT_LABELS[c.kind]} ${c.planned} of ${c.occasions}`).join(' · ')}.
+            The grocery list shops every portion you picked, extra ones included.
+          </p>
+        )}
 
         {plan.unavailable.map((u) => (
           <p key={u.recipeId} className="text-sm font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-[18px] p-3">{u.message}</p>
@@ -170,6 +188,18 @@ export function Planner() {
           <p className="font-extrabold">Average daily macros from this plan</p>
           <p className="mt-1 text-[var(--sazon-muted)]"><MacroLine macros={plan.averageDailyMacros} /></p>
           <p className="mt-2 text-[var(--sazon-muted)]">Daily targets: <MacroLine macros={plan.targets} />. Unplanned meals aren't included or shopped.</p>
+          {plan.summary.portions > 0 && (
+            <p className="mt-2 text-[var(--sazon-muted)]">
+              Average against targets: {allDeltasText(plan.averageDailyMacros, plan.targets)}.
+            </p>
+          )}
+          {plan.summary.portions > 0 && avgOff.length > 0 && (
+            <p className="mt-3 rounded-[14px] bg-[#FAF3E3] px-3.5 py-3 text-[13px] text-[#6A5643] leading-relaxed">
+              {unplanned > 0
+                ? `So far this plan averages ${offText(plan.averageDailyMacros, plan.targets)} — ${unplanned} ${unplanned === 1 ? 'meal is' : 'meals are'} still unplanned, so the average will change as you add them.`
+                : `Heads up: even fully planned, this stretch averages ${offText(plan.averageDailyMacros, plan.targets)}. Typical portions and fixed servings don't always land on target — swap a recipe or two if you'd like it closer.`}
+            </p>
+          )}
         </section>
 
         <a href="#grocery-list" className="block lg:hidden">
@@ -182,7 +212,7 @@ export function Planner() {
               <ShoppingBasket className="w-4 h-4" /> Shopping list</span>
             <h2 className="sazon-display text-[32px] mt-1">Your grocery list</h2>
             <p className="text-sm text-[var(--sazon-muted)]">
-              {plan.summary.days} {plan.summary.days === 1 ? 'day' : 'days'} · {plan.summary.portions} portions · {plan.summary.ingredients} ingredients
+              {plan.summary.days} {plan.summary.days === 1 ? 'day' : 'days'} · {plan.summary.portions} {plan.summary.portions === 1 ? 'portion' : 'portions'} · {plan.summary.ingredients} {plan.summary.ingredients === 1 ? 'ingredient' : 'ingredients'}
             </p>
             {plan.selections.some((s) => s.recipe.photoUrl && s.times > 0) && (
               <div className="flex gap-2 mt-4 overflow-x-auto pb-1" aria-label="Recipes in this plan">
@@ -216,7 +246,7 @@ export function Planner() {
                           {(x.checkPantry || x.gramsOnly || x.purchaseNote) && (
                             <span className="block text-[11px] font-normal text-[var(--sazon-faint)]">
                               {[x.checkPantry ? 'Check pantry first' : null,
-                                x.gramsOnly ? 'No standard package known — exact amount' : null,
+                                x.gramsOnly ? 'No standard package known — amount as portioned' : null,
                                 x.purchaseNote].filter(Boolean).join(' · ')}
                             </span>)}
                         </span>
@@ -250,7 +280,12 @@ export function Planner() {
                 </div>
               ))}
               <p className="mt-4 text-[12px] text-[var(--sazon-muted)]">
-                Your portions only — never the book serving. Cooked ingredients shop as the raw or dry form you buy; packages round up with the exact need and leftover shown, and anything without a standard package stays an exact amount. No prices.
+                Shopped from typical portions for your targets, which may differ from both
+                the book serving and a real day's portion; fixed servings shop as written.
+                Cooked ingredients shop as the raw or dry form you buy; packages round up with
+                the amount needed and leftover shown, and anything without a standard package
+                stays the amount as portioned. Amounts without a quantity in a recipe are not
+                included. No prices.
               </p>
             </div>
           ) : (

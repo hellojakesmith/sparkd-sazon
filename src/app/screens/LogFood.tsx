@@ -7,8 +7,8 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import {
-  AdjustedReveal, CARD, ErrorState, LoadingState, MacroNumbers,
-  ProfileAvatar, SelectionName, SLOT_LABELS, prettyDate, r0, tabForSlotType,
+  AdjustedReveal, CARD, ErrorState, LoadingState, MacroLine, MacroNumbers,
+  ProfileAvatar, SelectionName, SLOT_LABELS, SlotSuggestions, adjustmentRowsFor, fmtQty, honestHeadline, prettyDate, r0, tabForSlotType,
   type AdjustmentRow,
 } from '../components/sazon';
 import { Button } from '../components/ui/button';
@@ -21,7 +21,7 @@ import { useApp } from '../context/AppContext';
 import type { FoodItem, Meal } from '../types';
 import {
   localDateString, sazonService,
-  type DaySlot, type SazonToday, type SlotType,
+  type DaySlot, type Macros, type SazonToday, type SlotType,
 } from '../services/sazonService';
 import {
   myRecipeService, sumMacros,
@@ -95,19 +95,9 @@ function choicesFor(day: SazonToday): Choice[] {
   return choices;
 }
 
-/** What actually changed elsewhere in the day — server budgets both sides. */
-function adjustmentRows(before: SazonToday | null, after: SazonToday, changedSlotId: string | null): AdjustmentRow[] {
-  if (!before) return [];
-  const prior = new Map(before.slots.map((s) => [s.id, s.budget?.calories ?? s.selection?.macros.calories ?? null]));
-  return after.slots
-    .filter((s) => s.id !== changedSlotId && s.status !== 'logged' && (s.budget || s.selection))
-    .map((s) => ({
-      slotId: s.id, label: s.label, type: s.type, before: prior.get(s.id) ?? null,
-      macros: (s.budget ?? s.selection!.macros), status: s.status,
-      recipeId: s.selection?.recipeId ?? null, name: s.selection?.name ?? null,
-    }))
-    .filter((r) => r.before != null && r0(r.before) !== r0(r.macros.calories));
-}
+/** "10g protein left" / "6g fat over" — never a negative remaining. */
+const leftText = (remaining: Macros) => (['protein', 'carbs', 'fat'] as const)
+  .map((k) => `${Math.abs(r0(remaining[k]))}g ${k}${r0(remaining[k]) < 0 ? ' over' : ''}`).join(' · ');
 
 const foodKey = (f: FoodItem) => f.foodId || f.gsId || f.id || f.name.toLowerCase();
 
@@ -131,8 +121,11 @@ export function LogFood() {
   const [logError, setLogError] = useState<string | null>(null);
   const [done, setDone] = useState<{
     result: LoggedMealResult; items: StagedItem[]; label: string;
-    rows: AdjustmentRow[]; fromRecipe: boolean; savedName: string | null;
+    rows: AdjustmentRow[]; fromRecipe: boolean; savedName: string | null; revealDismissed?: boolean;
   } | null>(null);
+  const [planningRest, setPlanningRest] = useState(false);
+  const [planNote, setPlanNote] = useState<string | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
   const [saveDialog, setSaveDialog] = useState<{
     items: StagedItem[]; mealType: SlotType; mealIds?: string[]; afterLog?: boolean;
   } | null>(null);
@@ -186,7 +179,9 @@ export function LogFood() {
     }
     return `/today?date=${date}`;
   }, [from, date, choice]);
-  const returnLabel = from === 'my-day' ? 'Back to My Day' : from === 'menu' ? "Back to Diana's menu" : 'Back to Today';
+  const returnLabel = from === 'my-day' ? 'Back to My Day'
+    : from === 'menu' ? "Back to Diana's menu"
+    : date === localDateString() ? 'Back to Today' : 'Back to that day';
 
   const addItems = useCallback((items: StagedItem[]) => {
     setStaged((prev) => {
@@ -206,7 +201,7 @@ export function LogFood() {
     recordLoggedMeals(result.meals);
     setDone({
       result, items, label: choice?.label.replace(' · extra', '') ?? 'Meal',
-      rows: result.day ? adjustmentRows(day, result.day, result.slotId) : [],
+      rows: result.day ? adjustmentRowsFor(day, result.day, result.slotId) : [],
       fromRecipe, savedName: null,
     });
     if (result.day) setDay(result.day);
@@ -243,6 +238,31 @@ export function LogFood() {
     } finally { setLoggingRecipeId(null); }
   };
 
+  /** A suggestion add or a whole rest-of-day plan: the server's new day
+   *  replaces the confirmation's, with the moves it caused shown. */
+  const applyNewDay = (next: SazonToday, before: SazonToday, changedSlotId: string | null) => {
+    setDay(next);
+    setDone((d) => (d ? {
+      ...d, result: { ...d.result, day: next },
+      rows: adjustmentRowsFor(before, next, changedSlotId), revealDismissed: false,
+    } : d));
+  };
+
+  const planRest = async () => {
+    const before = done?.result.day;
+    if (!before || planningRest) return;
+    setPlanningRest(true); setPlanError(null); setPlanNote(null);
+    try {
+      // shuffle:false fills ONLY empty slots server-side — the meal just
+      // logged and anything chosen by hand stay exactly where they are.
+      const result = await sazonService.planDay(date, { shuffle: false });
+      applyNewDay(result.day, before, null);
+      setPlanNote(result.note ?? null);
+    } catch (e) {
+      setPlanError(e instanceof Error ? e.message : 'Could not plan the rest of your day. Nothing changed.');
+    } finally { setPlanningRest(false); }
+  };
+
   // ── Describe it (words or a photo) ────────────────────────────────────────
   const [describeText, setDescribeText] = useState('');
   const [describeBusy, setDescribeBusy] = useState(false);
@@ -262,7 +282,8 @@ export function LogFood() {
         servingSize: item.quantity, servingUnit: item.unit || 'serving',
       },
     })));
-    setDescribeNote('Check the amounts above — estimates are yours to correct before you log.');
+    setDescribeNote('AI estimate, not a label: check every amount and macro above, fix or remove anything wrong, and add anything it missed (drinks included) before you log.');
+    setTimeout(() => document.getElementById('staged-meal')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
 
   const describe = async () => {
@@ -382,7 +403,7 @@ export function LogFood() {
                 <li key={i} className="py-2 flex items-baseline gap-2 text-sm">
                   <span className="flex-1 min-w-0 font-semibold text-[var(--sazon-cocoa)]">{item.foodItem.name}</span>
                   <span className="shrink-0 font-semibold tabular-nums text-[var(--sazon-muted)]">
-                    {Math.round(item.quantity * 10) / 10} {item.foodItem.servingUnit}
+                    {fmtQty(item.quantity, item.foodItem.servingUnit)}
                   </span>
                 </li>
               ))}
@@ -396,19 +417,84 @@ export function LogFood() {
                 {date === localDateString() ? 'Remaining today' : 'Remaining that day'}
               </p>
               <p className="text-[42px] font-extrabold tracking-[-0.05em] leading-none tabular-nums text-[var(--sazon-espresso)] mt-2">
-                {r0(after.remaining.calories).toLocaleString()}
-                <span className="text-[15px] font-bold tracking-normal"> cal left</span>
+                {Math.abs(r0(after.remaining.calories)).toLocaleString()}
+                <span className="text-[15px] font-bold tracking-normal">
+                  {r0(after.remaining.calories) < 0 ? ' cal over target' : ' cal left'}
+                </span>
               </p>
-              <p className="mt-2 text-[12.5px] font-semibold text-[var(--sazon-muted)]">{r0(after.remaining.protein)}g protein · {r0(after.remaining.carbs)}g carbs · {r0(after.remaining.fat)}g fat</p>
-              {after.guidance && after.guidance.state !== 'complete' && (
-                <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-3">{after.guidance.headline}</p>
+              <p className="mt-2 text-[12.5px] font-semibold text-[var(--sazon-muted)]">{leftText(after.remaining)}</p>
+              {after.guidance && (
+                <div className="mt-3 space-y-1.5">
+                  <p className="text-sm font-extrabold text-[var(--sazon-espresso)]">{honestHeadline(after.guidance.headline)}</p>
+                  {after.guidance.detail && (
+                    <p className="text-sm text-[var(--sazon-muted)] leading-relaxed">{after.guidance.detail}</p>
+                  )}
+                  {after.guidance.notes.map((note) => (
+                    <p key={note} className="text-[13px] text-[var(--sazon-cocoa)] leading-snug">{note}</p>
+                  ))}
+                </div>
               )}
             </section>
           )}
 
-          {done.rows.length > 0
-            ? <AdjustedReveal rows={done.rows} date={date} onDismiss={() => setDone({ ...done, rows: [] })} />
-            : <p className="text-sm text-[var(--sazon-muted)] px-1">The rest of your day still fits just as it was.</p>}
+          {done.revealDismissed ? null : done.rows.length > 0
+            ? <AdjustedReveal rows={done.rows} date={date} onDismiss={() => setDone({ ...done, revealDismissed: true })} />
+            : after
+              ? <p className="text-sm text-[var(--sazon-muted)] px-1">No other meal's budget or portion changed.</p>
+              : null}
+
+          {/* The rest of the day, right here: the server's post-actuals
+              suggestions per open meal (a blank day never gets any), or
+              one tap to plan every open meal around what was just logged.
+              No plan button when the target is already used up — filling
+              the slots anyway would dress up going further over as a plan. */}
+          {after && after.slots.some((s) => s.status === 'empty') && (
+            <section className={`${CARD} p-5`} aria-label="Rest of your day">
+              <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">Rest of your day</p>
+              <h2 className="sazon-display text-[24px] leading-tight text-[var(--sazon-espresso)] mt-1">
+                {r0(after.remaining.calories) > 0
+                  ? `${r0(after.remaining.calories).toLocaleString()} cal still to work with`
+                  : 'The target is used up'}
+              </h2>
+              {r0(after.remaining.calories) > 0 ? (
+                <>
+                  <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">
+                    Add a suggestion below, or let Diana fill every open meal around
+                    what you just ate — your logged meal and your own choices stay put.
+                    Portions aim at your targets; the numbers say where they land.
+                    {after.guidance && ['inconsistent', 'over', 'calories_tight'].includes(after.guidance.state)
+                      ? ' This one is tight: minimum portions for every open meal may land over target, so adding just one suggestion may fit better than planning them all.'
+                      : ''}
+                  </p>
+                  <Button className="w-full mt-3" size="lg" disabled={planningRest}
+                    aria-busy={planningRest} onClick={() => void planRest()}>
+                    {planningRest
+                      ? <><Loader2 className="w-4 h-4 animate-spin" /> Diana is planning…</>
+                      : <><Sparkles className="w-4 h-4" /> Plan the rest of my day</>}
+                  </Button>
+                </>
+              ) : (
+                <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">
+                  {r0(after.remaining.calories) < 0
+                    ? `${Math.abs(r0(after.remaining.calories)).toLocaleString()} cal over target already, so no plan can bring today back to target. `
+                    : 'Exactly at target already, so there is nothing left to plan around. '}
+                  If you still eat, the lightest portions are below — counted honestly.
+                </p>
+              )}
+              {planNote && <p className="text-[13px] text-[var(--sazon-cocoa)] leading-relaxed mt-3">{planNote}</p>}
+              {planError && <p className="text-sm font-semibold text-[var(--sazon-burgundy)] mt-3">{planError}</p>}
+              {after.slots.filter((s) => s.status === 'empty' && (s.suggestions?.length ?? 0) > 0).map((slot) => (
+                <div key={slot.id} className="mt-4 pt-4 border-t border-[var(--sazon-border-soft)]">
+                  <div className="flex items-baseline gap-2">
+                    <h3 className="flex-1 text-[16px] font-extrabold text-[var(--sazon-espresso)]">{slot.label}</h3>
+                    {slot.budget && <MacroLine macros={slot.budget} />}
+                  </div>
+                  <SlotSuggestions day={after} slot={slot} date={date}
+                    onApplied={(next, before, slotId) => applyNewDay(next, before, slotId)} />
+                </div>
+              ))}
+            </section>
+          )}
 
           {!done.fromRecipe && done.items.length > 1 && (
             done.savedName ? (
@@ -464,7 +550,7 @@ export function LogFood() {
             <h1 className="sazon-display text-[30px] leading-[1.08] text-[var(--sazon-espresso)] mt-1">
               {slotLabel}, your way<span className="text-[var(--sazon-burgundy)]">.</span>
             </h1>
-            <p className="text-sm text-[var(--sazon-muted)] mt-1">Off menu is fine. Log what you ate and the rest of your day adjusts.</p>
+            <p className="text-sm text-[var(--sazon-muted)] mt-1">Off menu is fine. Log what you ate and your open meals rebalance around it.</p>
           </div>
           <ProfileAvatar />
         </div>
@@ -493,7 +579,7 @@ export function LogFood() {
               <p className="text-xs text-[var(--sazon-muted)] mt-2.5">
                 {choice.slot.status === 'logged'
                   ? 'Adding more counts too — or correct a food below.'
-                  : 'Log what you ate instead and the rest of your day will adjust around it.'}
+                  : 'Log what you ate instead and your open meals will rebalance around it.'}
               </p>
             </>
           ) : budget ? (
@@ -510,10 +596,11 @@ export function LogFood() {
           )}
           <p className="text-[13px] text-[var(--sazon-muted)] mt-3 pt-3 border-t border-[var(--sazon-border-soft)]">
             <span className="font-extrabold text-[var(--sazon-espresso)] tabular-nums">
-              {r0(day.remaining.calories).toLocaleString()} cal
+              {Math.abs(r0(day.remaining.calories)).toLocaleString()} cal
             </span>{' '}
-            {date === localDateString() ? 'left today' : 'left that day'} · {r0(day.remaining.protein)}g protein ·{' '}
-            {r0(day.remaining.carbs)}g carbs · {r0(day.remaining.fat)}g fat
+            {r0(day.remaining.calories) < 0
+              ? 'over target'
+              : date === localDateString() ? 'left today' : 'left that day'} · {leftText(day.remaining)}
           </p>
         </section>
 
@@ -543,7 +630,7 @@ export function LogFood() {
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{recent.foodItem.name}</span>
                       <span className="block text-[12px] text-[var(--sazon-muted)]">
-                        {Math.round(recent.quantity * 10) / 10} {recent.foodItem.servingUnit} · {r0(recent.macros.calories)} cal · {r0(recent.macros.protein)}g protein
+                        {fmtQty(recent.quantity, recent.foodItem.servingUnit)} · {r0(recent.macros.calories)} cal · {r0(recent.macros.protein)}g protein
                       </span>
                     </span>
                     <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
@@ -561,7 +648,7 @@ export function LogFood() {
           <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)] flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--sazon-burgundy)]" /> Describe it
           </h2>
-          <p className="text-[13px] text-[var(--sazon-muted)] mt-0.5">“Two eggs, toast with avocado and a latte.” We'll break it down — you check it.</p>
+          <p className="text-[13px] text-[var(--sazon-muted)] mt-0.5">“Two eggs, toast with avocado and a mimosa.” Out to eat? Snap the plate and your drinks — the AI estimates portions and macros, and you correct the estimate before anything is logged.</p>
           <div className="flex gap-2 mt-3">
             <Input value={describeText} onChange={(e) => setDescribeText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void describe(); }}
@@ -586,7 +673,7 @@ export function LogFood() {
           {describeError && <p className="text-sm font-semibold text-[var(--sazon-burgundy)] leading-relaxed mt-3">{describeError}</p>}
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden"
             onChange={(e) => void describePhoto(e.target.files)} />
-          <input ref={galleryRef} type="file" accept="image/*" className="hidden"
+          <input ref={galleryRef} type="file" accept="image/*" multiple className="hidden"
             onChange={(e) => void describePhoto(e.target.files)} />
         </section>
 
@@ -716,10 +803,10 @@ export function LogFood() {
               </span>
               <span className="block text-[12px] text-[var(--sazon-muted)] mt-1">
                 {budget
-                  ? totals.calories <= budget.calories
-                    ? `${r0(budget.calories - totals.calories)} cal of this meal's budget to spare.`
-                    : `${r0(totals.calories - budget.calories)} cal over this meal's budget — fine, the rest of your day adjusts.`
-                  : 'Exactly these amounts — your day adjusts around them.'}
+                  ? r0(totals.calories) <= r0(budget.calories)
+                    ? `${r0(budget.calories) - r0(totals.calories)} cal of this meal's budget to spare.`
+                    : `${r0(totals.calories) - r0(budget.calories)} cal over this meal's budget — fine, your day adjusts around it.`
+                  : 'These amounts as entered — your day adjusts around them.'}
               </span>
             </button>
             <Button variant="exotic" className="w-full mt-2.5" size="lg" disabled={logging}

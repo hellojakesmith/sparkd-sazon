@@ -264,7 +264,7 @@ async function validateRecipe({ recipe, targets, mealCounts }) {
       fit: preview.scaled.fit,
       scaledIngredients: preview.scaled.ingredients,
     },
-    bounds: `Scalable ingredients move between ${SCALE_MIN}x and ${SCALE_MAX}x Diana's base amount; fixed ingredients never move.`,
+    bounds: `Scalable ingredients move between ${SCALE_MIN}x and ${SCALE_MAX}x Diana's base amount; fixed produce/toppings and alcohol pours never move; fixed seasonings and liquids scale sublinearly with the portion so a small portion is not triple-salted or drowned.`,
   };
 }
 

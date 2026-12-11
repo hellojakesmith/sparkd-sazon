@@ -33,7 +33,6 @@ export function Layout() {
             ? <ErrorState message={sazonSetupError} onRetry={() => void refreshSazonSetup()} />
             : <LoadingState label="Setting your table…" />}
         </div>
-        <AppToaster />
       </div>
     );
   }
@@ -48,7 +47,6 @@ export function Layout() {
       >
         <AnimatedOutlet />
         <BottomNav />
-        <AppToaster />
       </div>
     </div>
   );

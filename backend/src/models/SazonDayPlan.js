@@ -50,6 +50,21 @@ const sazonDayPlanSchema = new mongoose.Schema(
         // [{foodId,name,amount,unit,baseAmount,tag,macros,servingNote}]
         ingredients: { type: [mongoose.Schema.Types.Mixed], default: [] },
         instructions: [{ type: String }],
+        // The rest of the cookable detail, snapshotted with the portion so
+        // Today never needs a second recipe fetch (and a coach edit or
+        // unpublish never rewrites a planned day). Absent on old plans.
+        description: { type: String, default: '' },
+        prepTimeMinutes: { type: Number, default: 0 },
+        cookTimeMinutes: { type: Number, default: 0 },
+        alcohol: { type: Boolean, default: false },
+        scaling: { type: String, enum: ['scaled', 'partial', 'fixed', null], default: null },
+        servingDefinition: { type: String, default: null },
+        unquantifiedIngredients: { type: [String], default: [] },
+        // Nominal share + honest fit as last solved (display only; the
+        // ledger always recomputes from macros).
+        budget: { type: macrosSchema, default: null },
+        fit: { type: mongoose.Schema.Types.Mixed, default: null },
+        caution: { type: String, default: null },
         // 'plan' = auto-applied by Plan My Day (Shuffle may replace it);
         // anything else is the client's own pick and is never touched.
         source: { type: String, enum: ['manual', 'plan'], default: 'manual' },

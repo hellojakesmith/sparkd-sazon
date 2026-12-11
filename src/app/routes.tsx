@@ -1,5 +1,5 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { AppToaster, Layout } from './Layout';
+import { Layout } from './Layout';
 import { Today } from './screens/Today';
 import { MyDay } from './screens/MyDay';
 import { Menu, RecipeDetail } from './screens/Menu';
@@ -34,7 +34,6 @@ function CoachPage({ children }: { children: React.ReactNode }) {
   return (
     <Guarded>
       <CoachOnly>{children}</CoachOnly>
-      <AppToaster />
     </Guarded>
   );
 }
@@ -55,7 +54,6 @@ export const router = createBrowserRouter([
     element: (
       <Guarded>
         <Onboarding />
-        <AppToaster />
       </Guarded>
     ),
   },

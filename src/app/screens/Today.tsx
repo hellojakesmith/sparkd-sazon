@@ -10,7 +10,8 @@ import { Button } from '../components/ui/button';
 import { PlanMyDay } from '../components/PlanMyDay';
 import {
   AdjustedReveal, AlsoLoggedToday, BrandLockup, CARD, CoachAvatar, EmptyCard, ErrorState,
-  GUIDANCE_TONE, LoadingState, MacroLine, ProfileAvatar, RecipePhoto, SelectionName, prettyDate,
+  GUIDANCE_TONE, LoadingState, MacroLine, ProfileAvatar, RecipePhoto, RemoveLoggedDialog,
+  SelectionName, SlotSuggestions, adjustmentRowsFor, honestHeadline, materiallyOff, offText, prettyDate,
   r0, rememberDayBefore, tabForSlotType, takeAdjustment, type AdjustmentRow,
 } from '../components/sazon';
 import {
@@ -31,7 +32,8 @@ function greeting(): string {
 }
 
 /** Daily balance (Figma blend): big black kcal, slim gold rings showing GRAMS left. */
-function DailyBalance({ today, allChosen }: { today: SazonToday; allChosen: boolean }) {
+function DailyBalance({ today, allChosen, date }: { today: SazonToday; allChosen: boolean; date: string }) {
+  const isToday = date === localDateString();
   const navigate = useNavigate();
   const macros: Array<{ label: string; value: number; target: number }> = [
     { label: 'Protein', value: today.remaining.protein, target: today.targets.protein },
@@ -39,10 +41,10 @@ function DailyBalance({ today, allChosen }: { today: SazonToday; allChosen: bool
     { label: 'Fat', value: today.remaining.fat, target: today.targets.fat },
   ];
   return (
-    <section className={`${CARD} p-5`} aria-label="Remaining today">
+    <section className={`${CARD} p-5`} aria-label={isToday ? 'Remaining today' : 'Remaining that day'}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="sazon-eyebrow flex items-center gap-1.5 text-[var(--sazon-gold-deep)]">
-          <Sparkles className="w-4 h-4" /> {allChosen ? 'Where your day landed' : 'Remaining today'}
+          <Sparkles className="w-4 h-4" /> {allChosen ? 'Where your day landed' : isToday ? 'Remaining today' : 'Remaining that day'}
         </h2>
         <button onClick={() => navigate('/onboarding?edit=1')}
           className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1 text-[13px] font-bold text-[var(--sazon-muted)]">
@@ -51,9 +53,11 @@ function DailyBalance({ today, allChosen }: { today: SazonToday; allChosen: bool
       </div>
       <div className="text-center mt-2">
         <p className="text-[48px] font-extrabold tracking-[-0.05em] leading-none tabular-nums text-[var(--sazon-espresso)]">
-          {r0(today.remaining.calories).toLocaleString()}
+          {Math.abs(r0(today.remaining.calories)).toLocaleString()}
         </p>
-        <p className="text-sm font-bold text-[var(--sazon-espresso)] mt-1.5">calories remaining</p>
+        <p className="text-sm font-bold text-[var(--sazon-espresso)] mt-1.5">
+          {r0(today.remaining.calories) < 0 ? 'calories over target' : 'calories remaining'}
+        </p>
         <p className="text-[13px] text-[var(--sazon-muted)]">of {r0(today.targets.calories).toLocaleString()} kcal target</p>
       </div>
       <div className="grid grid-cols-3 divide-x divide-[var(--sazon-border-soft)] mt-4">
@@ -71,11 +75,11 @@ function DailyBalance({ today, allChosen }: { today: SazonToday; allChosen: bool
                   )}
                 </svg>
                 <span className="relative text-[20px] leading-none font-extrabold tracking-tight tabular-nums text-[var(--sazon-espresso)]">
-                  {r0(value)}<span className="text-[12px] font-bold">g</span>
+                  {Math.abs(r0(value))}<span className="text-[12px] font-bold">g</span>
                 </span>
               </div>
               <p className="text-sm font-bold text-[var(--sazon-espresso)] mt-1.5">{label}</p>
-              <p className="text-[12px] text-[var(--sazon-muted)]">of {r0(target)}g</p>
+              <p className="text-[12px] text-[var(--sazon-muted)]">{r0(value) < 0 ? 'over · ' : ''}of {r0(target)}g</p>
             </div>
           );
         })}
@@ -93,7 +97,8 @@ function DailyBalance({ today, allChosen }: { today: SazonToday; allChosen: bool
 /**
  * Warnings only — the server sends guidance when the day is at risk (or as
  * the complete-day summary), never on a blank or on-track day. Headline,
- * detail and notes only — no recipe suggestions ride along by default.
+ * detail and notes only — recipe suggestions live on the empty slot itself,
+ * and only once the day has actuals.
  */
 function GuidanceBox({ guidance }: { guidance: SazonGuidance }) {
   const tone = GUIDANCE_TONE[guidance.tone] ?? GUIDANCE_TONE.calm;
@@ -105,7 +110,7 @@ function GuidanceBox({ guidance }: { guidance: SazonGuidance }) {
           <CoachAvatar className="w-11 h-11 text-[20px]" />
           <div className="min-w-0">
             <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">{complete ? 'Your day' : 'For the rest of your day'}</p>
-            <h2 className="sazon-display text-[24px] leading-tight text-[var(--sazon-espresso)] mt-1">{guidance.headline}</h2>
+            <h2 className="sazon-display text-[24px] leading-tight text-[var(--sazon-espresso)] mt-1">{honestHeadline(guidance.headline)}</h2>
             {guidance.detail && (
               <p className="text-sm text-[var(--sazon-muted)] leading-relaxed mt-1">{guidance.detail}</p>
             )}
@@ -137,6 +142,7 @@ export function Today() {
   const [adjusted, setAdjusted] = useState(params.get('adjusted') === '1');
   const [adjRows, setAdjRows] = useState<AdjustmentRow[]>([]);
   const [busySlot, setBusySlot] = useState<string | null>(null);
+  const [removingLogged, setRemovingLogged] = useState<DaySlot | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -232,7 +238,7 @@ export function Today() {
           <ErrorState message={error} onRetry={() => void load()} />
         ) : !today ? null : (
           <>
-            <DailyBalance today={today} allChosen={allChosen} />
+            <DailyBalance today={today} allChosen={allChosen} date={date} />
 
             {(adjusted || adjRows.length > 0) && (
               <AdjustedReveal rows={adjRows} date={date}
@@ -242,8 +248,8 @@ export function Today() {
             {guidance && <GuidanceBox guidance={guidance} />}
 
             {/* The whole-day alternative to choosing meal by meal below.
-                Suggestions exist only here: Plan My Day auto-selects and
-                applies them in one tap, Shuffle re-rolls only Diana's
+                Plan My Day auto-selects and applies every empty meal in
+                one tap, Shuffle re-rolls only Diana's
                 planned meals. The card hides itself when there is nothing
                 to plan or shuffle. Keyed by date so its note can never
                 follow the client to another day; the returned day replaces
@@ -256,12 +262,12 @@ export function Today() {
             {nextEmpty ? (
               <section className="relative isolate overflow-hidden rounded-[24px] bg-[#2B1712] min-h-[196px] flex items-end shadow-[0_18px_38px_rgba(17,17,16,0.14)]"
                 aria-label={`Next meal: ${nextEmpty.label}`}>
-                {/* Clean generic hero — no suggested recipe or photo until
-                    the client chooses a meal or taps Plan My Day. */}
+                {/* Clean generic hero — post-actuals suggestion cards sit
+                    on the meal below, never as a hero pick. */}
                 <div className="absolute inset-0 -z-10" style={{ background: 'linear-gradient(135deg, #3A1D16, #5C1120)' }} />
                 <div className="px-5 py-5 text-white">
                   <p className="sazon-eyebrow flex items-center gap-1.5 text-[#F4DFB4]">
-                    <Sparkles className="w-4 h-4" /> Up next · {nextEmpty.label}
+                    <Sparkles className="w-4 h-4" /> {date === localDateString() ? 'Up next' : 'Open meal'} · {nextEmpty.label}
                   </p>
                   <h2 className="sazon-display text-[34px] leading-[1.02] mt-1.5">
                     Make {nextEmpty.label.toLowerCase()}<br />yours.
@@ -284,8 +290,14 @@ export function Today() {
               // Guidance's complete summary replaces this when the server sends it.
               <section className={`${CARD} p-6`} style={{ background: '#EEF1E9' }}>
                 <Check className="w-7 h-7 text-[#3F5834]" />
-                <h2 className="sazon-display text-[27px] text-[var(--sazon-espresso)] mt-2">Your day is all set.</h2>
-                <p className="text-sm text-[var(--sazon-muted)] mt-1">Every meal is chosen. Swap anything below and the rest will rebalance.</p>
+                <h2 className="sazon-display text-[27px] text-[var(--sazon-espresso)] mt-2">
+                  {materiallyOff(today.consumed, today.targets).length ? 'Your day is planned.' : 'Every meal is chosen.'}
+                </h2>
+                <p className="text-sm text-[var(--sazon-muted)] mt-1">
+                  {materiallyOff(today.consumed, today.targets).length
+                    ? `Every meal is chosen, and the day lands ${offText(today.consumed, today.targets)}. Swap anything below and your day rebalances.`
+                    : 'The day lands close to your targets. Swap anything below and your day rebalances.'}
+                </p>
               </section>
             ) : null}
 
@@ -296,7 +308,7 @@ export function Today() {
               <section>
                 <div className="mb-3 flex items-center justify-between gap-3 px-1">
                   <div>
-                    <h2 className="sazon-display text-[26px] text-[var(--sazon-espresso)]">Today's meals</h2>
+                    <h2 className="sazon-display text-[26px] text-[var(--sazon-espresso)]">{date === localDateString() ? "Today's meals" : 'Meals that day'}</h2>
                     <p className="text-[13px] text-[var(--sazon-muted)]">Your plan, one meal at a time.</p>
                   </div>
                   <span className="shrink-0 rounded-full bg-[#F5F4F1] px-3 py-1 text-xs font-extrabold text-[var(--sazon-muted)]">
@@ -310,7 +322,7 @@ export function Today() {
                     const pill = slot.selection
                       ? <span className="rounded-full bg-[#EDF1E9] px-2.5 py-1 text-[11px] font-bold text-[#435437] flex-shrink-0">{slot.status === 'logged' ? 'Logged · Off menu' : slot.selection.source === 'plan' ? 'Planned' : 'Selected'}</span>
                       : isNext
-                        ? <span className="rounded-full bg-[#F5EDDB] px-2.5 py-1 text-[11px] font-extrabold text-[var(--sazon-gold-deep)] flex-shrink-0">Up next</span>
+                        ? <span className="rounded-full bg-[#F5EDDB] px-2.5 py-1 text-[11px] font-extrabold text-[var(--sazon-gold-deep)] flex-shrink-0">{date === localDateString() ? 'Up next' : 'Open'}</span>
                         : <span className="rounded-full bg-[#F5F4F1] px-2.5 py-1 text-[11px] font-bold text-[var(--sazon-muted)] flex-shrink-0">Reserved</span>;
                     return (
                       <section key={slot.id} className={`${CARD} overflow-hidden`}>
@@ -348,7 +360,8 @@ export function Today() {
                               <button onClick={() => navigate(menuHref(slot))} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-espresso)]">
                                 <RefreshCw className="w-4 h-4" /> Swap
                               </button>
-                              <button disabled={busySlot === slot.id} onClick={() => void clearSlot(slot)}
+                              <button disabled={busySlot === slot.id}
+                                onClick={() => (slot.status === 'logged' ? setRemovingLogged(slot) : void clearSlot(slot))}
                                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--sazon-muted)]">
                                 <X className="w-4 h-4" /> {busySlot === slot.id ? 'Removing…' : 'Remove'}
                               </button>
@@ -369,6 +382,14 @@ export function Today() {
                               </button>
                             </div>
                           )}
+                          {/* Automatic only post-actuals: the server sends
+                              no suggestions on a blank day, so this renders
+                              nothing until something is logged/chosen. */}
+                          <SlotSuggestions day={today} slot={slot} date={date}
+                            onApplied={(next, before, slotId) => {
+                              const rows = adjustmentRowsFor(before, next, slotId);
+                              setToday(next); setAdjRows(rows); setAdjusted(rows.length > 0);
+                            }} />
                         </div>
                       </section>
                     );
@@ -376,7 +397,7 @@ export function Today() {
                 </div>
                 <div className="flex items-center gap-3 rounded-[20px] border border-[var(--sazon-border-soft)] bg-[#F5F4F1] px-4 py-3.5 text-sm text-[var(--sazon-muted)] mt-4">
                   <Sparkles className="w-5 h-5 text-[var(--sazon-gold-deep)] flex-shrink-0" />
-                  <span>Each meal has its own budget. <span className="font-bold text-[var(--sazon-espresso)]">The rest of your day is covered.</span></span>
+                  <span>Each open meal has its own budget, <span className="font-bold text-[var(--sazon-espresso)]">rebalanced as you choose and log.</span> Portions can still land over or under — the numbers on each meal say where.</span>
                 </div>
               </section>
             )}
@@ -385,6 +406,11 @@ export function Today() {
                 yet shows no card rather than crashing the whole screen. */}
             <AlsoLoggedToday meals={today.unassignedMeals ?? []} date={date} />
           </>
+        )}
+        {removingLogged && (
+          <RemoveLoggedDialog slot={removingLogged} date={date}
+            onClose={() => setRemovingLogged(null)}
+            onDone={(d) => { setToday(d); setAdjusted(false); setAdjRows([]); }} />
         )}
       </div>
     </div>
