@@ -37,6 +37,17 @@ const emailTaken = () => httpError(409,
   'email_already_registered');
 
 // Generate access token
+// A coach must own the starting menu, so the first coach to register or
+// log in is what seeds a fresh database. Never blocks auth on failure.
+async function seedMenuForCoach(user) {
+  if (user.role !== 'coach') return;
+  try {
+    await require('../../scripts/seedMenu').ensureStartingMenu();
+  } catch (err) {
+    console.error('⚠️  Starting menu seed failed:', err.message);
+  }
+}
+
 const generateAccessToken = (userId) => {
   return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE || '7d',
@@ -112,6 +123,7 @@ const registerUser = async (userData, requestMeta) => {
   const refreshToken = generateRefreshToken(user._id);
   user.refreshTokens.push({ token: refreshToken });
   await user.save();
+  await seedMenuForCoach(user);
   return { user, accessToken, refreshToken };
 };
 
@@ -193,6 +205,8 @@ const loginUser = async (email, password) => {
   // Save refresh token
   user.refreshTokens.push({ token: refreshToken });
   await user.save();
+
+  await seedMenuForCoach(user);
 
   // Remove password from response
   user.password = undefined;

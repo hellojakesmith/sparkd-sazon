@@ -103,6 +103,15 @@ async function connectAndInitialize() {
   // Real lifetime coupon TITILOVESJAKE, once, any database (local or prod).
   // Sample coupons are NOT here — dev seed only.
   await require('../services/couponService').ensureBuiltInCoupons();
+  // Diana's 56-recipe starting menu, photos, foods and catalog seed
+  // themselves when missing (a coach must exist to own them; coach
+  // register/login retries). Insert-only, lock-serialized, one query when
+  // complete. A seed failure must not 503 the whole backend.
+  try {
+    await require('../../scripts/seedMenu').ensureStartingMenu();
+  } catch (err) {
+    console.error('⚠️  Starting menu seed failed (will retry on coach login):', err.message);
+  }
 
   if (!listenersAttached) {
     listenersAttached = true;

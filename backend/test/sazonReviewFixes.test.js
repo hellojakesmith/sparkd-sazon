@@ -134,6 +134,7 @@ before(async () => {
   process.env.JWT_SECRET = 'reviewfixes-test-secret';
   process.env.JWT_REFRESH_SECRET = 'reviewfixes-test-refresh';
   process.env.COACH_EMAILS = 'coach@fix.local';
+  process.env.SAZON_AUTO_SEED_MENU = 'false'; // fixtures own their menu counts
   process.env.PAYWALL_ENABLED = 'false';
   process.env.CORS_ORIGIN = 'https://app.example.com';
   delete process.env.USDA_FDC_API_KEY;
