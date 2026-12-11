@@ -138,7 +138,9 @@ function analyzeDay(day) {
     };
   }
   // The headline/detail already says the main thing; notes carry the rest.
-  return { ...out, notes: notes.filter((n) => !out.detail.includes(n.split(':')[0])).slice(0, 2), empty, ratios };
+  const said = `${out.headline} ${out.detail}`;
+  return { ...out, notes: notes.filter((n) => !said.includes(n.split(':')[0])
+    && !(out.state === 'under' && n.startsWith('Plenty still open'))).slice(0, 2), empty, ratios };
 }
 
 /**
