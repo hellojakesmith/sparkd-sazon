@@ -30,6 +30,7 @@ import {
 import { mealService } from '../services/mealService';
 import { searchFoods } from '../services/foodService';
 import { aiService, type ChatMessage, type ParsedMealItem } from '../services/aiService';
+import { keepInPlace } from '../lib/keepInPlace';
 
 /**
  * The Log — she went off menu, she is on her phone, and she wants it in
@@ -346,7 +347,10 @@ export function LogFood() {
       },
     }]);
     setQuick({ name: '', quantity: '1', unit: 'serving', calories: '', protein: '', carbs: '', fat: '' });
-    setQuickError(null); setQuickOpen(false);
+    // Stays open, cleared, for the next food — closing it was a scroll
+    // jump and a re-open for every item.
+    setQuickError(null);
+    toast.success(`${name} added — add another, or log the meal below.`);
   };
 
   if (loading) {
@@ -750,7 +754,7 @@ export function LogFood() {
             <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
               {foods.map((food) => (
                 <li key={food.id || food.name}>
-                  <button onClick={() => { addItems([{ foodItem: food, quantity: food.servingSize }]); setQuery(''); }}
+                  <button onClick={(e) => keepInPlace(e.currentTarget, () => addItems([{ foodItem: food, quantity: food.servingSize }]))}
                     className="w-full py-2.5 flex items-center gap-2 text-left">
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{food.name}</span>
@@ -758,9 +762,11 @@ export function LogFood() {
                         {food.brand ? `${food.brand} · ` : ''}{food.servingSize} {food.servingUnit} · {r0(food.calories)} cal · {r0(food.protein)}g protein
                       </span>
                     </span>
-                    <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
-                      <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
-                    </span>
+                    {staged.some((x) => foodKey(x.foodItem) === foodKey(food))
+                      ? <span className="inline-flex items-center gap-1 text-[12px] font-extrabold text-[#435437] flex-shrink-0"><Check className="w-4 h-4" /> Added</span>
+                      : <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
+                          <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
+                        </span>}
                   </button>
                 </li>
               ))}
@@ -810,7 +816,7 @@ export function LogFood() {
               ))}
             </div>
             {quickError && <p className="text-sm font-semibold text-[var(--sazon-burgundy)]">{quickError}</p>}
-            <Button className="w-full" onClick={addQuick}>Add to my {slotLabel.toLowerCase()}</Button>
+            <Button className="w-full" onClick={(e) => keepInPlace(e.currentTarget, addQuick)}>Add to my {slotLabel.toLowerCase()}</Button>
           </section>
         )}
 
@@ -820,7 +826,7 @@ export function LogFood() {
             <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
               {recents.slice(0, 6).map((recent, i) => (
                 <li key={`${foodKey(recent.foodItem)}-${i}`}>
-                  <button onClick={() => addItems([recent])}
+                  <button onClick={(e) => keepInPlace(e.currentTarget, () => addItems([recent]))}
                     className="w-full py-2.5 flex items-center gap-2 text-left">
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{recent.foodItem.name}</span>
@@ -828,9 +834,11 @@ export function LogFood() {
                         {fmtQty(recent.quantity, recent.foodItem.servingUnit)} · {r0(recent.macros.calories)} cal · {r0(recent.macros.protein)}g protein
                       </span>
                     </span>
-                    <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
-                      <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
-                    </span>
+                    {staged.some((x) => foodKey(x.foodItem) === foodKey(recent.foodItem))
+                      ? <span className="inline-flex items-center gap-1 text-[12px] font-extrabold text-[#435437] flex-shrink-0"><Check className="w-4 h-4" /> Added</span>
+                      : <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
+                          <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
+                        </span>}
                   </button>
                 </li>
               ))}

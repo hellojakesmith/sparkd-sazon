@@ -4,6 +4,7 @@ import { ChefHat, Loader2, PenLine, Plus, Sparkles } from 'lucide-react';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { mealService } from '../services/mealService';
+import { captureAnchor, restoreAnchor } from '../lib/keepInPlace';
 import { useAuth } from '../context/AuthContext';
 import sparkdMark from '../../assets/sparkd-mark.png';
 import sparkdSazonLogo from '../../assets/sparkd-sazon-logo.png';
@@ -640,11 +641,15 @@ export function SlotSuggestions({ day, slot, date, onApplied }: {
   const suggestions = (slot.suggestions ?? []).slice(0, 3);
   if (slot.status !== 'empty' || suggestions.length === 0) return null;
 
-  const add = async (recipeId: string) => {
+  const add = async (recipeId: string, el?: Element | null) => {
     if (busy) return;
+    // The slot fills and the adjustment note appears above; the card she
+    // tapped stays where it was so the next meal is right there.
+    const anchor = captureAnchor(el?.closest('section'));
     setBusy(recipeId); setError(null);
     try {
       onApplied(await sazonService.chooseRecipe(slot.id, date, recipeId), day, slot.id);
+      restoreAnchor(anchor);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not add that meal. Your day is unchanged.');
     } finally { setBusy(null); }
@@ -683,7 +688,7 @@ export function SlotSuggestions({ day, slot, date, onApplied }: {
               <Button size="sm" className="h-10 px-3.5 font-extrabold flex-shrink-0"
                 disabled={busy !== null} aria-busy={busy === s.recipeId}
                 aria-label={`Add ${s.name} for ${slot.label}`}
-                onClick={() => void add(s.recipeId)}>
+                onClick={(e) => void add(s.recipeId, e.currentTarget)}>
                 {busy === s.recipeId
                   ? <Loader2 className="w-4 h-4 animate-spin" />
                   : <><Plus className="w-4 h-4" /> Add</>}

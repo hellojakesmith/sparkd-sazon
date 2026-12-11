@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Camera, ChefHat, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, ChefHat, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
@@ -19,6 +19,7 @@ import {
   type CoachFood, type CoachPreview, type CoachRecipe, type CoachRecipeBody,
   type IngredientTag, type Macros, type RecipeCategory,
 } from '../services/sazonService';
+import { keepInPlace } from '../lib/keepInPlace';
 
 /**
  * Diana's control panel. Coach-only here and on the server; wide and
@@ -289,7 +290,8 @@ export function CoachRecipeEditor() {
         { calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat }, 1 / serving),
       servingNote: food.servingNote,
     }]);
-    setQuery(''); setResults([]);
+    // Search and results stay: a recipe is built one ingredient after
+    // another, and clearing them threw her back to typing every time.
   };
 
   const save = async (then?: 'publish' | 'unpublish') => {
@@ -429,7 +431,7 @@ export function CoachRecipeEditor() {
               {results.length > 0 && (
                 <div className="border border-[var(--sazon-border)] rounded-[18px] divide-y divide-[var(--sazon-border-soft)] max-h-72 overflow-auto">
                   {results.map((f) => (
-                    <button key={f.foodId} onClick={() => addFood(f)}
+                    <button key={f.foodId} onClick={(e) => keepInPlace(e.currentTarget, () => addFood(f))}
                       className="w-full text-left px-4 py-3 hover:bg-[var(--sazon-cream)] flex items-center gap-3">
                       <span className="flex-1 min-w-0">
                         <span className="block text-[15px] font-bold text-[var(--sazon-espresso)] truncate">
@@ -442,7 +444,9 @@ export function CoachRecipeEditor() {
                             : 'No catalog yet — grams-only groceries'}</span>}
                         </span>
                       </span>
-                      <Plus className="w-5 h-5 text-[var(--sazon-burgundy)] flex-shrink-0" />
+                      {ingredients.some((i) => i.foodId === f.foodId)
+                        ? <span className="inline-flex items-center gap-1 text-[12px] font-extrabold text-[#435437] flex-shrink-0"><Check className="w-4 h-4" /> Added</span>
+                        : <Plus className="w-5 h-5 text-[var(--sazon-burgundy)] flex-shrink-0" />}
                     </button>
                   ))}
                 </div>
