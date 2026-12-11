@@ -2,6 +2,7 @@ const { generateText } = require('ai');
 const { jsonSchema } = require('ai');
 const { getModel } = require('./ai/provider');
 const { buildGetSparkdReference } = require('../data/getsparkdFoods');
+const { normalizeAiItems } = require('../utils/countUnits');
 
 // Food-logging AI only (Spark'd Sazon): parse what a client ate off-menu.
 // Coach chat, meal planner, tips and macro calculation were removed —
@@ -30,7 +31,7 @@ const PHOTO_MAX_OUTPUT_TOKENS = 4096;
 /** Photo tool output -> API result. An unclear photo is an honest
  *  done:false with no items, never an invented meal. */
 function normalizePhotoResult(input = {}) {
-  const items = Array.isArray(input.items) ? input.items : [];
+  const items = normalizeAiItems(input.items);
   const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim() : null;
   if (input.confidence === 'unclear' || !items.length) {
     const reply = note
@@ -76,7 +77,7 @@ ${DRINK_RULES}
 MACRO RULES:
 - ALWAYS check the verified food database below FIRST. If the food matches, use those EXACT calorie and macro values — do not substitute generic USDA data.
 - Always use COOKED weight for proteins and grains unless the food is listed as dry/raw.
-- Express all quantities in grams (g) or ml. Convert from other units.
+- Keep count foods as COUNTS, never grams: 3 whole eggs is quantity 3, unit "whole" (NEVER 3 g); likewise slices, bagels, bananas, bars, scoops and servings keep their count unit when the count is what was stated or seen. Use grams (g) or ml only for weighed/poured amounts.
 - Scale macros proportionally when the user's quantity differs from the reference serving size.
 
 ═══════════════════════════════════════════════════
@@ -132,7 +133,7 @@ ${GS_FOOD_REFERENCE}
           properties: {
             name:     { type: 'string', description: 'Food item name' },
             quantity: { type: 'number', description: 'Amount in the given unit' },
-            unit:     { type: 'string', description: 'Unit of measurement (g or ml)' },
+            unit:     { type: 'string', description: 'Unit: g/ml for weighed amounts, or the count unit (whole, slice, serving…) — 3 eggs is 3 whole, never 3 g' },
             calories: { type: 'number', description: 'Total calories for this quantity' },
             protein:  { type: 'number', description: 'Total protein (g) for this quantity' },
             carbs:    { type: 'number', description: 'Total carbohydrates (g) for this quantity' },
@@ -160,7 +161,7 @@ ${GS_FOOD_REFERENCE}
 
   if (toolCalls && toolCalls.length > 0) {
     const args = toolCalls[0].input;
-    return { done: true, reply: args.summary, items: args.items };
+    return { done: true, reply: args.summary, items: normalizeAiItems(args.items) };
   }
 
   return { done: false, reply: text || "Could you tell me a bit more about what you ate?" };
@@ -190,7 +191,7 @@ ${DRINK_RULES}
 MACRO RULES:
 - ALWAYS check the verified food database below FIRST. If the food matches, use those EXACT calorie and macro values — do not substitute generic USDA data.
 - Always use COOKED weight for proteins and grains unless the food is listed as dry/raw.
-- Express all quantities in grams (g) or ml. Convert from other units.
+- Keep count foods as COUNTS, never grams: 3 whole eggs is quantity 3, unit "whole" (NEVER 3 g); likewise slices, bagels, bananas, bars, scoops and servings keep their count unit when the count is what was stated or seen. Use grams (g) or ml only for weighed/poured amounts.
 - Scale macros proportionally when the user's quantity differs from the reference serving size.
 
 - Already consumed today: ${Math.round(todayConsumed.calories)} kcal | ${Math.round(todayConsumed.protein)}g P | ${Math.round(todayConsumed.carbs)}g C | ${Math.round(todayConsumed.fat)}g F | ${Math.round(todayConsumed.fiber ?? 0)}g fiber
@@ -227,7 +228,7 @@ ${GS_FOOD_REFERENCE}
           properties: {
             name:     { type: 'string', description: 'Food item name' },
             quantity: { type: 'number', description: 'Amount in the given unit' },
-            unit:     { type: 'string', description: 'Unit of measurement (g or ml)' },
+            unit:     { type: 'string', description: 'Unit: g/ml for weighed amounts, or the count unit (whole, slice, serving…) — 3 eggs is 3 whole, never 3 g' },
             calories: { type: 'number', description: 'Total calories for this quantity' },
             protein:  { type: 'number', description: 'Total protein (g) for this quantity' },
             carbs:    { type: 'number', description: 'Total carbohydrates (g) for this quantity' },
@@ -284,7 +285,7 @@ const parseNaturalMealLog = async (description) => {
 RULES:
 - Break compound descriptions into individual food items.
 - If a quantity is not stated, use a typical single serving.
-- Always express quantities in grams (g) or millilitres (ml). Convert from other units if needed.
+- Keep count foods as COUNTS, never grams: 3 whole eggs is quantity 3, unit "whole" (NEVER 3 g); likewise slices, bagels, bananas, bars, scoops and servings keep their count unit when the count is what was stated or seen. Use grams (g) or ml only for weighed/poured amounts.
 - Use COOKED weight for proteins and grains (chicken, beef, rice, pasta, eggs, etc.).
 - Provide accurate macro data scaled to the exact quantity specified.
 - If the user mentions a branded product (e.g. "Snickers bar"), use real data for that product.
@@ -315,7 +316,7 @@ COOKED macro references (per 100g cooked weight):
           properties: {
             name:     { type: 'string', description: 'Food item name' },
             quantity: { type: 'number', description: 'Amount in the given unit' },
-            unit:     { type: 'string', description: 'Unit of measurement (g or ml)' },
+            unit:     { type: 'string', description: 'Unit: g/ml for weighed amounts, or the count unit (whole, slice, serving…) — 3 eggs is 3 whole, never 3 g' },
             calories: { type: 'number', description: 'Total calories for this quantity' },
             protein:  { type: 'number', description: 'Total protein (g) for this quantity' },
             carbs:    { type: 'number', description: 'Total carbohydrates (g) for this quantity' },
@@ -348,7 +349,7 @@ COOKED macro references (per 100g cooked weight):
 
   const toolResult = toolCalls?.[0];
   if (!toolResult) throw new Error('Could not parse meal description');
-  return toolResult.input.items;
+  return normalizeAiItems(toolResult.input.items);
 };
 
 module.exports = { chatAndParseLog, photoOnlyParseLog, parseNaturalMealLog,

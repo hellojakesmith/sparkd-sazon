@@ -3,6 +3,7 @@ const MyRecipe = require('../models/MyRecipe');
 const Meal = require('../models/Meal');
 const mealService = require('./mealService');
 const { normalizeFoodSnapshot } = require('../utils/foodSnapshot');
+const { fixSnapshotUnit } = require('../utils/countUnits');
 const { isRealDateString } = require('../utils/dates');
 const { GridFSBucket } = require('mongodb');
 const { inspectImage, MAX_BASE64_PHOTO_BYTES } = require('../mcp/photos');
@@ -91,7 +92,8 @@ function validItem(raw = {}, index) {
   if (quantity / foodItem.servingSize > 100) {
     throw bad(`${label} (${foodItem.name}) is over 100 servings — check the amount.`);
   }
-  return { foodItem, quantity };
+  // 3 whole eggs that arrived as 3 "g" are a count (utils/countUnits).
+  return { foodItem: fixSnapshotUnit(foodItem, quantity), quantity };
 }
 
 function validItems(raw) {
@@ -242,7 +244,17 @@ async function updateRecipe(id, userId, tenantId, body = {}) {
     recipe.items = validItems(body.items);
     recipe.totals = totalsOf(recipe.items);
   }
+  // A replacement photo, validated like the first one; the old file goes
+  // only after the new one is stored and saved.
+  let oldPhoto = null;
+  if (body.photoBase64 !== undefined) {
+    const photo = validPhoto(body.photoBase64);
+    oldPhoto = recipe.photoFileId;
+    recipe.photoFileId = await storePhoto(userId, tenantId, photo);
+    recipe.photoContentType = photo.contentType;
+  }
   await recipe.save();
+  if (oldPhoto) await deletePhotoQuietly(oldPhoto);
   return serialize(recipe);
 }
 
@@ -262,7 +274,7 @@ async function deleteRecipe(id, userId, tenantId) {
  * returned day is the server's real ledger after the reflow: the
  * confirmation shows what actually changed, not client arithmetic.
  */
-async function logItems(userId, tenantId, body = {}) {
+async function logItems(userId, tenantId, body = {}, { myRecipeId = null } = {}) {
   const items = validItems(body.items);
   const date = body.date;
   if (!isRealDateString(date)) throw bad('date must be a real YYYY-MM-DD date');
@@ -289,6 +301,7 @@ async function logItems(userId, tenantId, body = {}) {
       timestamp: new Date(),
       sazonDate: date,
       ...(slotId ? { sazonSlotId: slotId } : {}),
+      ...(myRecipeId ? { myRecipeId } : {}),
     }));
   }
   await sazon.reflowDay(userId, tenantId, date, slotId).catch(() => {});
@@ -318,7 +331,7 @@ async function logRecipe(id, userId, tenantId, body = {}) {
       foodItem: item.foodItem.toObject ? item.foodItem.toObject() : item.foodItem,
       quantity: Math.round(item.quantity * multiplier * 1000) / 1000,
     })),
-  });
+  }, { myRecipeId: recipe._id });
   recipe.timesLogged = (recipe.timesLogged || 0) + 1;
   recipe.lastLoggedAt = new Date();
   await recipe.save();

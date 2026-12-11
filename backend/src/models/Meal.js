@@ -36,6 +36,10 @@ const mealSchema = new mongoose.Schema(
     // 'lunch-1') fills that slot; null = unassigned, still deducted.
     sazonDate: { type: String, default: null },
     sazonSlotId: { type: String, default: null },
+    // Set only when this food was logged from one of the client's own
+    // recipes, so Today can show that recipe's photo. Old logs have no
+    // stored link and are not guessed at.
+    myRecipeId: { type: mongoose.Schema.Types.ObjectId, ref: 'MyRecipe', default: null },
     // Photos stored in GridFS
     photoFileIds: [{ type: mongoose.Schema.Types.ObjectId }],
     photoContentTypes: [{ type: String }],

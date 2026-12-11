@@ -226,7 +226,7 @@ function recipeWarnings(recipe) {
 }
 
 const EXAMPLE_TARGETS = { calories: 1800, protein: 150, carbs: 170, fat: 58 };
-const EXAMPLE_COUNTS = { breakfast: 1, lunch: 1, dinner: 1, snack: 2 };
+const EXAMPLE_COUNTS = { breakfast: 1, lunch: 1, dinner: 1, snack: 1 };
 
 /**
  * Full validation without writing: service body validation + food resolution

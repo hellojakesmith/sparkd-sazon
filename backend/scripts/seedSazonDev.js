@@ -12,7 +12,7 @@
  * scripts/seedMenu.js, and the two must never mix by accident.
  *
  *   coach   diana@sazon.local  / sazon-demo-coach
- *   client  client@sazon.local / sazon-demo-client  (1800/150/170/58, 1/1/1/2)
+ *   client  client@sazon.local / sazon-demo-client  (1800/150/170/58, 1/1/1/1)
  */
 require('../src/config/loadEnv');
 const crypto = require('crypto');
@@ -180,7 +180,7 @@ async function main() {
       $set: {
         dailyCalories: 1800,
         macros: { protein: 150, carbs: 170, fat: 58, fiber: 25 },
-        mealPreferences: { breakfast: 1, lunch: 1, dinner: 1, snacks: 2 },
+        mealPreferences: { breakfast: 1, lunch: 1, dinner: 1, snacks: 1 },
       },
       $setOnInsert: { userId: client._id, tenantId: client.tenantId },
     },
@@ -221,7 +221,7 @@ async function main() {
   for (const s of samples) console.log(`  ${s.code.padEnd(18)} ${s.description}`);
   console.log('Seeded dev accounts (passwords in this script header):');
   console.log(`  coach   diana@sazon.local   referral code: ${coach.referralCode}`);
-  console.log(`  client  client@sazon.local  referral code: ${client.referralCode}  (1800/150/170/58, 1/1/1/2)`);
+  console.log(`  client  client@sazon.local  referral code: ${client.referralCode}  (1800/150/170/58, 1/1/1/1)`);
   console.log(`  ${demoRecipes.length} demo recipes (real menu: npm run seed:menu)`);
   await mongoose.connection.close();
 }

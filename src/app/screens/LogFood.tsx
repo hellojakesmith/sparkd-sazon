@@ -7,14 +7,14 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import {
-  AdjustedReveal, CARD, ErrorState, LoadingState, MacroLine, MacroNumbers,
-  ProfileAvatar, SelectionName, SLOT_LABELS, SlotSuggestions, adjustmentRowsFor, fmtQty, honestHeadline, prettyDate, r0, tabForSlotType,
+  AdjustedReveal, CARD, EmptyCard, ErrorState, LoadingState, MacroLine, MacroNumbers,
+  ProfileAvatar, RecipePhoto, SelectionName, SLOT_LABELS, SlotSuggestions, adjustmentRowsFor, fmtQty, honestHeadline, prettyDate, r0, tabForSlotType,
   type AdjustmentRow,
 } from '../components/sazon';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { StagedMeal } from '../components/log-food/StagedMeal';
-import { MyRecipesSection, SaveRecipeDialog } from '../components/log-food/MyRecipes';
+import { SaveRecipeDialog } from '../components/log-food/MyRecipes';
 import { LoggedMeals } from '../components/log-food/LoggedMeals';
 import { BarcodeScanner } from '../components/log-food/BarcodeScanner';
 import { useApp } from '../context/AppContext';
@@ -25,7 +25,7 @@ import {
 } from '../services/sazonService';
 import {
   myRecipeService, sumMacros,
-  type LoggedMealResult, type MyRecipe, type RecentFood, type StagedItem,
+  type LoggedMealResult, type RecentFood, type StagedItem,
 } from '../services/myRecipeService';
 import { mealService } from '../services/mealService';
 import { searchFoods } from '../services/foodService';
@@ -39,7 +39,8 @@ import { aiService, type ChatMessage, type ParsedMealItem } from '../services/ai
  * cards as Today and My Day. The meal is already right when she arrives
  * (the slot she came from, or the open meal for this time of day), there is
  * ONE selector, and the logging features come first — describe it, search, scan,
- * quick add, all without scrolling; her recipes and recent foods follow.
+ * quick add, all without scrolling; recent foods follow. Her recipes
+ * live on the Menu's My Recipes tab, not here (Jake, 2026-12-11).
  * Everything lands in one list with a sticky total and one button; logging
  * is a single call, the day reflows once, and the confirmation shows the
  * server's real new day before sending her back where she came from.
@@ -110,14 +111,12 @@ export function LogFood() {
 
   const [day, setDay] = useState<SazonToday | null>(null);
   const [meals, setMeals] = useState<Meal[]>([]);
-  const [recipes, setRecipes] = useState<MyRecipe[]>([]);
   const [recents, setRecents] = useState<RecentFood[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [choiceKey, setChoiceKey] = useState<string | null>(null);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [logging, setLogging] = useState(false);
-  const [loggingRecipeId, setLoggingRecipeId] = useState<string | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
   const [done, setDone] = useState<{
     result: LoggedMealResult; items: StagedItem[]; label: string;
@@ -142,11 +141,7 @@ export function LogFood() {
   useEffect(() => { void load(); }, [load]);
 
   const loadFastPaths = useCallback(async () => {
-    const [r, recent] = await Promise.all([
-      myRecipeService.list().catch(() => null),
-      myRecipeService.recentFoods().catch(() => null),
-    ]);
-    if (r) setRecipes(r);
+    const recent = await myRecipeService.recentFoods().catch(() => null);
     if (recent) setRecents(recent);
   }, []);
   useEffect(() => { void loadFastPaths(); }, [loadFastPaths]);
@@ -225,18 +220,6 @@ export function LogFood() {
     } finally { setLogging(false); }
   };
 
-  const logRecipe = async (recipe: MyRecipe, multiplier: number) => {
-    if (!choice || loggingRecipeId) return;
-    setLoggingRecipeId(recipe.id); setLogError(null);
-    try {
-      const result = await myRecipeService.logRecipe(recipe.id, {
-        date, slotId: choice.slot?.id ?? null, multiplier,
-      });
-      finish(result, recipe.items.map((i) => ({ ...i, quantity: i.quantity * multiplier })), true);
-    } catch (e) {
-      setLogError(e instanceof Error ? e.message : 'Could not log that recipe. Nothing was saved — try again.');
-    } finally { setLoggingRecipeId(null); }
-  };
 
   /** A suggestion add or a whole rest-of-day plan: the server's new day
    *  replaces the confirmation's, with the moves it caused shown. */
@@ -376,6 +359,92 @@ export function LogFood() {
   const totals = sumMacros(staged);
   const budget = choice.slot?.status === 'empty' ? choice.slot.budget : null;
   const slotLabel = choice.label.replace(' · extra', '');
+
+
+  // ── Logged-meal detail (?view=logged) ────────────────────────────────────
+  // Tapping a logged meal on Today/My Day lands HERE: its foods, amounts
+  // and macros, edit/delete per food, and a way back. Deliberately not
+  // the whole logger (no recents/recipes/search to crash or bury it) and
+  // never a recipe page. A slot or meal that is gone says so plainly.
+  if (params.get('view') === 'logged') {
+    const wanted = params.get('slotId');
+    const slot = wanted ? day.slots.find((x) => x.id === wanted) ?? null : null;
+    const ids = new Set((slot?.selection?.items ?? []).map((i) => i.mealId));
+    const mine = slot ? meals.filter((m) => ids.has(m.id) || m.sazonSlotId === slot.id) : meals;
+    const label = slot?.label ?? 'Logged food';
+    const addMore = () => {
+      const p = new URLSearchParams(params); p.delete('view');
+      setParams(p);
+    };
+    return (
+      <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-4 pb-32">
+        <div className="max-w-sm md:max-w-[640px] mx-auto space-y-3">
+          <div className="flex items-start gap-3">
+            <button onClick={() => navigate(returnHref())} aria-label={returnLabel}
+              className="w-10 h-10 rounded-full bg-white border border-[var(--sazon-border)] flex items-center justify-center flex-shrink-0 mt-1">
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="flex-1 min-w-0">
+              <p className="sazon-eyebrow text-[var(--sazon-gold-deep)]">{prettyDate(date)} · Logged · Off menu</p>
+              <h1 className="sazon-display text-[26px] leading-[1.08] text-[var(--sazon-espresso)] mt-1">
+                {label}<span className="text-[var(--sazon-burgundy)]">.</span>
+              </h1>
+            </div>
+            <ProfileAvatar />
+          </div>
+
+          {(wanted && !slot) || mine.length === 0 ? (
+            <>
+              <EmptyCard title="That logged meal isn't here"
+                body="It may have been removed, or the day changed. Your day itself is up to date." />
+              <Button variant="exotic" className="w-full" size="lg" onClick={() => navigate(returnHref())}>
+                {returnLabel} <ArrowRight className="w-4 h-4" />
+              </Button>
+            </>
+          ) : (
+            <>
+              {slot?.selection?.photoUrl && (
+                <RecipePhoto photoUrl={slot.selection.photoUrl}
+                  name={slot.selection.myRecipeName ?? label} className="w-full h-48 rounded-[24px]" />
+              )}
+              <section className="rounded-[20px] bg-[var(--sazon-taupe-soft)] border border-[var(--sazon-border)] px-4 py-3" aria-label="Logged totals">
+                <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-burgundy)]">
+                  What you logged
+                </p>
+                <div className="mt-2"><MacroNumbers macros={sumMacros(mine)} size="sm" /></div>
+                <p className="text-xs text-[var(--sazon-muted)] mt-1.5">
+                  Tap the pencil on a food to correct its amount or macros, move it, or remove it — your day adjusts around the change.
+                </p>
+              </section>
+              <LoggedMeals day={day} meals={meals} date={date} onlySlotId={slot?.id ?? null}
+                onSaveGroup={(group) => setSaveDialog({
+                  items: group.meals, mealType: group.type, mealIds: group.meals.map((m) => m.id),
+                })}
+                onChanged={() => { void load(); void loadFastPaths(); }} />
+              <button onClick={addMore}
+                className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[var(--sazon-burgundy)] px-1 py-1">
+                <Plus className="w-4 h-4" /> Add more to {label.toLowerCase()}
+              </button>
+              <Button variant="exotic" className="w-full" size="lg" onClick={() => navigate(returnHref())}>
+                {returnLabel} <ArrowRight className="w-4 h-4" />
+              </Button>
+            </>
+          )}
+        </div>
+        {saveDialog && (
+          <SaveRecipeDialog open items={saveDialog.items} mealType={saveDialog.mealType}
+            onClose={() => setSaveDialog(null)}
+            onSave={async (name, mealType, photo) => {
+              if (saveDialog.mealIds) await myRecipeService.createFromMeals(name, mealType, saveDialog.mealIds, photo);
+              else await myRecipeService.create(name, mealType, saveDialog.items, photo);
+              toast.success(`Saved as “${name}” — one tap next time.`);
+              setSaveDialog(null);
+              void loadFastPaths();
+            }} />
+        )}
+      </div>
+    );
+  }
 
   // ── Confirmation: what it did to her day ──────────────────────────────────
   if (done) {
@@ -560,7 +629,7 @@ export function LogFood() {
           {choices.map((c) => (
             <button key={c.key} onClick={() => pick(c)} aria-pressed={c.key === choice.key}
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 h-9 flex-shrink-0 text-[13px] font-extrabold border ${c.key === choice.key
-                ? 'bg-[var(--sazon-espresso)] text-white border-[var(--sazon-espresso)]'
+                ? 'sazon-leopard-cta border-transparent'
                 : 'bg-white text-[var(--sazon-muted)] border-[var(--sazon-border)]'}`}>
               {c.label}
               {c.slot && c.slot.status !== 'empty' && <Check className="w-3.5 h-3.5" />}
@@ -745,9 +814,6 @@ export function LogFood() {
           </section>
         )}
 
-        <MyRecipesSection recipes={recipes} slotLabel={slotLabel} loggingId={loggingRecipeId}
-          onLog={(r, m) => void logRecipe(r, m)} onChanged={() => void loadFastPaths()} />
-
         {recents.length > 0 && (
           <section className={`${CARD} p-4`} aria-label="Recent foods">
             <h2 className="sazon-display text-[21px] text-[var(--sazon-espresso)]">Recent foods</h2>
@@ -778,7 +844,7 @@ export function LogFood() {
           })}
           onChanged={() => { void load(); void loadFastPaths(); }} />
 
-        {recipes.length === 0 && meals.length === 0 && staged.length === 0 && (
+        {meals.length === 0 && staged.length === 0 && (
           <p className="text-sm text-[var(--sazon-muted)] leading-relaxed px-1">
             Foods you log will be waiting here next time, and any meal you eat often
             can become one of your recipes.

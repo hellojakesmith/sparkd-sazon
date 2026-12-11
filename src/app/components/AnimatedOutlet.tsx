@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useOutlet } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { spring } from '../lib/motion';
@@ -21,6 +21,28 @@ function getTabIndex(pathname: string): number | null {
     if (pathname === prefix || pathname.startsWith(prefix + '/')) return idx;
   }
   return null;
+}
+
+/** A render crash is a plain, recoverable screen — never a blank page. */
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-16">
+        <div className="max-w-sm mx-auto bg-white rounded-[24px] border border-[var(--sazon-border)] p-8 text-center space-y-4">
+          <p className="text-[15px] font-semibold text-[var(--sazon-espresso)]">That screen didn't load</p>
+          <p className="text-sm text-[var(--sazon-muted)]">Nothing you logged is lost. Try again, or head back to your day.</p>
+          <div className="flex justify-center gap-3">
+            <button onClick={() => this.setState({ failed: false })}
+              className="rounded-full border border-[var(--sazon-border)] px-4 py-2 text-sm font-extrabold text-[var(--sazon-espresso)]">Try again</button>
+            <a href="/today" className="rounded-full bg-[var(--sazon-espresso)] px-4 py-2 text-sm font-extrabold text-white">Back to Today</a>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }
 
 export function AnimatedOutlet() {
@@ -50,6 +72,10 @@ export function AnimatedOutlet() {
 
   const xOffset = direction !== 0 ? 20 * direction : 0;
 
+  // A new screen starts at its top — keeping Today's scroll position
+  // could land her below a shorter screen, which reads as a blank page.
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
+
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
@@ -62,7 +88,7 @@ export function AnimatedOutlet() {
         onAnimationComplete={() => setAnimating(false)}
         style={animating ? { willChange: 'opacity, transform' } : undefined}
       >
-        {outlet}
+        <RouteErrorBoundary key={routeKey}>{outlet}</RouteErrorBoundary>
       </motion.div>
     </AnimatePresence>
   );

@@ -35,7 +35,7 @@ const TAGS: Array<{ key: IngredientTag; label: string; help: string }> = [
 /** The sample client the scaling preview is shown for. */
 const SAMPLE = {
   targets: { calories: 1800, protein: 150, carbs: 170, fat: 58 } as Macros,
-  mealCounts: { breakfast: 1, lunch: 1, dinner: 1, snack: 2 },
+  mealCounts: { breakfast: 1, lunch: 1, dinner: 1, snack: 1 },
 };
 
 export function CoachOnly({ children }: { children: React.ReactNode }) {
@@ -513,7 +513,7 @@ export function CoachRecipeEditor() {
               <p className="text-xs text-[var(--sazon-muted)] leading-relaxed">
                 Sample client: {SAMPLE.targets.calories} cal, {SAMPLE.targets.protein}g protein,{' '}
                 {SAMPLE.targets.carbs}g carbs, {SAMPLE.targets.fat}g fat — breakfast, lunch, dinner
-                and 2 snacks. This is their {SLOT_LABELS[category].toLowerCase()} portion.
+                and 1 snack. This is their {SLOT_LABELS[category].toLowerCase()} portion.
               </p>
               {previewLoading && !preview ? (
                 <p className="text-sm text-[var(--sazon-muted)] flex items-center gap-2">

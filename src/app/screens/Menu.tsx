@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { ArrowLeft, Clock, Info, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
+import { MyRecipesMenu } from '../components/MyRecipesMenu';
 import {
   BestFitBadge, BrandMark, CARD, CoachAvatar, EmptyCard, ErrorState, GUIDANCE_TONE, LoadingState, MEAL_OFF, MENU_TABS, MacroLine, MacroNumbers, MacroTiles, ScalingNote, rememberDayBefore,
   RecipePhoto, SLOT_LABELS, displayedDelta, fitLabel, fmtAmount, fmtQty, isAlcohol, offText, r0, slotTypesForCategory, tabForSlotType,
@@ -42,6 +43,8 @@ export function Menu() {
   const date = params.get('date') || localDateString();
   const slotId = params.get('slotId');
   const tab = (MENU_TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'breakfasts') as MenuTab;
+  // Her own tab, beside Diana's three (Jake, 2026-12-11).
+  const mine = params.get('tab') === 'mine';
 
   const [menu, setMenu] = useState<SazonMenu | null>(null);
   const [slot, setSlot] = useState<DaySlot | null>(null);
@@ -53,6 +56,14 @@ export function Menu() {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
+      if (mine) {
+        const today = await sazonService.getToday(date).catch(() => null);
+        setMenu(null);
+        setSlot(today?.slots.find((s) => s.id === slotId) ?? null);
+        setAllSlots(today?.slots ?? []);
+        setGuidance(null);
+        return;
+      }
       const [m, today] = await Promise.all([
         sazonService.getMenu(tab, date, slotId),
         // Names the slot we're choosing for and carries any at-risk guidance;
@@ -69,13 +80,14 @@ export function Menu() {
     } finally {
       setLoading(false);
     }
-  }, [tab, date, slotId]);
+  }, [tab, date, slotId, mine]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const setTab = (next: MenuTab) => {
+  const setTab = (next: MenuTab | 'mine') => {
     const p = new URLSearchParams(params);
     p.set('tab', next);
+    if (next === 'mine') { setParams(p); return; }
     // A slot from another tab must not keep reserving its budget here
     // (breakfast's budget on the lunch menu, lunch added to breakfast):
     // drop it and let the server resolve this tab's first open meal.
@@ -102,7 +114,7 @@ export function Menu() {
           <div>
             <p className="text-[11px] font-black uppercase tracking-widest text-[var(--sazon-muted)] flex items-center gap-2"><BrandMark className="h-6 w-auto" /> Diana's menu</p>
             <h1 className="sazon-display text-[30px] text-[var(--sazon-espresso)] leading-tight">
-              {slot ? `Choosing for ${slot.label}` : 'Menu'}
+              {mine ? 'My Recipes' : slot ? `Choosing for ${slot.label}` : 'Menu'}
             </h1>
           </div>
         </div>
@@ -135,19 +147,30 @@ export function Menu() {
           </div>
         )}
 
-        <div className="grid grid-cols-3 gap-1.5 bg-white border border-[var(--sazon-border)] rounded-[22px] p-1.5" role="tablist">
+        <div className="grid grid-cols-2 gap-1.5 bg-white border border-[var(--sazon-border)] rounded-[22px] p-1.5" role="tablist">
           {MENU_TABS.map(({ key, label }) => (
             <button
-              key={key} role="tab" aria-selected={tab === key}
+              key={key} role="tab" aria-selected={!mine && tab === key}
               onClick={() => setTab(key)}
-              className={`h-12 rounded-[18px] text-[12px] font-black px-1 whitespace-nowrap transition-colors ${
-                tab === key ? 'sazon-leopard-cta' : 'text-[var(--sazon-muted)]'
+              className={`h-12 rounded-[18px] text-[12.5px] font-black px-1 whitespace-nowrap transition-colors ${
+                !mine && tab === key ? 'sazon-leopard-cta' : 'text-[var(--sazon-muted)]'
               }`}
             >
               {label}
             </button>
           ))}
+          <button role="tab" aria-selected={mine} onClick={() => setTab('mine')}
+            className={`h-12 rounded-[18px] text-[12.5px] font-black px-1 whitespace-nowrap transition-colors ${
+              mine ? 'sazon-leopard-cta' : 'text-[var(--sazon-muted)]'}`}>
+            My Recipes
+          </button>
         </div>
+
+        {mine ? (
+          loading ? <LoadingState label="Getting your recipes…" />
+            : <MyRecipesMenu date={date} slots={allSlots} preferredSlotId={slotId} />
+        ) : (
+        <>
 
         {allSlots.filter((s) => tabForSlotType(s.type) === tab).length > 1 && (
           <div className="flex flex-wrap gap-2" aria-label="Choosing for">
@@ -244,6 +267,8 @@ export function Menu() {
               );
             })}
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

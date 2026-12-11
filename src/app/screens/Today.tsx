@@ -199,6 +199,8 @@ export function Today() {
 
   const menuHref = (s: DaySlot) => `/menu?tab=${tabForSlotType(s.type)}&slotId=${encodeURIComponent(s.id)}&date=${date}`;
   const logHref = (s: DaySlot) => `/log?slotId=${encodeURIComponent(s.id)}&date=${date}&mealType=${s.type}&label=${encodeURIComponent(s.label)}&from=today`;
+  // A logged meal opens ITS detail in the logger — never a recipe page.
+  const loggedHref = (s: DaySlot) => `${logHref(s)}&view=logged`;
 
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-3 pb-32">
@@ -328,9 +330,11 @@ export function Today() {
                       <section key={slot.id} className={`${CARD} overflow-hidden`}>
                         <div className="p-4 space-y-2.5">
                           <div className="flex items-center gap-3.5 cursor-pointer" role="button" tabIndex={0}
-                            onClick={() => navigate(slot.selection?.recipeId
-                              ? `/menu/${encodeURIComponent(slot.selection.recipeId)}?slotId=${encodeURIComponent(slot.id)}&date=${date}`
-                              : slot.selection ? logHref(slot) : menuHref(slot))}
+                            onClick={() => navigate(slot.status === 'logged'
+                              ? loggedHref(slot)
+                              : slot.selection?.recipeId
+                                ? `/menu/${encodeURIComponent(slot.selection.recipeId)}?slotId=${encodeURIComponent(slot.id)}&date=${date}`
+                                : slot.selection ? logHref(slot) : menuHref(slot))}
                             onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLDivElement).click(); }}>
                             {slot.selection ? (
                               <div className="w-[58px] h-[58px] rounded-[18px] overflow-hidden flex-shrink-0 border border-[var(--sazon-border-soft)]">
@@ -365,7 +369,7 @@ export function Today() {
                                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--sazon-muted)]">
                                 <X className="w-4 h-4" /> {busySlot === slot.id ? 'Removing…' : 'Remove'}
                               </button>
-                              {slot.selection.recipeId && (
+                              {slot.status !== 'logged' && slot.selection.recipeId && (
                                 <Link to={`/menu/${encodeURIComponent(slot.selection.recipeId)}?slotId=${encodeURIComponent(slot.id)}&date=${date}`}
                                   className="ml-auto text-sm font-bold text-[var(--sazon-burgundy)]">Your portion</Link>
                               )}

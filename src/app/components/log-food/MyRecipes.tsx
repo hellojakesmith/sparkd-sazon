@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, Camera, ChevronRight, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
+import { Bookmark, Camera, ChevronRight, ImagePlus, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { CARD, MacroLine, MacroNumbers, RecipePhoto, SLOT_LABELS, fmtQty } from '../sazon';
+import { CARD, MacroLine, MacroNumbers, RecipePhoto, SLOT_LABELS, fmtQty, r0 } from '../sazon';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -12,9 +12,11 @@ import {
 } from '../../services/myRecipeService';
 import type { SlotType } from '../../services/sazonService';
 import { shrinkPhotoDataUrl } from '../../services/photoUpload';
+import { searchFoods } from '../../services/foodService';
+import type { FoodItem } from '../../types';
 
 /**
- * Her own recipes, in the logger's fast paths. One tap on Log puts the saved
+ * Her own recipes, on the Menu's My Recipes tab (Jake, 2026-12-11 — not the logger). One tap on Log puts the saved
  * amounts into the meal she is logging; opening one shows the foods, the
  * servings multiplier (saved amounts x that, labelled — never quietly
  * re-portioned to the budget), and rename / amount edits / delete.
@@ -33,11 +35,64 @@ export function MealTypeChips({ value, onChange }: { value: SlotType; onChange: 
       {MEAL_TYPES.map((type) => (
         <button key={type} onClick={() => onChange(type)}
           className={`rounded-full px-3 py-2 text-[13px] font-extrabold border ${value === type
-            ? 'bg-[var(--sazon-espresso)] text-white border-[var(--sazon-espresso)]'
+            ? 'sazon-leopard-cta border-transparent'
             : 'bg-white text-[var(--sazon-muted)] border-[var(--sazon-border)]'}`}>
           {SLOT_LABELS[type]}
         </button>
       ))}
+    </div>
+  );
+}
+
+
+/** Search real foods to build or extend a recipe — same search as the Log. */
+export function FoodSearch({ onAdd }: { onAdd: (food: FoodItem) => void }) {
+  const [query, setQuery] = useState('');
+  const [foods, setFoods] = useState<FoodItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setFoods([]); setError(null); return; }
+    const t = setTimeout(async () => {
+      setBusy(true); setError(null);
+      try { setFoods((await searchFoods(q)).foods.slice(0, 8)); }
+      catch (e) { setFoods([]); setError(e instanceof Error ? e.message : 'Search did not work just now.'); }
+      finally { setBusy(false); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
+  return (
+    <div>
+      <div className="relative">
+        {busy
+          ? <Loader2 className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--sazon-burgundy)] animate-spin" />
+          : <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--sazon-faint)]" />}
+        <Input value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder="Egg, bagel, Greek yogurt…" aria-label="Search foods for your recipe"
+          className="pl-12 h-12 rounded-[16px] bg-[var(--sazon-surface)] border-[var(--sazon-border-soft)] text-[15px]" />
+      </div>
+      {error && <p className="text-sm font-semibold text-[var(--sazon-burgundy)] mt-2">{error}</p>}
+      {foods.length > 0 && (
+        <ul className="mt-1 divide-y divide-[var(--sazon-border-soft)]">
+          {foods.map((food) => (
+            <li key={food.id || food.name}>
+              <button onClick={() => { onAdd(food); setQuery(''); }}
+                className="w-full py-2.5 flex items-center gap-2 text-left">
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[14px] font-bold text-[var(--sazon-espresso)] leading-snug">{food.name}</span>
+                  <span className="block text-[12px] text-[var(--sazon-muted)]">
+                    {food.brand ? `${food.brand} · ` : ''}{food.servingSize} {food.servingUnit} · {r0(food.calories)} cal · {r0(food.protein)}g protein
+                  </span>
+                </span>
+                <span className="w-9 h-9 rounded-full bg-[#F3E6E9] grid place-items-center flex-shrink-0">
+                  <Plus className="w-4 h-4 text-[var(--sazon-burgundy)]" />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -103,13 +158,20 @@ export function SaveRecipeDialog({ open, items, mealType, onClose, onSave }: {
             className="h-12 rounded-[16px] bg-[var(--sazon-surface)] border-[var(--sazon-border-soft)] text-[16px] font-bold" />
           <MealTypeChips value={type} onChange={setType} />
           <div>
-            {photo
-              ? <img src={photo} alt="Your recipe" className="w-full h-44 object-cover rounded-[18px]" />
-              : <div className="rounded-[18px] bg-[var(--sazon-surface)] border border-[var(--sazon-border-soft)] p-5 text-center">
-                  <Camera className="w-6 h-6 mx-auto text-[var(--sazon-burgundy)]" />
-                  <p className="text-sm font-extrabold text-[var(--sazon-espresso)] mt-2">Add a photo</p>
-                  <p className="text-[12.5px] text-[var(--sazon-muted)]">Required — so you recognise it at a glance.</p>
-                </div>}
+            {/* The whole card is the tap target (Jake, 2026-12-11): the
+                gallery input has no capture, so iOS offers take or choose.
+                The links below stay for anyone who prefers them. */}
+            <button type="button" onClick={() => galleryRef.current?.click()}
+              aria-label={photo ? 'Change recipe photo' : 'Add a photo'}
+              className="block w-full text-center rounded-[18px] focus-visible:outline-2 focus-visible:outline-[var(--sazon-burgundy)]">
+              {photo
+                ? <img src={photo} alt="Your recipe" className="w-full h-44 object-cover rounded-[18px]" />
+                : <span className="block rounded-[18px] bg-[var(--sazon-surface)] border border-[var(--sazon-border-soft)] p-5">
+                    <Camera className="w-6 h-6 mx-auto text-[var(--sazon-burgundy)]" />
+                    <span className="block text-sm font-extrabold text-[var(--sazon-espresso)] mt-2">Add a photo</span>
+                    <span className="block text-[12.5px] text-[var(--sazon-muted)]">Required — so you recognise it at a glance.</span>
+                  </span>}
+            </button>
             <div className="flex gap-4 mt-3">
               <button onClick={() => cameraRef.current?.click()} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-burgundy)]">
                 <Camera className="w-4 h-4" /> {photo ? 'Retake' : 'Take a photo'}
@@ -157,12 +219,22 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [type, setType] = useState<SlotType>(recipe.mealType);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
   const totals = sumMacros(items.map((i) => ({ ...i, quantity: i.quantity * multiplier })));
+  const pickPhoto = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (galleryRef.current) galleryRef.current.value = '';
+    if (!file) return;
+    try { setPhoto(await shrinkPhotoDataUrl(file, { maxDimension: 1200, maxBytes: 700_000 })); setError(null); }
+    catch (e) { setError(e instanceof Error ? e.message : 'That photo could not be read — try another one.'); }
+  };
 
   const saveEdits = async () => {
     setSaving(true); setError(null);
     try {
-      await myRecipeService.update(recipe.id, { name: name.trim(), items });
+      await myRecipeService.update(recipe.id, { name: name.trim(), mealType: type, items, ...(photo ? { photoBase64: photo } : {}) });
       toast.success('Your recipe is updated.');
       onChanged(); onClose();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save those changes.'); }
@@ -176,7 +248,22 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
 
   return (
     <div className="space-y-4">
-      <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="w-full h-44 rounded-[18px]" />
+      {editing ? (
+        <>
+          <button type="button" onClick={() => galleryRef.current?.click()} aria-label="Change recipe photo"
+            className="block w-full rounded-[18px] focus-visible:outline-2 focus-visible:outline-[var(--sazon-burgundy)]">
+            {photo
+              ? <img src={photo} alt="Your recipe" className="w-full h-44 object-cover rounded-[18px]" />
+              : <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="w-full h-44 rounded-[18px]" />}
+            <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--sazon-burgundy)]">
+              <Camera className="w-4 h-4" /> Change photo
+            </span>
+          </button>
+          <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={(e) => void pickPhoto(e.target.files)} />
+        </>
+      ) : (
+        <RecipePhoto photoUrl={recipe.photoUrl} name={recipe.name} className="w-full h-44 rounded-[18px]" />
+      )}
       {editing ? (
         <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} aria-label="Recipe name"
           className="h-12 rounded-[16px] bg-[var(--sazon-surface)] border-[var(--sazon-border-soft)] text-[16px] font-bold" />
@@ -217,6 +304,8 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
 
       {editing ? (
         <>
+          <MealTypeChips value={type} onChange={setType} />
+          <FoodSearch onAdd={(food) => setItems([...items, { foodItem: food, quantity: food.servingSize }])} />
           <MacroNumbers macros={sumMacros(items)} size="sm" />
           {error && <p className="text-sm font-semibold text-[var(--sazon-burgundy)]">{error}</p>}
           <Button className="w-full" disabled={saving || !name.trim()} onClick={() => void saveEdits()}>
@@ -261,7 +350,7 @@ function RecipeDetail({ recipe, slotLabel, busy, onClose, onLog, onChanged }: {
           <MacroNumbers macros={totals} />
           <Button variant="exotic" className="w-full" size="lg" disabled={busy}
             onClick={() => onLog(recipe, multiplier)}>
-            {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Logging…</> : `Log to ${slotLabel.toLowerCase()}`}
+            {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Logging…</> : `Add to ${slotLabel.toLowerCase()}`}
           </Button>
           <button onClick={() => setEditing(true)} className="text-sm font-bold text-[var(--sazon-burgundy)]">
             Edit recipe

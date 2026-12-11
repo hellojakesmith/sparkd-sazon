@@ -178,7 +178,7 @@ app falls back to search. `CORS_ORIGIN` is a comma-separated allowlist; unset
 = `localhost:5173` + `127.0.0.1:5173` only — production must set the web origin.
 
 Demo logins: coach `diana@sazon.local` / `sazon-demo-coach`, client
-`client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/2).
+`client@sazon.local` / `sazon-demo-client` (1800/150/170/58, 1/1/1/1).
 Registering a fresh account? **Leave the referral code blank** — it is
 optional. To test one, use a code `seed:sazon-dev` printed (re-run it to see
 them again), or any existing user's own code from their Profile; an unknown

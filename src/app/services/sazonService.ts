@@ -102,6 +102,9 @@ export interface LoggedMealItem {
   mealId: string;
   name: string;
   macros: Macros;
+  myRecipeId?: string | null;
+  myRecipeName?: string | null;
+  photoUrl?: string | null;
 }
 
 /** A logged food that belongs to no slot (still deducted from the day). */
@@ -120,6 +123,9 @@ export interface SlotSelection {
   mealIds?: string[];
   /** Logged slots only: every off-menu food in the slot, not just the first. */
   items?: LoggedMealItem[];
+  /** Logged from her own recipe: its id/name (photoUrl is its photo). */
+  myRecipeId?: string | null;
+  myRecipeName?: string | null;
   /** 'plan' when Plan My Day auto-selected it (Shuffle may replace it);
    *  'manual' (or absent, e.g. logged) when the client chose it — planning
    *  and shuffling never touch those. */

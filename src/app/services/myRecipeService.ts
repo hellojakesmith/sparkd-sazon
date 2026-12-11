@@ -85,7 +85,7 @@ export const myRecipeService = {
     return unwrap(await apiClient.post<MyRecipe>('/my-recipes/from-meals', { name, mealType, mealIds, photoBase64 }),
       'Could not save that recipe');
   },
-  async update(id: string, body: { name?: string; mealType?: SlotType; items?: StagedItem[] }): Promise<MyRecipe> {
+  async update(id: string, body: { name?: string; mealType?: SlotType; items?: StagedItem[]; photoBase64?: string }): Promise<MyRecipe> {
     return unwrap(await apiClient.put<MyRecipe>(`/my-recipes/${encodeURIComponent(id)}`, body),
       'Could not save those changes');
   },

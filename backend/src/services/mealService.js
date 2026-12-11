@@ -26,7 +26,7 @@ function assertNonNegative(value, label) {
  */
 function normalizeMealData(mealData = {}) {
   const out = {};
-  for (const key of ['type', 'quantity', 'timestamp', 'sazonDate', 'sazonSlotId']) {
+  for (const key of ['type', 'quantity', 'timestamp', 'sazonDate', 'sazonSlotId', 'myRecipeId']) {
     if (mealData[key] !== undefined) out[key] = mealData[key];
   }
   const rawFoodItem = mealData.foodItem || (mealData.name !== undefined ? mealData : null);
@@ -53,6 +53,11 @@ function normalizeMealData(mealData = {}) {
   }
   if (out.sazonSlotId != null && !SAZON_SLOT_RE.test(String(out.sazonSlotId))) {
     throw bad('sazonSlotId must look like lunch-1');
+  }
+  // A photo reference only: the day ledger resolves it against the
+  // owner's own recipes, so a foreign id can never surface a photo.
+  if (out.myRecipeId != null && !mongoose.isValidObjectId(out.myRecipeId)) {
+    throw bad('myRecipeId must be a recipe id');
   }
   return out;
 }

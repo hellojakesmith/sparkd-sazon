@@ -367,14 +367,21 @@ export function MacroTiles({ macros, targets }: { macros: Macros; targets?: Macr
  */
 export function SelectionName({ selection }: { selection: SlotSelection }) {
   const items = selection.items ?? [];
+  // Logged from her own recipe: the recipe leads, its foods stay listed.
+  const own = selection.myRecipeName ? (
+    <p className="text-[15px] font-extrabold text-[var(--sazon-espresso)] leading-snug mt-0.5">
+      {selection.myRecipeName}
+      <span className="ml-2 text-[10px] font-black uppercase tracking-widest text-[var(--sazon-burgundy)]">My recipe</span>
+    </p>
+  ) : null;
   if (items.length <= 1) {
-    return (
+    return (<>{own}
       <p className="text-[14px] font-semibold text-[var(--sazon-cocoa)] leading-snug mt-0.5">
         {items[0]?.name ?? selection.name}
       </p>
-    );
+    </>);
   }
-  return (
+  return (<>{own}
     <ul className="mt-0.5 space-y-0.5">
       {items.map((item) => (
         <li key={item.mealId} className="flex items-baseline gap-2 text-[14px] leading-snug">
@@ -385,7 +392,7 @@ export function SelectionName({ selection }: { selection: SlotSelection }) {
         </li>
       ))}
     </ul>
-  );
+  </>);
 }
 
 /**
