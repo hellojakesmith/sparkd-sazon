@@ -56,12 +56,23 @@ budgets and portions exactly as returned.
   (the re-scaled selected recipe, or the menu's best fit for empty slots).
 - **My Day** (its own screen): Target/Planned/Remaining breakdown including
   logged food, every meal with swap/remove, all-set state.
-- **Log:** the full kept logger with a slot picker; amounts are editable
-  before saving and are exactly what gets deducted.
+- **Log:** the same slots, budgets and cards as Today — one selector, the
+  meal already right on arrival (the slot she came from, or the open meal
+  for this time of day), then the fastest paths first: **My recipes** (her
+  own saved meals, private snapshots never on Diana's menu, logged at the
+  saved amounts x the servings she picks), recent foods, describe it in
+  words or a photo, search, barcode, quick-add macros. Everything builds
+  one list with portions and a sticky total against the slot budget; one
+  button logs the whole meal, the day reflows once, and the confirmation
+  shows the real new day before sending her back where she came from
+  (Today, Menu or My Day). Amounts are exactly what gets deducted — her
+  food is never re-portioned.
 - **Planner (simple first):** add as many menu recipes as you want —
   Breakfasts / Lunch-Dinners / Snacks, search by recipe or ingredient,
-  real recently used — and the grocery list builds itself for a day, week
-  or month, portioned to the client's targets by the tagged engine. Times
+  real recently used — and the grocery list builds itself for 1, 3 or 7
+  days, portioned to the client's targets by the tagged engine. (A plan
+  saved under the retired 30-day horizon migrates on first read: 7 days,
+  selections kept, portion counts re-derived for 7 days.) Times
   per recipe default to an even split of the period's occasions and stay
   editable; coverage is a quiet line and never blocks adding. Same food
   across every recipe is one grocery line on the purchase ingredient

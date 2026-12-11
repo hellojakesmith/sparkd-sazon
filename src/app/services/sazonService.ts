@@ -226,8 +226,10 @@ export interface PlannerRecipe {
   ingredients: ScaledIngredient[]; ingredientNames: string[];
   eligibleCategories?: SlotType[]; plannerKind?: SlotType; tags?: string[]; alcohol?: boolean;
 }
+/** Grocery Planner horizons: exactly 1, 3 or 7 days. */
+export type PlannerDays = 1 | 3 | 7;
 export interface SazonPlanner {
-  days: 1 | 7 | 30; targets: Macros; mealCounts: MealCounts;
+  days: PlannerDays; targets: Macros; mealCounts: MealCounts;
   catalog: PlannerRecipe[];
   selections: Array<{ recipeId: string; times: number; recipe: PlannerRecipe }>;
   unavailable: Array<{ recipeId: string; times: number; message: string }>;
@@ -424,7 +426,7 @@ export const sazonService = {
   async getPlanner(): Promise<SazonPlanner> {
     return unwrap(await apiClient.get<SazonPlanner>('/sazon/planner'), 'Could not load your planner');
   },
-  async savePlanner(days: number, selections: Array<{ recipeId: string; times?: number | null }>): Promise<SazonPlanner> {
+  async savePlanner(days: PlannerDays, selections: Array<{ recipeId: string; times?: number | null }>): Promise<SazonPlanner> {
     return unwrap(await apiClient.put<SazonPlanner>('/sazon/planner', { days, selections }), 'Could not save your planner');
   },
   async savePlannerChecks(checked: string[]): Promise<SazonPlanner> {

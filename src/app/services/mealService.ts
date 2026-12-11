@@ -36,6 +36,12 @@ export const mealService = {
     return (response.data ?? []).map(toMeal);
   },
 
+  /** Exactly the meals the day ledger counts for one date, past days too. */
+  async getMealsForDate(date: string): Promise<Meal[]> {
+    const response = await apiClient.get<BackendMeal[]>(`/meals?sazonDate=${encodeURIComponent(date)}`);
+    return (response.data ?? []).map(toMeal);
+  },
+
   async createMeal(meal: Omit<Meal, 'id'>): Promise<Meal> {
     const response = await apiClient.post<BackendMeal>('/meals', {
       type: meal.type,
@@ -51,7 +57,7 @@ export const mealService = {
 
   async updateMeal(
     mealId: string,
-    updates: Partial<Pick<Meal, 'type' | 'quantity' | 'timestamp' | 'foodItem'>>
+    updates: Partial<Pick<Meal, 'type' | 'quantity' | 'timestamp' | 'foodItem' | 'sazonSlotId' | 'sazonDate'>>
   ): Promise<Meal> {
     const response = await apiClient.put<BackendMeal>(`/meals/${mealId}`, updates);
     return toMeal(response.data!);

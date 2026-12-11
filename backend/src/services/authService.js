@@ -8,6 +8,7 @@ const UserProfile = require('../models/UserProfile');
 const UserSettings = require('../models/UserSettings');
 const Meal = require('../models/Meal');
 const Recipe = require('../models/Recipe');
+const MyRecipe = require('../models/MyRecipe');
 const Streak = require('../models/Streak');
 const SazonDayPlan = require('../models/SazonDayPlan');
 const SazonPlanner = require('../models/SazonPlanner');
@@ -318,6 +319,7 @@ const deleteAccount = async (userId) => {
     Subscription.deleteMany({ userId }),
     Meal.deleteMany({ userId }),
     Recipe.deleteMany({ userId }),
+    MyRecipe.deleteMany({ userId }),
     Streak.deleteMany({ userId }),
     SazonDayPlan.deleteMany({ userId }),
     SazonPlanner.deleteMany({ userId }),

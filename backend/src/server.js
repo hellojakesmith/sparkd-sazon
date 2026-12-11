@@ -18,6 +18,7 @@ const profileRoutes = require('./routes/profileRoutes');
 const mealRoutes = require('./routes/mealRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const recipeRoutes = require('./routes/recipeRoutes');
+const myRecipeRoutes = require('./routes/myRecipeRoutes');
 const userSettingsRoutes = require('./routes/userSettingsRoutes');
 const foodRoutes = require('./routes/foodRoutes');
 const adminSubscriptionRoutes = require('./routes/adminSubscriptionRoutes');
@@ -132,6 +133,8 @@ app.use(`/api/${API_VERSION}/profile`, profileRoutes);
 app.use(`/api/${API_VERSION}/meals`, mealRoutes);
 app.use(`/api/${API_VERSION}/ai`, aiRoutes);
 app.use(`/api/${API_VERSION}/recipes`, recipeRoutes);
+// A client's own saved recipes + logger fast paths — private, never the menu.
+app.use(`/api/${API_VERSION}/my-recipes`, myRecipeRoutes);
 app.use(`/api/${API_VERSION}/settings`, userSettingsRoutes);
 app.use(`/api/${API_VERSION}/foods`, foodRoutes);
 app.use(`/api/${API_VERSION}/billing`, billingRoutes);

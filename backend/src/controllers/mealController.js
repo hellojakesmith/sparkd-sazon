@@ -28,10 +28,12 @@ const STREAK_MILESTONES = new Set([3, 7, 14, 30, 60, 100, 180, 365]);
 // @access  Private
 const getMeals = async (req, res, next) => {
   try {
-    const { startDate, endDate, type } = req.query;
+    const { startDate, endDate, type, sazonDate } = req.query;
     let meals;
 
-    if (startDate && endDate) {
+    if (sazonDate) {
+      meals = await mealService.getMealsForSazonDate(req.user._id, req.tenantId, sazonDate);
+    } else if (startDate && endDate) {
       meals = await mealService.getMealsByDateRange(
         req.user._id,
         req.tenantId,

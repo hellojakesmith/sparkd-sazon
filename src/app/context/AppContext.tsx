@@ -20,6 +20,8 @@ interface AppContextType {
   meals: Meal[];
   mealsLoading: boolean;
   addMeal: (meal: Omit<Meal, 'id'>) => Promise<void>;
+  /** Meals the server already created (whole-meal / saved-recipe log). */
+  recordLoggedMeals: (meals: Meal[]) => void;
   updateMeal: (mealId: string, updates: Partial<Omit<Meal, 'id'>>) => Promise<void>;
   removeMeal: (mealId: string) => Promise<void>;
   onboardingComplete: boolean;
@@ -86,6 +88,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const created = await mealService.createMeal(meal);
     setMeals((prev) => [...prev, created]);
   };
+  const recordLoggedMeals = (created: Meal[]) => {
+    setMeals((prev) => [...prev.filter((m) => !created.some((c) => c.id === m.id)), ...created]);
+  };
   const updateMeal = async (mealId: string, updates: Partial<Omit<Meal, 'id'>>) => {
     const updated = await mealService.updateMeal(mealId, updates);
     setMeals((prev) => prev.map((m) => (m.id === mealId ? updated : m)));
@@ -102,7 +107,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <AppContext.Provider value={{
       userProfile, setUserProfile, sazonSetup, sazonSetupLoading, sazonSetupError,
-      refreshSazonSetup, targets, meals, mealsLoading, addMeal, updateMeal, removeMeal,
+      refreshSazonSetup, targets, meals, mealsLoading, addMeal, recordLoggedMeals, updateMeal, removeMeal,
       onboardingComplete: !!sazonSetup?.configured, units, updateUnits,
     }}>
       {children}

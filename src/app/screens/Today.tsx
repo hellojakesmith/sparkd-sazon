@@ -192,7 +192,7 @@ export function Today() {
   };
 
   const menuHref = (s: DaySlot) => `/menu?tab=${tabForSlotType(s.type)}&slotId=${encodeURIComponent(s.id)}&date=${date}`;
-  const logHref = (s: DaySlot) => `/log?slotId=${encodeURIComponent(s.id)}&date=${date}&mealType=${s.type}&label=${encodeURIComponent(s.label)}`;
+  const logHref = (s: DaySlot) => `/log?slotId=${encodeURIComponent(s.id)}&date=${date}&mealType=${s.type}&label=${encodeURIComponent(s.label)}&from=today`;
 
   return (
     <div className="min-h-screen bg-[var(--sazon-cream)] px-5 pt-3 pb-32">

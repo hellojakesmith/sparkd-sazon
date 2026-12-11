@@ -129,13 +129,15 @@ maybe('lunch/dinner dishes show in the tab and fill a dinner slot scaled', async
   assert.ok(!snacks.recipes.some((r) => /Pilones/.test(r.name))); // draft invisible
 });
 
-maybe('real groceries: packages, yields, pantry, grams-only, onion month', async () => {
+maybe('real groceries: packages, yields, pantry, grams-only, shared onion', async () => {
   const picks = [];
   for (const [prefix, times] of [['pgs-11', 30], ['scs-22', 30], ['pgs-23', 10],
     ['scs-7', 10], ['scs-24', 30], ['pgs-33', 30], ['scs-26', 30]]) {
     picks.push({ recipeId: String((await recipe(prefix))._id), times });
   }
-  const plan = await planner.savePlanner(ana._id, ana.tenantId, { days: 30, selections: picks });
+  // Explicit portion counts (stepper counts may exceed occasions) so the
+  // package rounding is exercised at real multi-loaf / multi-pack sizes.
+  const plan = await planner.savePlanner(ana._id, ana.tenantId, { days: 7, selections: picks });
   const line = (id) => plan.groceries.find((g) => g.foodId === id);
   const bread = line('menu-whole-wheat-bread');
   assert.ok(bread.buy.packages >= 2 && /loaf/.test(bread.buy.packageLabel), JSON.stringify(bread));

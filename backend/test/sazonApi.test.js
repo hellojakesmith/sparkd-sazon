@@ -294,16 +294,20 @@ maybe('planner: multi-select, search, recents, counts, groceries, checks', async
     selections: plan.selections.map((s) => ({ recipeId: s.recipeId, times: s.recipeId === b[0] ? 5 : s.times })) } })).json.data;
   assert.equal(plan.summary.checked, 0);
   assert.equal(plan.coverage.find((c) => c.kind === 'breakfast').planned, 9); // 9 of 7, explicit
-  // Day with more recipes than occasions: 1 each, nothing dropped. Month splits 30.
+  // 1 day with more recipes than occasions: 1 each, nothing dropped.
+  // 3 days splits its 3 occasions; the retired 30 is a 400 (sazonPlannerDays).
   plan = (await call('PUT', '/sazon/planner', { token, body: { days: 1, selections: b.map((id) => ({ recipeId: id, times: null })) } })).json.data;
   assert.deepEqual(plan.selections.map((s) => s.times), [1, 1, 1]);
-  plan = (await call('PUT', '/sazon/planner', { token, body: { days: 30, selections: b.map((id) => ({ recipeId: id, times: null })) } })).json.data;
-  assert.deepEqual(plan.selections.map((s) => s.times), [10, 10, 10]);
+  assert.equal((await call('PUT', '/sazon/planner', { token, body: { days: 30, selections: [] } })).status, 400);
+  plan = (await call('PUT', '/sazon/planner', { token, body: { days: 3, selections: b.slice(0, 2).map((id) => ({ recipeId: id, times: null })) } })).json.data;
+  assert.deepEqual(plan.selections.map((s) => s.times), [2, 1]);
+  plan = (await call('PUT', '/sazon/planner', { token, body: { days: 7, selections: b.map((id) => ({ recipeId: id, times: null })) } })).json.data;
+  assert.deepEqual(plan.selections.map((s) => s.times), [3, 2, 2]);
   // Unpublished flagged, not shopped; auth isolation; clear.
   await call('POST', `/sazon/coach/recipes/${b[2]}/publish`, { token: coachToken, body: { published: false } });
   plan = (await call('GET', '/sazon/planner', { token })).json.data;
   assert.equal(plan.unavailable.length, 1);
-  assert.equal(plan.summary.portions, 20);
+  assert.equal(plan.summary.portions, 5); // 3+2; the unpublished 2 are not shopped
   assert.ok(!plan.recentIds.includes(b[2]));
   const other = (await call('GET', '/sazon/planner', { token: clientToken })).json.data;
   assert.equal(other.selections.length, 0);
@@ -330,8 +334,9 @@ maybe('planner onion: many recipes, one line, grams + rounded-up count', async (
   }
   const login = await call('POST', '/auth/login', { body: { email: 'planner@test.local', password: 'test-pass-1' } });
   const token = login.json.data.accessToken;
-  const plan = (await call('PUT', '/sazon/planner', { token, body: { days: 30,
-    selections: ids.map((id) => ({ recipeId: id, times: null })) } })).json.data;
+  // Explicit counts (the stepper allows them): 5 portions each, 30 in all.
+  const plan = (await call('PUT', '/sazon/planner', { token, body: { days: 7,
+    selections: ids.map((id) => ({ recipeId: id, times: 5 })) } })).json.data;
   const onions = plan.groceries.filter((g) => g.foodId === 't-onion');
   assert.equal(onions.length, 1); // one line across all recipes
   assert.equal(onions[0].amount, 240); // 8 g fixed x 30 portions

@@ -105,6 +105,7 @@ before(async () => {
   app.use('/api/v1/foods', require('../src/routes/foodRoutes'));
   app.use('/api/v1/ai', require('../src/routes/aiRoutes'));
   app.use('/api/v1/recipes', require('../src/routes/recipeRoutes'));
+  app.use('/api/v1/my-recipes', require('../src/routes/myRecipeRoutes'));
   app.use('/api/v1/profile', require('../src/routes/profileRoutes'));
   app.use('/api/v1/settings', require('../src/routes/userSettingsRoutes'));
   app.use('/api/v1/admin/subscriptions', require('../src/routes/adminSubscriptionRoutes'));
@@ -315,7 +316,7 @@ maybe('paywall gates meals/foods/ai/legacy recipes; profile/settings/billing ope
   process.env.PAYWALL_ENABLED = 'true';
   try {
     const { user, token } = await makeUser('locked');
-    for (const [m, p, body] of [['GET', '/meals'], ['GET', '/foods/search?q=x'], ['GET', '/recipes'],
+    for (const [m, p, body] of [['GET', '/meals'], ['GET', '/foods/search?q=x'], ['GET', '/recipes'], ['GET', '/my-recipes'], ['GET', '/my-recipes/recent-foods'],
       ['POST', '/ai/log-from-description', { description: 'tacos' }]]) {
       assert.equal((await call(m, p, { token, body })).status, 402, `${m} ${p}`);
     }

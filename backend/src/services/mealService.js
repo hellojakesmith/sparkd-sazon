@@ -91,6 +91,23 @@ const getUserMeals = async (userId, tenantId, filters = {}) => {
   return meals;
 };
 
+/** Meals counting toward one Sazon day: sazonDate when present, else the
+ *  timestamp's UTC date — the same rule the day ledger reads by, so the
+ *  Log can edit exactly what Today shows, past days included. */
+const getMealsForSazonDate = async (userId, tenantId, date) => {
+  if (!isRealDateString(date)) throw bad('sazonDate must be a real YYYY-MM-DD date');
+  const start = new Date(`${date}T00:00:00.000Z`);
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  return Meal.find({
+    userId, tenantId,
+    $or: [
+      { sazonDate: date },
+      { sazonDate: null, timestamp: { $gte: start, $lt: end } },
+      { sazonDate: { $exists: false }, timestamp: { $gte: start, $lt: end } },
+    ],
+  }).sort({ timestamp: 1 });
+};
+
 // Get meals by date range
 const getMealsByDateRange = async (userId, tenantId, startDate, endDate) => {
   const meals = await Meal.find({
@@ -144,6 +161,7 @@ module.exports = {
   createMeal,
   getUserMeals,
   getMealsByDateRange,
+  getMealsForSazonDate,
   updateMeal,
   deleteMeal,
 };
