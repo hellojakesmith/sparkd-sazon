@@ -9,14 +9,27 @@
  *
  * Menu model: a recipe is ON the menu when status='published'. Removing it
  * (unpublish) never deletes the recipe and never rewrites day-plan
- * snapshots clients already chose. There is deliberately no delete tool.
+ * snapshots clients already chose. Lifecycle tools below cover the whole
+ * job in MCP — replace a live dish with a draft, duplicate, delete a
+ * draft, add a recipe by ingredient NAME — so Diana is never sent to the
+ * coach control panel to finish something Claude started. Every error
+ * names the next MCP tool, not a dead end.
  */
+const mongoose = require('mongoose');
+const { GridFSBucket } = require('mongodb');
 const CoachRecipe = require('../models/CoachRecipe');
 const GetSparkdFood = require('../models/GetSparkdFood');
+const SazonDayPlan = require('../models/SazonDayPlan');
+const SazonPlanner = require('../models/SazonPlanner');
 const sazon = require('../services/sazon/sazonService');
 const ingredientsSvc = require('../services/sazon/ingredients');
 const { SCALE_MIN, SCALE_MAX } = require('../services/sazon/config');
-const { ToolError, notFound, invalid, toToolError, errorPayload } = require('./errors');
+const { ToolError, invalid, toToolError, errorPayload } = require('./errors');
+
+// Tool names owned by sibling MCP modules, referenced in next-step text.
+// Keep in sync with server.js registrations (foods.js / photos.js).
+const CREATE_INGREDIENT_TOOL = 'create_ingredient';
+const PHOTO_TOOL = 'create_recipe_photo_upload_url (or upload_recipe_photo_from_url for a public URL)';
 
 const TABS = {
   breakfasts: { label: 'Breakfasts', categories: ['breakfast'] },
@@ -40,7 +53,7 @@ async function present(raw) {
     sortOrder: raw.sortOrder ?? null,
     tab: tabForCategory(raw.category),
     onMenu: raw.status === 'published',
-    hasPhoto: Boolean(raw.photoFileId),
+    hasPhoto: Boolean(out.photoUrl), // GridFS upload OR static book photo
   };
 }
 
@@ -71,8 +84,8 @@ async function menuRow(raw, position) {
       category: raw.category,
       status: raw.status,
       sortOrder: raw.sortOrder ?? null,
-      hasPhoto: Boolean(raw.photoFileId),
-      error: `Cannot compute macros: ${err.message}`,
+      hasPhoto: Boolean(sazon.photoUrlFor(raw)),
+      error: `Cannot compute macros: ${err.message}. Fix it with update_recipe (swap in a real foodId from search_foods, or ${CREATE_INGREDIENT_TOOL} for a food that is missing); it cannot be published until then.`,
     };
   }
 }
@@ -105,7 +118,11 @@ async function searchFoods({ query, limit = 25 } = {}) {
 
 async function getFood({ foodId }) {
   const f = await GetSparkdFood.findOne({ gsId: foodId }).lean();
-  if (!f) throw notFound('Food', foodId);
+  if (!f) {
+    throw new ToolError('not_found',
+      `Food not found: ${foodId}. Use search_foods for a real foodId, or ${CREATE_INGREDIENT_TOOL} if the food is not in the database yet.`,
+      { field: 'foodId', id: String(foodId) });
+  }
   return {
     foodId: f.gsId, name: f.name, brand: f.brand || '', aliases: f.aliases || [],
     calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat,
@@ -116,31 +133,56 @@ async function getFood({ foodId }) {
 }
 
 /**
- * Ingredient check with errors that name the ingredient, before the service
- * re-checks everything itself. Also stricter than the panel in one way:
- * inactive foods cannot enter a recipe through MCP.
+ * Every ingredient problem at once (missing food, inactive food, bad
+ * amount), each with the fix and the MCP tool that does it — Claude should
+ * never need one round trip per broken ingredient, and never a control
+ * panel. Stricter than the panel in one way: inactive foods cannot enter
+ * a recipe through MCP.
  */
-async function assertIngredients(ingredients) {
+async function ingredientProblems(ingredients) {
+  if (!ingredients?.length) {
+    return [{ problem: 'The recipe has no ingredients.', fix: 'Add at least one ingredient with update_recipe (foodIds from search_foods).' }];
+  }
   const foods = await GetSparkdFood.find({ gsId: { $in: ingredients.map((i) => i.foodId) } }).lean();
   const byId = new Map(foods.map((f) => [f.gsId, f]));
+  const problems = [];
   ingredients.forEach((ing, index) => {
     const food = byId.get(ing.foodId);
     if (!food) {
-      throw invalid(
-        `ingredients[${index}].foodId "${ing.foodId}" is not in the food database. Use search_foods and pick a real foodId — do not invent one.`,
-        { field: `ingredients[${index}].foodId`, foodId: ing.foodId }
-      );
+      problems.push({
+        index, foodId: ing.foodId, field: `ingredients[${index}].foodId`,
+        problem: `ingredients[${index}].foodId "${ing.foodId}" is not in the food database.`,
+        fix: `search_foods and pick a real foodId — do not invent one. If the food genuinely is not there, add it with ${CREATE_INGREDIENT_TOOL}, then retry.`,
+      });
+      return;
     }
     if (food.isActive === false) {
-      throw invalid(
-        `ingredients[${index}] "${food.name}" (${ing.foodId}) is inactive in the food database and cannot be used.`,
-        { field: `ingredients[${index}].foodId`, foodId: ing.foodId }
-      );
+      problems.push({
+        index, foodId: ing.foodId, field: `ingredients[${index}].foodId`,
+        problem: `ingredients[${index}] "${food.name}" (${ing.foodId}) is inactive in the food database and cannot be used.`,
+        fix: `Swap it for an active equivalent from search_foods, or add the food fresh with ${CREATE_INGREDIENT_TOOL}.`,
+      });
+    }
+    if (!Number.isFinite(Number(ing.amount)) || Number(ing.amount) <= 0) {
+      problems.push({
+        index, foodId: ing.foodId, field: `ingredients[${index}].amount`,
+        problem: `ingredients[${index}] "${food.name}" needs a positive amount (got ${ing.amount}).`,
+        fix: `Set amount in the food's servingUnit (${food.servingUnit}; one serving is ${food.servingSize} ${food.servingUnit}).`,
+      });
     }
   });
-  return byId;
+  return problems;
 }
 
+async function assertIngredients(ingredients) {
+  const problems = await ingredientProblems(ingredients);
+  if (problems.length) {
+    throw invalid(
+      problems.map((p) => `${p.problem} ${p.fix}`).join(' '),
+      { field: problems[0].field, foodId: problems[0].foodId, problems }
+    );
+  }
+}
 function recipeWarnings(recipe) {
   const warnings = [];
   const tags = new Set(recipe.ingredients.map((i) => i.tag));
@@ -202,13 +244,16 @@ async function validateRecipe({ recipe, targets, mealCounts }) {
 }
 
 async function rawById(id) {
-  let raw;
   try {
-    raw = await sazon.getCoachRecipe(id);
+    return await sazon.getCoachRecipe(id);
   } catch (err) {
+    if (err?.statusCode === 404) {
+      throw new ToolError('not_found',
+        `Recipe not found: ${id}. Find the real id with get_menu or list_recipes — do not invent one.`,
+        { field: 'recipeId', id: String(id) });
+    }
     throw toToolError(err) || err;
   }
-  return raw;
 }
 
 async function getRecipe({ recipeId }) {
@@ -263,7 +308,7 @@ async function createRecipeDraft(coachId, { recipe, externalId }) {
     created: true,
     recipe: await present(await CoachRecipe.findById(created.id).lean()),
     warnings: recipeWarnings(recipe),
-    note: 'Draft — clients cannot see it. Add a photo in the coach control panel if wanted, then publish_recipe.',
+    note: `Draft — clients cannot see it. Add a photo with ${PHOTO_TOOL} if wanted, then publish_recipe (or replace_recipe if it takes a live dish's place).`,
   };
 }
 
@@ -309,20 +354,38 @@ async function previewScaling({ recipeId, recipe, targets, mealCounts, slotType 
   }
 }
 
-async function setPublished(raw, published) {
-  if (published) {
-    // Re-validate at the gate: foods may have been removed/deactivated
-    // since the draft was written.
-    await assertIngredients(raw.ingredients);
-    try {
-      await sazon.previewRecipe({
-        recipeId: String(raw._id), targets: EXAMPLE_TARGETS,
-        mealCounts: EXAMPLE_COUNTS, slotType: raw.category,
-      });
-    } catch (err) {
-      throw toToolError(err) || err;
-    }
+/** Why a recipe cannot go on the menu yet: [] = publishable. Foods may
+ * have been removed/deactivated since the draft was written, so this
+ * re-checks every ingredient and runs a real scaling preview. */
+async function publishProblems(raw) {
+  const problems = await ingredientProblems(raw.ingredients);
+  if (problems.length) return problems;
+  try {
+    await sazon.previewRecipe({
+      recipeId: String(raw._id), targets: EXAMPLE_TARGETS,
+      mealCounts: EXAMPLE_COUNTS, slotType: raw.category,
+    });
+  } catch (err) {
+    const toolErr = toToolError(err);
+    if (!toolErr) throw err;
+    return [{ problem: `Scaling preview failed: ${toolErr.message}`, fix: 'Correct the recipe with update_recipe, then publish again.' }];
   }
+  return [];
+}
+
+async function assertPublishable(raw) {
+  const problems = await publishProblems(raw);
+  if (problems.length) {
+    throw invalid(
+      `"${raw.name}" cannot go on the menu yet — nothing was published. `
+      + problems.map((p) => `${p.problem} ${p.fix}`).join(' '),
+      { recipeId: String(raw._id), problems }
+    );
+  }
+}
+
+async function setPublished(raw, published) {
+  if (published) await assertPublishable(raw);
   await CoachRecipe.updateOne({ _id: raw._id }, { $set: { status: published ? 'published' : 'draft' } });
   return CoachRecipe.findById(raw._id).lean();
 }
@@ -333,7 +396,8 @@ async function publishRecipe({ recipeId }) {
   return {
     recipe: await present(after),
     wasAlreadyOnMenu: raw.status === 'published',
-    note: `On the ${TABS[tabForCategory(after.category)].label} menu now${after.photoFileId ? '' : ' (no photo yet — upload one in the coach control panel)'}.`,
+    warnings: recipeWarnings(after),
+    note: `On the ${TABS[tabForCategory(after.category)].label} menu now${sazon.photoUrlFor(after) ? '' : ` (no photo yet — add one with ${PHOTO_TOOL}; clients see the dish either way)`}.`,
   };
 }
 
@@ -365,8 +429,8 @@ async function reorderMenu({ tab, recipeIds }) {
       const raw = await CoachRecipe.findById(id).lean().catch(() => null);
       throw invalid(
         raw
-          ? `recipeIds[${index}] "${raw.name}" is ${raw.status === 'published' ? `in the ${TABS[tabForCategory(raw.category)].label} tab` : 'a draft'}, not on the ${TABS[tab].label} menu.`
-          : `recipeIds[${index}] ${id} is not a recipe.`,
+          ? `recipeIds[${index}] "${raw.name}" is ${raw.status === 'published' ? `in the ${TABS[tabForCategory(raw.category)].label} tab — reorder that tab, or drop it from this list` : `a draft — publish_recipe it first, or drop it from this list`}, not on the ${TABS[tab].label} menu.`
+          : `recipeIds[${index}] ${id} is not a recipe. Get real ids from get_menu.`,
         { field: `recipeIds[${index}]`, recipeId: String(id) }
       );
     }
@@ -474,9 +538,477 @@ async function importRecipes(coachId, { recipes, dryRun = false }) {
   };
 }
 
+// ── Lifecycle: replace / duplicate / delete a draft ─────────────────────────
+
+/** Compact row + tab/eligibility, safe even when a recipe's foods are gone. */
+async function lifecycleRow(raw) {
+  return {
+    ...(await menuRow(raw, null)),
+    tab: tabForCategory(raw.category),
+    eligibleCategories: sazon.eligibleOf(raw),
+  };
+}
+
+/** Client records pointing at a recipe. Day plans are self-contained
+ * snapshots (name, macros, scaled ingredients); planner selections to an
+ * off-menu recipe show as unavailable and are not shopped (planner.js). */
+async function referenceCounts(raw) {
+  const [dayPlanSnapshots, plannerSelections, plannerRecents] = await Promise.all([
+    SazonDayPlan.countDocuments({ 'selections.recipeId': raw._id }),
+    SazonPlanner.countDocuments({ 'selections.recipeId': raw._id }),
+    SazonPlanner.countDocuments({ 'recent.recipeId': raw._id }),
+  ]);
+  return { dayPlanSnapshots, plannerSelections, plannerRecents };
+}
+
+const changedUnderUs = (raw, tool) => new ToolError('conflict',
+  `"${raw.name}" changed while this was running, so ${tool} stopped rather than guess. Check get_menu and call it again.`,
+  { recipeId: String(raw._id) });
+
+/**
+ * Diana's "yes, replace it" in one tool: publish the new dish, take the old
+ * one off the menu (kept as a draft, never deleted), optionally in the old
+ * dish's menu position. dryRun (the default) previews both dishes, the
+ * position, client impact and every problem, writing nothing. Applying
+ * re-loads and re-validates from scratch — a stale preview is never trusted.
+ *
+ * Deliberately NOT done: the new recipe's category is never rewritten to
+ * the old one's (she created it in a category on purpose; a cross-tab
+ * replace with keepMenuPosition is a problem to fix, not a silent move),
+ * the photo is never carried over (different dish, and a shared GridFS
+ * file dies when either recipe's photo is replaced/deleted), day-plan
+ * snapshots are untouched, and clients' grocery planners are not silently
+ * repointed at a different dish — their count is reported instead.
+ */
+async function replaceRecipe({ newRecipeId, oldRecipeId, dryRun = true, keepMenuPosition = true }) {
+  if (String(newRecipeId) === String(oldRecipeId)) {
+    throw invalid('newRecipeId and oldRecipeId are the same recipe. Give the draft that goes on and the live dish that comes off (ids from get_menu).',
+      { field: 'oldRecipeId' });
+  }
+  const next = await rawById(newRecipeId);
+  const old = await rawById(oldRecipeId);
+  const newTab = tabForCategory(next.category);
+  const oldTab = tabForCategory(old.category);
+  const problems = [];
+  const warnings = [];
+
+  if (old.status !== 'published') {
+    problems.push({
+      recipeId: String(old._id),
+      problem: `"${old.name}" is a draft, so there is nothing to take off the menu.`,
+      fix: `If Diana just wants the new dish live, publish_recipe ${next._id}. If the ids are wrong, get the live dish's id from get_menu.`,
+    });
+  }
+  problems.push(...(await publishProblems(next)).map((p) => ({ recipeId: String(next._id), ...p })));
+  if (newTab !== oldTab) {
+    const cross = {
+      problem: `"${next.name}" is in the ${TABS[newTab].label} tab and "${old.name}" is in ${TABS[oldTab].label}; a menu position does not carry across tabs.`,
+      fix: `If the new dish belongs in ${TABS[oldTab].label}, move it first with update_recipe (category). If replacing across tabs is really intended, call again with keepMenuPosition=false.`,
+    };
+    if (keepMenuPosition) problems.push(cross);
+    else warnings.push(`${cross.problem} Replacing across tabs anyway, as asked.`);
+  } else if (sazon.eligibleOf(next).slice().sort().join() !== sazon.eligibleOf(old).slice().sort().join()) {
+    warnings.push(`Slot eligibility changes: "${old.name}" filled ${sazon.eligibleOf(old).join('/')}, "${next.name}" fills ${sazon.eligibleOf(next).join('/')}. Adjust with update_recipe (eligibleCategories) if that is not intended.`);
+  }
+  if (next.status === 'published') warnings.push(`"${next.name}" is already on the menu; replacing only takes "${old.name}" off${keepMenuPosition ? ' and moves the new dish into its position' : ''}.`);
+  if (!sazon.photoUrlFor(next)) warnings.push(`"${next.name}" has no photo — add one with ${PHOTO_TOOL}. The old dish's photo is not carried over.`);
+  warnings.push(...recipeWarnings(next));
+
+  const carry = Boolean(keepMenuPosition && newTab === oldTab && old.sortOrder != null);
+  const position = {
+    keepMenuPosition,
+    carriedSortOrder: carry ? old.sortOrder : null,
+    note: carry
+      ? `The new dish takes sortOrder ${old.sortOrder} in ${TABS[newTab].label}; the old dish's position is cleared so a later republish does not tie with it.`
+      : !keepMenuPosition ? 'Positions left as they are.'
+        : newTab !== oldTab ? 'No position carried across tabs.'
+          : `"${old.name}" had no explicit menu position (alphabetical tail), so there is nothing to carry; reorder_menu can place the new dish.`,
+  };
+  const impact = {
+    ...(await referenceCounts(old)),
+    note: 'Day-plan snapshots keep the old dish exactly as clients chose it. Planner selections of the old dish will show as no longer on the menu and will not be shopped; they are not repointed at the new dish.',
+  };
+  const base = {
+    dryRun, canApply: !problems.length, problems, warnings, position, impact,
+    newRecipe: await lifecycleRow(next), oldRecipe: await lifecycleRow(old),
+  };
+  if (dryRun) {
+    return { ...base, applied: false,
+      applyMethod: 'One Mongo transaction where the deployment supports it (replica set); otherwise publish-new-then-unpublish-old with a rollback attempt, so the menu briefly has both dishes, never neither.',
+      note: problems.length
+        ? 'Nothing was written, and this cannot be applied until the problems are fixed.'
+        : `Nothing was written. Show Diana this preview; when she agrees, call replace_recipe again with dryRun=false. "${old.name}" stays as a draft — nothing is deleted.` };
+  }
+  if (problems.length) {
+    return { ...base, applied: false,
+      note: 'Nothing was applied because of the problems above — fix them and rerun, so the menu never half-changes.' };
+  }
+
+  const newSet = { status: 'published', ...(carry ? { sortOrder: old.sortOrder } : {}) };
+  const oldSet = { status: 'draft', ...(carry ? { sortOrder: null } : {}) };
+  // Status-guarded writes: a concurrent publish/unpublish loses cleanly
+  // instead of being overwritten.
+  const write = async (raw, set, session) => (await CoachRecipe.updateOne(
+    { _id: raw._id, status: raw.status }, { $set: set }, session ? { session } : {}
+  )).matchedCount;
+
+  let applyMethod = 'transaction';
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      if (!await write(next, newSet, session)) throw changedUnderUs(next, 'replace_recipe');
+      if (!await write(old, oldSet, session)) throw changedUnderUs(old, 'replace_recipe');
+    });
+  } catch (err) {
+    const unsupported = err?.code === 20
+      || /Transaction numbers are only allowed|transactions are not supported|replica set member or mongos/i.test(err?.message || '');
+    if (!unsupported) throw err;
+    // Standalone Mongo (local/tests): the transaction wrote nothing. Publish
+    // the new dish first, then unpublish the old; on any failure of the
+    // second write, put the new dish back exactly as it was.
+    applyMethod = 'ordered_publish_then_unpublish_with_rollback';
+    if (!await write(next, newSet)) throw changedUnderUs(next, 'replace_recipe');
+    let secondError = null;
+    try {
+      if (!await write(old, oldSet)) secondError = changedUnderUs(old, 'replace_recipe');
+    } catch (e) { secondError = e; }
+    if (secondError) {
+      const rolledBack = await CoachRecipe.updateOne(
+        { _id: next._id }, { $set: { status: next.status, sortOrder: next.sortOrder ?? null } }
+      ).then((r) => r.matchedCount > 0).catch(() => false);
+      if (!rolledBack) {
+        throw new ToolError('partial_failure',
+          `"${next.name}" was published but "${old.name}" could not be taken off and the rollback also failed, so both may be on the menu. Check get_menu, then unpublish_recipe ${old._id} to finish the replace.`,
+          { newRecipeId: String(next._id), oldRecipeId: String(old._id) });
+      }
+      if (secondError instanceof ToolError) throw secondError;
+      throw new ToolError('replace_failed',
+        `Replacing failed (${secondError.message}); "${next.name}" was put back as it was and the menu is unchanged. Try replace_recipe again.`,
+        { newRecipeId: String(next._id), oldRecipeId: String(old._id) });
+    }
+  } finally {
+    await session.endSession().catch(() => {});
+  }
+
+  const menus = { [newTab]: (await getMenu({ tab: newTab })).tabs[newTab] };
+  if (oldTab !== newTab) menus[oldTab] = (await getMenu({ tab: oldTab })).tabs[oldTab];
+  return {
+    ...base, applied: true, applyMethod,
+    newRecipe: await lifecycleRow(await CoachRecipe.findById(next._id).lean()),
+    oldRecipe: await lifecycleRow(await CoachRecipe.findById(old._id).lean()),
+    menus,
+    note: `"${next.name}" is on the ${TABS[newTab].label} menu and "${old.name}" is off it, kept as a draft (delete_draft_recipe can remove it for good if Diana wants). Days clients already planned keep their snapshot.`,
+  };
+}
+
+/**
+ * Draft copy of any recipe — the safe way to rework a live dish. Content is
+ * copied whole (ingredient provenance, scale bounds, purchase forms,
+ * servings, eligibility), so scaling and groceries behave identically.
+ * NOT copied: status (always draft), sortOrder, externalId (unique, and it
+ * keys the static book photo), the book provenance (source/statedMacros/
+ * variance/reviewFlags — the copy is Diana's derivative, not the printed
+ * recipe), and the photo. A photo is never shared by reference: replacing
+ * or deleting either recipe deletes its GridFS file unconditionally
+ * (sazonRoutes), which would break the other dish's photo.
+ */
+async function duplicateRecipe(coachId, { recipeId, name }) {
+  const raw = await rawById(recipeId);
+  let copyName = String(name || '').trim();
+  if (!copyName) {
+    const taken = new Set((await CoachRecipe.find({ coachId }).select('name').lean())
+      .map((r) => r.name.toLowerCase()));
+    copyName = `${raw.name} (copy)`;
+    for (let n = 2; taken.has(copyName.toLowerCase()); n += 1) copyName = `${raw.name} (copy ${n})`;
+  }
+  const doc = {
+    coachId, name: copyName, status: 'draft',
+    externalId: null, sortOrder: null,
+    photoFileId: null, photoContentType: null, photoIsCoachUpload: null,
+  };
+  for (const field of ['description', 'category', 'prepTimeMinutes', 'cookTimeMinutes',
+    'instructions', 'ingredients', 'eligibleCategories', 'tags', 'alcohol',
+    'servingsMade', 'servingDefinition', 'unquantifiedIngredients']) {
+    if (raw[field] !== undefined) doc[field] = raw[field];
+  }
+  const created = await CoachRecipe.create(doc);
+  const copy = await CoachRecipe.findById(created._id).lean();
+  const problems = await publishProblems(copy);
+  let recipe;
+  try { recipe = await present(copy); } catch (_) { recipe = await lifecycleRow(copy); }
+  return {
+    recipe,
+    duplicatedFrom: { id: String(raw._id), name: raw.name, status: raw.status },
+    publishProblems: problems,
+    warnings: recipeWarnings(copy),
+    photoCopied: false,
+    note: `Draft copy — clients cannot see it and "${raw.name}" is untouched. The photo was not copied (a shared photo file would break when either dish's photo changes); add one with ${PHOTO_TOOL}. Edit with update_recipe, then publish_recipe, or replace_recipe to swap it in for the original.`,
+  };
+}
+
+/**
+ * Delete a DRAFT for good. Published recipes are refused, and so are
+ * starting-menu (book) recipes in any status: the menu seed re-creates a
+ * missing book recipe on the next cold start / coach login — published, if
+ * that is how the book has it — so unpublishing is the permanent way off
+ * the menu for those. Client references do not block a draft delete: day
+ * snapshots are self-contained, and planner selections of an off-menu
+ * recipe already show as unavailable; the counts are reported, and no
+ * client record is rewritten.
+ */
+async function deleteDraftRecipe({ recipeId }) {
+  const raw = await rawById(recipeId);
+  if (raw.externalId) {
+    // Lazy: menuData pulls in the whole book JSON; only this path needs it.
+    const { MENU } = require('../data/menu/menuData');
+    if (MENU.some((r) => r.sourceId === raw.externalId)) {
+      throw new ToolError('conflict',
+        `"${raw.name}" is a starting-menu book recipe and cannot be deleted — the menu seed would re-create it on the next restart. unpublish_recipe takes it off the menu permanently, and replace_recipe swaps a new dish into its place.`,
+        { recipeId: String(raw._id), externalId: raw.externalId });
+    }
+  }
+  if (raw.status === 'published') {
+    throw new ToolError('conflict',
+      `"${raw.name}" is ON the ${TABS[tabForCategory(raw.category)].label} menu, so it was not deleted. If Diana is swapping in a new dish, use replace_recipe. If it should simply go, unpublish_recipe it first, then delete_draft_recipe.`,
+      { recipeId: String(raw._id) });
+  }
+  const references = await referenceCounts(raw);
+  const deleted = await CoachRecipe.findOneAndDelete({ _id: raw._id, status: 'draft' }).lean();
+  if (!deleted) throw changedUnderUs(raw, 'delete_draft_recipe');
+
+  const photo = { hadPhoto: Boolean(raw.photoFileId), gridFsFileDeleted: false };
+  if (raw.photoFileId) {
+    const others = await CoachRecipe.countDocuments({ photoFileId: raw.photoFileId });
+    if (others) photo.note = 'Photo file kept: another recipe still references it.';
+    else if (mongoose.connection.db) {
+      try {
+        await new GridFSBucket(mongoose.connection.db).delete(new mongoose.Types.ObjectId(raw.photoFileId));
+        photo.gridFsFileDeleted = true;
+      } catch (_) { photo.note = 'Recipe deleted; its photo file could not be cleaned up and is orphaned in GridFS.'; }
+    }
+  }
+  return {
+    deleted: true,
+    recipe: { id: String(raw._id), name: raw.name, category: raw.category, externalId: raw.externalId || null },
+    references, photo,
+    note: 'Draft deleted for good. Day-plan snapshots clients already chose keep their own copy of the dish; nothing a client planned was rewritten.',
+  };
+}
+
+// ── add_recipe: one call, ingredients by name or foodId ──────────────────────
+
+const stem = (t) => (t.length > 4 && t.endsWith('ies') ? `${t.slice(0, -3)}y`
+  : t.length > 3 && t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : t);
+const tokensOf = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean).map(stem);
+
+const UNIT_SYNONYMS = {
+  gram: 'g', grams: 'g', milliliter: 'ml', milliliters: 'ml', millilitre: 'ml', millilitres: 'ml',
+  ounce: 'oz', ounces: 'oz', pieces: 'piece', slices: 'slice', servings: 'serving', cloves: 'clove',
+};
+const canonicalUnit = (u) => {
+  const k = String(u || '').trim().toLowerCase();
+  return UNIT_SYNONYMS[k] || k;
+};
+
+const foodCandidate = (f) => ({
+  foodId: f.gsId, name: f.name, brand: f.brand || '',
+  servingSize: f.servingSize, servingUnit: f.servingUnit, servingNote: f.servingNote || '',
+  macrosPerServing: { calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat },
+});
+
+/** Name/alias match score. Exact 100; a phrase inside a longer name ~80;
+ * all query words present ~68; partial words below that. Raw vs cooked
+ * variants of one food score alike ON PURPOSE — that tie is ambiguity to
+ * report, never a guess, because the macros differ. */
+function scoreFood(queryTokens, food) {
+  const query = queryTokens.join(' ');
+  let best = { score: 0, matchedBy: null };
+  for (const [text, kind] of [[food.name, 'name'], ...(food.aliases || []).map((a) => [a, 'alias'])]) {
+    const tokens = tokensOf(text);
+    if (!tokens.length) continue;
+    const norm = tokens.join(' ');
+    const extra = Math.abs(tokens.length - queryTokens.length);
+    let score = 0; let matchedBy = null;
+    if (norm === query) { score = 100; matchedBy = `exact_${kind}`; }
+    else if (norm.includes(query) || query.includes(norm)) { score = 80 - Math.min(12, extra * 3); matchedBy = `close_${kind}`; }
+    else {
+      const have = new Set(tokens);
+      const matched = queryTokens.filter((t) => have.has(t)).length;
+      if (matched === queryTokens.length) { score = 68 - Math.min(12, extra * 3); matchedBy = `close_${kind}`; }
+      else if (matched) score = Math.round(45 * (matched / queryTokens.length));
+    }
+    if (score > best.score) best = { score, matchedBy };
+  }
+  return best;
+}
+
+/**
+ * Resolve [{foodId?|name?, amount, unit?, tag}] against the food database
+ * in one pass. The existing coach search is substring-only ("cooked chicken
+ * breast" misses "Chicken Breast, Cooked"), so like ingredients.js this
+ * loads the active foods once and scores them. Auto-resolve only a clear
+ * winner (score >= 65 and >= 10 ahead of the runner-up); everything else
+ * comes back unresolved with candidates and the next tool.
+ */
+async function resolveIngredients(ingredients) {
+  const givenIds = ingredients.map((i) => i.foodId).filter(Boolean);
+  const byId = new Map((givenIds.length
+    ? await GetSparkdFood.find({ gsId: { $in: givenIds } }).lean() : []).map((f) => [f.gsId, f]));
+  const pool = ingredients.some((i) => !i.foodId && i.name)
+    ? await GetSparkdFood.find({ isActive: true }).lean() : [];
+  const resolved = []; const unresolved = [];
+
+  ingredients.forEach((ing, index) => {
+    const input = { foodId: ing.foodId || null, name: ing.name || null, amount: ing.amount, unit: ing.unit || null, tag: ing.tag };
+    const fail = (status, problem, nextStep, extra = {}) => unresolved.push({ index, input, status, problem, nextStep, ...extra });
+    if (!Number.isFinite(Number(ing.amount)) || Number(ing.amount) <= 0) {
+      return fail('invalid_amount', `ingredients[${index}] needs a positive amount (got ${ing.amount}).`,
+        'Set the base amount for one serving, in the food\'s servingUnit, and call add_recipe again.');
+    }
+    let food = null; let matchedBy = null;
+    if (ing.foodId) {
+      food = byId.get(ing.foodId); matchedBy = 'foodId';
+      if (!food) {
+        return fail('unknown_food_id', `ingredients[${index}].foodId "${ing.foodId}" is not in the food database.`,
+          `search_foods for a real foodId (never invent one), pass the ingredient by name instead, or add the food with ${CREATE_INGREDIENT_TOOL}.`);
+      }
+      if (food.isActive === false) {
+        return fail('inactive', `ingredients[${index}] "${food.name}" (${ing.foodId}) is inactive and cannot be used.`,
+          `Swap in an active equivalent from search_foods, or add the food fresh with ${CREATE_INGREDIENT_TOOL}.`, { food: foodCandidate(food) });
+      }
+    } else if (ing.name) {
+      const queryTokens = tokensOf(ing.name);
+      const scored = pool.map((f) => ({ food: f, ...scoreFood(queryTokens, f) }))
+        .filter((x) => x.score >= 30)
+        .sort((a, b) => b.score - a.score || a.food.name.localeCompare(b.food.name));
+      const [top, second] = scored;
+      if (top && top.score >= 65 && (!second || top.score - second.score >= 10)) {
+        food = top.food; matchedBy = top.matchedBy;
+      } else if (top && top.score >= 45) {
+        return fail('ambiguous',
+          `ingredients[${index}] "${ing.name}" could be more than one food (raw vs cooked and brand variants have different macros), so nothing was guessed.`,
+          'Pick the right candidate with Diana and call add_recipe again with its foodId.',
+          { candidates: scored.slice(0, 5).map((x) => foodCandidate(x.food)) });
+      } else {
+        return fail('unmatched', `ingredients[${index}] "${ing.name}" is not in the food database.`,
+          `Add it with ${CREATE_INGREDIENT_TOOL} (real label/USDA macros, never invented), then call add_recipe again — or try search_foods with different wording first.`,
+          scored.length ? { candidates: scored.slice(0, 5).map((x) => foodCandidate(x.food)) } : {});
+      }
+    } else {
+      return fail('missing_reference', `ingredients[${index}] has neither foodId nor name.`,
+        'Give a foodId from search_foods or the ingredient name as Diana wrote it.');
+    }
+    if (ing.unit && canonicalUnit(ing.unit) !== canonicalUnit(food.servingUnit)) {
+      return fail('unit_mismatch',
+        `ingredients[${index}] "${food.name}" is measured in ${food.servingUnit} (one serving ${food.servingSize} ${food.servingUnit}${food.servingNote ? `, ${food.servingNote}` : ''}), but amount ${ing.amount} was given in ${ing.unit}. Amounts are never silently converted.`,
+        `Convert the amount to ${food.servingUnit} yourself and call add_recipe again (get_food ${food.gsId} has the serving detail), or drop unit if the amount is already in ${food.servingUnit}.`,
+        { food: foodCandidate(food) });
+    }
+    resolved.push({
+      index, input, foodId: food.gsId, name: food.name, matchedBy,
+      amount: Number(ing.amount), unit: food.servingUnit, tag: ing.tag || 'fixed',
+    });
+  });
+  return { resolved, unresolved };
+}
+
+const NAME_STOPWORDS = new Set(['with', 'and', 'the', 'a', 'of', 'in', 'de', 'con', 'y']);
+/** Live/draft dishes whose names overlap — "Korean BBQ Chicken Sliders" vs
+ * the live "BBQ Chicken Sliders with Cabbage Slaw" must surface BEFORE a
+ * duplicate lands on the menu, with replace_recipe as the obvious next step. */
+async function similarRecipes(name) {
+  const mine = new Set(tokensOf(name).filter((t) => !NAME_STOPWORDS.has(t)));
+  if (!mine.size) return [];
+  const all = await CoachRecipe.find({}).select('name category status').lean();
+  return all.map((r) => {
+    const theirs = new Set(tokensOf(r.name).filter((t) => !NAME_STOPWORDS.has(t)));
+    const shared = [...mine].filter((t) => theirs.has(t)).length;
+    const similarity = shared / new Set([...mine, ...theirs]).size;
+    return { r, similarity };
+  }).filter((x) => x.similarity >= 0.5)
+    .sort((a, b) => b.similarity - a.similarity).slice(0, 3)
+    .map(({ r, similarity }) => ({
+      id: String(r._id), name: r.name, category: r.category, status: r.status,
+      onMenu: r.status === 'published', similarity: Math.round(similarity * 100) / 100,
+    }));
+}
+
+/**
+ * The few-calls path Diana actually asks for: one recipe, ingredients by
+ * foodId OR by name, created as a draft (published only when publish=true,
+ * which means Diana explicitly said put it on the menu). Unresolved
+ * ingredients write NOTHING by default and come back with candidates and
+ * the next tool per ingredient; allowPartial=true drafts what resolved and
+ * never publishes a partial recipe. Returns server-computed macros,
+ * warnings, grocery completeness and similar existing dishes.
+ */
+async function addRecipe(coachId, { recipe, externalId, publish = false, allowPartial = false }) {
+  if (!recipe?.ingredients?.length) {
+    throw invalid('recipe.ingredients needs at least one ingredient ({foodId or name, amount, tag}).', { field: 'recipe.ingredients' });
+  }
+  const { resolved, unresolved } = await resolveIngredients(recipe.ingredients);
+  const similar = await similarRecipes(recipe.name);
+  const similarNote = similar.length
+    ? `Similar dish already exists: ${similar.map((x) => `"${x.name}" (${x.onMenu ? 'ON the menu' : 'draft'}, ${x.id})`).join('; ')}. If Diana means this to take its place, use replace_recipe instead of leaving both live.`
+    : null;
+  if (unresolved.length && (!allowPartial || !resolved.length)) {
+    return {
+      created: false, published: false,
+      resolvedIngredients: resolved, unresolvedIngredients: unresolved, similarRecipes: similar,
+      note: `Nothing was written: ${unresolved.length} ingredient(s) need a decision first (each says its next step). Resolve them and call add_recipe again${resolved.length ? ', or pass allowPartial=true to draft only what resolved' : ''}.${similarNote ? ` ${similarNote}` : ''}`,
+    };
+  }
+
+  const clean = {
+    ...recipe,
+    ingredients: resolved.map((r) => ({ foodId: r.foodId, amount: r.amount, tag: r.tag })),
+  };
+  const out = await createRecipeDraft(coachId, { recipe: clean, externalId });
+  if (!out.created) {
+    return {
+      created: false, existing: true, published: false, recipe: out.recipe,
+      resolvedIngredients: resolved, unresolvedIngredients: unresolved, similarRecipes: similar,
+      note: `externalId "${externalId}" already exists, so the existing recipe is returned unchanged — this call's content was NOT written and nothing was published. Check it with get_recipe; update_recipe to change it, publish_recipe to put it on the menu.`,
+    };
+  }
+
+  const completeness = await ingredientsSvc.validateCompleteness(resolved.map((r) => r.foodId));
+  const warnings = [...recipeWarnings(clean),
+    ...(unresolved.length ? [`Partial draft: ${unresolved.length} ingredient(s) were left out (${unresolved.map((u) => u.input.name || u.input.foodId).join(', ')}). Add them with update_recipe once resolved; a partial recipe is never published by add_recipe.`] : []),
+    ...(similarNote ? [similarNote] : [])];
+  let recipeOut = out.recipe; let published = false; let publishError = null;
+  if (publish && !unresolved.length) {
+    try {
+      recipeOut = (await publishRecipe({ recipeId: out.recipe.id })).recipe;
+      published = true;
+    } catch (err) {
+      const toolErr = toToolError(err);
+      if (!toolErr) throw err;
+      publishError = errorPayload(toolErr).error;
+      warnings.push('The draft was created but publishing was refused — see publishError for the fix, then publish_recipe.');
+    }
+  }
+  return {
+    created: true, published, recipe: recipeOut, baseMacros: recipeOut.macros,
+    resolvedIngredients: resolved, unresolvedIngredients: unresolved, similarRecipes: similar,
+    completeness: {
+      complete: completeness.complete, gramsOnly: completeness.gramsOnly,
+      issues: completeness.ingredients.flatMap((i) => i.issues.map((x) => `${i.name || i.foodId}: ${x}`)),
+      note: completeness.note,
+    },
+    warnings,
+    ...(publishError ? { publishError } : {}),
+    note: published
+      ? `On the ${TABS[tabForCategory(recipeOut.category)].label} menu now. Add a photo with ${PHOTO_TOOL} if Diana has one.`
+      : `Draft — clients cannot see it. Add a photo with ${PHOTO_TOOL} if wanted, then publish_recipe when Diana agrees${similar.some((x) => x.onMenu) ? ', or replace_recipe if it takes the similar live dish\'s place' : ''}.`,
+  };
+}
+
 module.exports = {
   TABS, tabForCategory, menuOrder, EXAMPLE_TARGETS, EXAMPLE_COUNTS,
   getMenu, searchFoods, getFood, validateRecipe, getRecipe, listRecipes,
   createRecipeDraft, updateRecipe, previewScaling, publishRecipe,
   unpublishRecipe, reorderMenu, updateMenu, importRecipes,
+  replaceRecipe, duplicateRecipe, deleteDraftRecipe, addRecipe, publishProblems,
 };

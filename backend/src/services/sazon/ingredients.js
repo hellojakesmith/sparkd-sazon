@@ -73,10 +73,10 @@ async function upsertIngredientCatalog(body = {}) {
 /** What is missing before a recipe's ingredients shop well. */
 async function validateCompleteness(foodIds = []) {
   const ids = [...new Set(foodIds)];
-  const [cats, foods] = await Promise.all([
-    catalogWithPurchases(ids),
-    GetSparkdFood.find({ gsId: { $in: ids } }).lean(),
-  ]);
+  const cats = await catalogWithPurchases(ids);
+  // Purchase foods too: groceries aggregate on the store form, so its unit
+  // is the one a package has to fit.
+  const foods = await GetSparkdFood.find({ gsId: { $in: [...new Set([...ids, ...cats.keys()])] } }).lean();
   const foodMap = new Map(foods.map((f) => [f.gsId, f]));
   const rows = ids.map((id) => {
     const cat = cats.get(id);
@@ -84,8 +84,16 @@ async function validateCompleteness(foodIds = []) {
     const issues = [];
     if (!foodMap.has(id)) issues.push('unknown food');
     if (!cat) issues.push('no canonical catalog row (grams-only groceries)');
-    else if (!cat.groceryExclude && !cat.packages?.length && !purchaseCat?.packages?.length) {
-      issues.push('no retail package (grams-only groceries)');
+    else if (!cat.groceryExclude) {
+      // A package row is not enough: grocery math reads netGrams for g,
+      // netMl for ml, unitsPerPackage for a count (packageFor), so a pack
+      // of 4 on a gram food shops as grams-only and must say so.
+      const shopCat = purchaseCat || cat;
+      const shopUnit = foodMap.get(cat.purchase?.foodId || id)?.servingUnit;
+      if (!shopCat.packages?.length) issues.push('no retail package (grams-only groceries)');
+      else if (shopUnit && !packageFor(1, shopUnit, shopCat)) {
+        issues.push(`retail package has no usable size for a food measured in ${shopUnit} (grams-only groceries)`);
+      }
     }
     return { foodId: id, name: foodMap.get(id)?.name || null, ...completenessOf(cat), issues };
   });

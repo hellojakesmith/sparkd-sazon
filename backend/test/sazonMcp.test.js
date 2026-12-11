@@ -156,17 +156,20 @@ maybe('protocol: tools, resources, prompts, instructions', async () => {
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
-    'clients_needing_attention', 'create_coupon', 'create_recipe_draft',
-    'deactivate_coupon', 'get_client_days', 'get_client_progress',
-    'get_client_summary', 'get_food', 'get_menu', 'get_menu_analytics',
-    'get_recipe', 'get_user_overview', 'import_recipes', 'list_clients',
-    'list_coupon_redemptions', 'list_coupons', 'list_recipes',
-    'preview_recipe_scaling', 'publish_recipe', 'reorder_menu', 'search_foods',
-    'search_ingredients', 'unpublish_recipe', 'update_coupon', 'update_menu',
-    'update_recipe', 'upsert_ingredient_catalog',
-    'validate_ingredient_completeness', 'validate_recipe',
+    'add_recipe', 'archive_food', 'clients_needing_attention', 'create_coupon',
+    'create_food', 'create_ingredient', 'create_recipe_draft', 'create_recipe_photo_upload_url',
+    'deactivate_coupon', 'delete_draft_recipe', 'duplicate_recipe', 'get_client_days',
+    'get_client_progress', 'get_client_summary', 'get_food', 'get_menu',
+    'get_menu_analytics', 'get_recipe', 'get_user_overview', 'import_recipes',
+    'list_clients', 'list_coupon_redemptions', 'list_coupons', 'list_recipes',
+    'preview_recipe_scaling', 'publish_recipe', 'remove_recipe_photo', 'reorder_menu',
+    'replace_recipe', 'search_foods', 'search_ingredients', 'unpublish_recipe',
+    'update_coupon', 'update_food', 'update_menu', 'update_recipe',
+    'upload_recipe_photo_base64', 'upload_recipe_photo_from_url', 'upsert_ingredient_catalog', 'validate_ingredient_completeness',
+    'validate_recipe',
   ]);
-  assert.ok(!names.some((n) => n.includes('delete')));
+  // Only a draft can be deleted; no published/book/client delete tool exists.
+  assert.deepEqual(names.filter((n) => n.includes('delete')), ['delete_draft_recipe']);
   const { resources } = await client.listResources();
   assert.deepEqual(resources.map((r) => r.uri).sort(), ['sazon://coach/guide', 'sazon://coach/schema']);
   const guide = await client.readResource({ uri: 'sazon://coach/guide' });
@@ -403,7 +406,7 @@ maybe('stdio smoke: same server, local transport', async () => {
     stderr: 'pipe',
   }));
   try {
-    assert.equal((await stdio.listTools()).tools.length, 29);
+    assert.equal((await stdio.listTools()).tools.length, 41);
     const res = await stdio.callTool({ name: 'get_menu', arguments: { tab: 'snacks' } });
     assert.equal(JSON.parse(res.content[0].text).tabs.snacks.onMenu.length, 1);
   } finally {
