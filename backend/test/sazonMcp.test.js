@@ -156,12 +156,14 @@ maybe('protocol: tools, resources, prompts, instructions', async () => {
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
-    'add_recipe', 'archive_food', 'clients_needing_attention', 'create_coupon',
-    'create_food', 'create_ingredient', 'create_recipe_draft', 'create_recipe_photo_upload_url',
+    'add_recipe', 'add_recipe_from_screenshot', 'archive_food', 'clients_needing_attention', 'create_coupon',
+    'create_food', 'create_ingredient', 'create_recipe_draft', 'create_recipe_photo_upload_link',
+    'create_recipe_photo_upload_url',
     'deactivate_coupon', 'delete_draft_recipe', 'duplicate_recipe', 'get_client_days',
     'get_client_progress', 'get_client_summary', 'get_food', 'get_menu',
-    'get_menu_analytics', 'get_recipe', 'get_user_overview', 'import_recipes',
-    'list_clients', 'list_coupon_redemptions', 'list_coupons', 'list_recipes',
+    'get_menu_analytics', 'get_recipe', 'get_recipe_photo_status', 'get_user_overview',
+    'import_recipes', 'list_clients', 'list_coupon_redemptions', 'list_coupons',
+    'list_recipes', 'lookup_branded_food',
     'preview_recipe_scaling', 'publish_recipe', 'remove_recipe_photo', 'reorder_menu',
     'replace_recipe', 'search_foods', 'search_ingredients', 'unpublish_recipe',
     'update_coupon', 'update_food', 'update_menu', 'update_recipe',
@@ -358,7 +360,7 @@ maybe('insights reconcile, demo excluded, bounds, pagination, no secrets', async
   assert.equal(progress.weeklyBuckets[0].activeDays, 2);
   assert.match(progress.note, /calculator body stats .* never read here/);
   assert.equal(summary.setup.targetsSource, 'coach');
-  assert.deepEqual(progress.planner.byHorizonDays, { 1: 0, 7: 1, 30: 0 });
+  assert.deepEqual(progress.planner.byHorizonDays, { 1: 0, 3: 0, 7: 1 });
 
   const analytics = await ok('get_menu_analytics', RANGE);
   assert.equal(analytics.totalPicks, 5); // demo pick excluded
@@ -406,7 +408,7 @@ maybe('stdio smoke: same server, local transport', async () => {
     stderr: 'pipe',
   }));
   try {
-    assert.equal((await stdio.listTools()).tools.length, 41);
+    assert.equal((await stdio.listTools()).tools.length, 45);
     const res = await stdio.callTool({ name: 'get_menu', arguments: { tab: 'snacks' } });
     assert.equal(JSON.parse(res.content[0].text).tabs.snacks.onMenu.length, 1);
   } finally {

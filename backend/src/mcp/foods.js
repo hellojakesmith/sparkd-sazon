@@ -48,7 +48,10 @@ const CATALOG_FIELDS = ['aisle', 'state', 'defaultRole', 'nutritionSource', 'con
 
 const presentFood = (f) => ({
   foodId: f.gsId, name: f.name, brand: f.brand || '', aliases: f.aliases || [],
-  calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat,
+  // A missing label value is null, never the stored placeholder 0.
+  ...Object.fromEntries(LABEL_FIELDS.map((k) => [k, (f.missingNutritionFields || []).includes(k) ? null : f[k]])),
+  nutritionIncomplete: f.nutritionIncomplete === true,
+  ...((f.missingNutritionFields || []).length ? { missingNutritionFields: f.missingNutritionFields } : {}),
   fiber: f.fiber || 0, sugar: f.sugar || 0, sodium: f.sodium || 0,
   servingSize: f.servingSize, servingUnit: f.servingUnit, servingNote: f.servingNote || '',
   category: f.category || null, barcode: f.barcode || null,
@@ -84,20 +87,32 @@ function normalizeBarcode(barcode) {
  * once, not once per field. The zod schema should leave these optional so
  * this message — not a generic schema error — is what Claude sees.
  */
-function assertLabel(args) {
+function assertLabel(args, { knownMissing = null } = {}) {
   const missing = [];
   if (!String(args.name || '').trim()) missing.push('name');
-  for (const k of LABEL_FIELDS) if (args[k] === undefined || args[k] === null) missing.push(k);
+  for (const k of LABEL_FIELDS) {
+    if (knownMissing ? knownMissing.includes(k) : args[k] === undefined || args[k] === null) missing.push(k);
+  }
   if (args.servingSize === undefined || args.servingSize === null) missing.push('servingSize');
   if (!String(args.servingUnit || '').trim()) missing.push('servingUnit');
-  if (missing.length) {
+  const missingMacros = missing.filter((k) => LABEL_FIELDS.includes(k));
+  // allowIncomplete is the "keep moving" path, after lookup_branded_food
+  // came up empty: name + a real serving + whatever is known (a photo of a
+  // bag on a scale may state no macros at all), the rest flagged missing.
+  // It never waives the serving — a recipe amount has to mean something.
+  const incompleteOk = args.allowIncomplete === true && missingMacros.length
+    && !missing.some((k) => !LABEL_FIELDS.includes(k));
+  if (missing.length && !incompleteOk) {
     throw invalid(
       `Cannot add "${String(args.name || '').trim() || 'this food'}" yet — missing: ${missing.join(', ')}. `
-      + 'Ask Diana for the label values (calories, protein, TOTAL carbs — not net carbs — and fat, per serving, '
-      + 'and what one serving is, e.g. 1 bun or 100 g), or ask her for a photo of the nutrition label and read it '
-      + 'from that. Do not estimate macros from a similar food or work them out from calories alone, and do not '
-      + 'send her to the control panel: once she gives you the label, call this tool again with it.',
-      { field: missing[0], missing, nextStep: 'ask Diana for the label nutrition or a label photo, then retry' }
+      + 'First try lookup_branded_food (barcode or brand + name) if you have not: it checks the app, Open Food '
+      + 'Facts and USDA, and a complete match only needs Diana\'s quick yes. Truly not found? Ask Diana for the label '
+      + 'values (calories, protein, TOTAL carbs — not net carbs — and fat, per serving, and what one serving is, '
+      + 'e.g. 1 bun or 100 g), or a photo of the nutrition label. If she only knows some values and wants to keep '
+      + 'moving, call again with allowIncomplete=true plus the serving: the recipe drafts fine, publishing stays '
+      + 'blocked until the label is complete. Do not estimate macros from a similar food or work them out from '
+      + 'calories alone, and do not send her to the control panel.',
+      { field: missing[0], missing, nextStep: 'lookup_branded_food first; if not found, ask Diana for the label or retry with allowIncomplete=true and the serving' }
     );
   }
   for (const k of [...LABEL_FIELDS, ...OPTIONAL_NUTRITION]) {
@@ -109,6 +124,7 @@ function assertLabel(args) {
     throw invalid(`servingSize must be positive (got ${args.servingSize}) — e.g. 1 with servingUnit "bun", or 100 with "g".`,
       { field: 'servingSize' });
   }
+  return missingMacros;
 }
 
 /**
@@ -120,6 +136,11 @@ function assertLabel(args) {
  */
 function labelWarnings(f) {
   const warnings = [];
+  if ((f.missingNutritionFields || []).length) {
+    warnings.push(`Incomplete label — still missing ${f.missingNutritionFields.join(', ')}. Nothing was estimated: `
+      + 'recipes using this food stay drafts with incomplete macros, and publishing is blocked until update_food fills these in.');
+    return warnings;
+  }
   const { calories, protein, carbs, fat } = f;
   const fiber = f.fiber || 0;
   if (fiber > carbs) {
@@ -167,13 +188,16 @@ function labelWarnings(f) {
 const cleanAliases = (aliases, name) => [...new Set((aliases || [])
   .map((a) => String(a).trim()).filter((a) => a && normKey(a) !== normKey(name)))];
 
-function foodDoc(args) {
+function foodDoc(args, missingMacros = LABEL_FIELDS.filter((k) => args[k] === undefined || args[k] === null)) {
   const name = String(args.name).trim();
   return {
+    nutritionIncomplete: missingMacros.length > 0,
+    missingNutritionFields: missingMacros,
     name,
     brand: String(args.brand || '').trim(),
     aliases: cleanAliases(args.aliases, name),
-    calories: args.calories, protein: args.protein, carbs: args.carbs, fat: args.fat,
+    // Missing macros: placeholder 0 for the schema; missingNutritionFields is the truth.
+    ...Object.fromEntries(LABEL_FIELDS.map((k) => [k, args[k] ?? 0])),
     fiber: args.fiber || 0, sugar: args.sugar || 0, sodium: args.sodium || 0,
     servingSize: args.servingSize, servingUnit: normalizeUnit(args.servingUnit),
     servingNote: String(args.servingNote || '').trim(),
@@ -213,8 +237,7 @@ const labelDifferences = (doc, existing) => [...LABEL_FIELDS, 'servingSize', 'se
  */
 async function createFood(coachId, args = {}) {
   void coachId; // global collection; the audit log records the coach
-  assertLabel(args);
-  const doc = foodDoc(args);
+  const doc = foodDoc(args, assertLabel(args));
   const warnings = labelWarnings(doc);
   const { byBarcode, exact, otherBrands } = await findDuplicates(doc);
   const existing = byBarcode || exact;
@@ -225,7 +248,20 @@ async function createFood(coachId, args = {}) {
       existing.isActive = true;
       reactivated = true;
     }
-    const differences = labelDifferences(doc, existing);
+    if (existing.nutritionIncomplete && !doc.nutritionIncomplete) {
+      // The label finally arrived for a draft food: fill it in, same foodId.
+      const set = { nutritionIncomplete: false, missingNutritionFields: [] };
+      for (const k of [...LABEL_FIELDS, ...OPTIONAL_NUTRITION, 'servingSize', 'servingUnit']) set[k] = doc[k];
+      const after = await GetSparkdFood.findOneAndUpdate(
+        { gsId: existing.gsId }, { $set: set }, { new: true, runValidators: true }
+      ).lean();
+      return {
+        created: false, existing: true, completedLabel: true, food: presentFood(after),
+        note: `Label completed for "${after.gsId}" — recipes using it can be published now.`,
+      };
+    }
+    const differences = labelDifferences(doc, existing)
+      .filter((d) => !(existing.missingNutritionFields || []).some((k) => d.startsWith(`${k}:`)));
     return {
       created: false, existing: true, ...(reactivated ? { reactivated: true } : {}),
       matchedBy: byBarcode ? 'barcode' : 'name+brand',
@@ -264,7 +300,11 @@ async function createFood(coachId, args = {}) {
     created: true,
     food: presentFood(created.toObject()),
     warnings,
-    note: `Added. Use foodId "${gsId}" in recipes — ingredient amounts are in ${doc.servingUnit} `
+    note: (doc.nutritionIncomplete
+      ? `Added as an INCOMPLETE draft food (missing ${doc.missingNutritionFields.join(', ')}; nothing estimated). `
+        + `Use foodId "${gsId}" in the recipe now — it drafts fine, and publishing stays blocked, naming what is `
+        + 'missing, until update_food completes the label. '
+      : `Added. Use foodId "${gsId}" in recipes — ingredient amounts are in ${doc.servingUnit} `)
       + `(label macros are per ${doc.servingSize} ${doc.servingUnit}). It has no shopping catalog yet, so groceries `
       + 'show the exact amount with no package; add one with create_ingredient (existing foodId + catalog) or '
       + 'upsert_ingredient_catalog if Diana knows the pack size.',
@@ -308,8 +348,14 @@ async function updateFood({ foodId, patch = {}, confirmServingChange = false } =
   if (set.servingUnit !== undefined) set.servingUnit = normalizeUnit(set.servingUnit);
   if (set.barcode !== undefined) set.barcode = normalizeBarcode(set.barcode);
   if (set.aliases !== undefined) set.aliases = cleanAliases(set.aliases, set.name || existing.name);
-  const merged = { ...existing, ...set };
-  assertLabel(merged); // a patch can never blank out the label
+  // An incomplete draft food is completed field by field: what the patch
+  // supplies stops being missing, the rest stays flagged (never 0-as-fact).
+  const stillMissing = (existing.missingNutritionFields || [])
+    .filter((k) => patch[k] === undefined || patch[k] === null);
+  set.nutritionIncomplete = stillMissing.length > 0;
+  set.missingNutritionFields = stillMissing;
+  const merged = { ...existing, ...set, allowIncomplete: stillMissing.length > 0 };
+  assertLabel(merged, { knownMissing: stillMissing }); // a patch can never blank out the label
   const warnings = labelWarnings(merged);
 
   const { byBarcode, exact } = await findDuplicates(merged, { excludeId: foodId });
@@ -344,6 +390,7 @@ async function updateFood({ foodId, patch = {}, confirmServingChange = false } =
   const published = usage.recipes.filter((r) => r.status === 'published');
   return {
     food: presentFood(after),
+    ...(existing.nutritionIncomplete && !after.nutritionIncomplete ? { completedLabel: true } : {}),
     seeded: after.source !== COACH_SOURCE,
     warnings,
     affectedRecipes: usage.recipes,
@@ -440,8 +487,7 @@ async function createIngredient(coachId, { foodId, food, catalog } = {}) {
         { field: 'foodId', foodId });
     }
   } else {
-    assertLabel(food); // fail on a missing label before touching the catalog
-    record = { ...foodDoc(food), gsId: null }; // provisional, for catalog checks
+    record = { ...foodDoc(food, assertLabel(food)), gsId: null }; // provisional, for catalog checks
   }
 
   const prepared = catalog ? await prepareCatalog(catalog, record) : { catalog: null, warnings: [] };

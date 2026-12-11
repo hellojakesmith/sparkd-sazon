@@ -47,7 +47,7 @@ function normaliseDocs(docs) {
 async function searchCollection(Model, query, limit) {
   // 1. Text search (fast, relevance-ranked)
   const textResults = await Model.find(
-    { $text: { $search: query }, isActive: true },
+    { $text: { $search: query }, isActive: true, nutritionIncomplete: { $ne: true } },
     { score: { $meta: 'textScore' } }
   )
     .sort({ score: { $meta: 'textScore' } })
@@ -62,7 +62,7 @@ async function searchCollection(Model, query, limit) {
 
   const regexResults = await Model.find({
     $or: [{ name: regex }, { aliases: regex }],
-    isActive: true,
+    isActive: true, nutritionIncomplete: { $ne: true },
   })
     .limit(limit)
     .lean();

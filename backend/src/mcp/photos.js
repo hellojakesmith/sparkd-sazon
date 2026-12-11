@@ -328,10 +328,10 @@ function uploadOrigin(baseUrl) {
  * { recipeId } (+ internal { baseUrl } override for tests/integration).
  * Returns the signed URL and copy-paste curl for POSIX and PowerShell.
  */
-async function createPhotoUploadUrl(coachId, { recipeId } = {}, { baseUrl } = {}) {
+async function createPhotoUploadUrl(coachId, { recipeId } = {}, { baseUrl, ttlSeconds = UPLOAD_URL_TTL_SECONDS } = {}) {
   const recipe = await recipeOr404(recipeId);
   const nonce = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + UPLOAD_URL_TTL_SECONDS * 1000);
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
   await PhotoUploadToken.create({
     nonceHash: nonceHashOf(nonce), coachId, recipeId: recipe._id, expiresAt,
   });
@@ -346,9 +346,11 @@ async function createPhotoUploadUrl(coachId, { recipeId } = {}, { baseUrl } = {}
     name: recipe.name,
     status: recipe.status,
     uploadUrl,
+    // The same one-time URL opened in a phone browser is a tap-to-upload page.
+    uploadPageUrl: uploadUrl,
     method: 'PUT',
     expiresAt: expiresAt.toISOString(),
-    expiresInSeconds: UPLOAD_URL_TTL_SECONDS,
+    expiresInSeconds: ttlSeconds,
     oneTime: true,
     maxBytes: MAX_PHOTO_BYTES,
     acceptedFormats: ACCEPTED_FORMATS,
@@ -362,7 +364,7 @@ async function createPhotoUploadUrl(coachId, { recipeId } = {}, { baseUrl } = {}
       `JPEG, PNG or WebP, at most ${MAX_PHOTO_BYTES} bytes. ${RESIZE_HINT}`,
       `Phone HEIC will be refused. ${CONVERT_HINT}`,
       'A 200 JSON response with "uploaded": true means the photo is on the recipe. A refused file (wrong format / too big) does NOT burn the URL — fix the file and curl again. A successful upload does: call this tool again for another photo.',
-      'The URL expires in 15 minutes and works for this one recipe only. Treat it like a password until used: do not post it anywhere.',
+      `The URL expires in ${Math.round(ttlSeconds / 60)} minutes and works for this one recipe only. Treat it like a password until used: do not post it anywhere. On Diana's phone, send her uploadPageUrl instead of any command — it opens a simple pick-a-photo page.`,
     ],
   };
 }
@@ -384,7 +386,7 @@ function verifyUploadToken(token) {
   }
   if (!Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()) {
     throw photoError('upload_url_expired',
-      'That upload URL expired (they live 15 minutes). Call create_recipe_photo_upload_url again and curl the same file to the new URL.',
+      'That upload link expired. Ask Claude for a fresh photo upload link (create_recipe_photo_upload_link) and try again.',
       { status: 410, field: 'uploadUrl' });
   }
   return claims;
@@ -725,12 +727,182 @@ async function removeRecipePhoto(_coachId, { recipeId } = {}) {
   });
 }
 
+// ── Phone upload link: tap, pick photo, done ────────────────────────────────
+//
+// The screenshot reality: Diana is on her phone in Claude, which cannot run
+// curl or send attachment bytes. So the same one-time signed token also
+// opens a standalone page (backend HTML, no SPA, no login): she taps the
+// link Claude sends her, picks the photo, and the page POSTs the raw file
+// to the very same one-time URL. The page re-encodes through a canvas when
+// the browser can decode the pick — that is what makes iPhone HEIC work
+// (Safari decodes it), shrinks a 12 MP original to ~1600 px, and strips
+// EXIF/location as a side effect. If decoding fails, a JPEG/PNG/WebP goes
+// up as-is and the server's magic-byte check still has the last word.
+
+const UPLOAD_LINK_TTL_SECONDS = 60 * 60;
+
+async function createPhotoUploadLink(coachId, { recipeId } = {}, opts = {}) {
+  const out = await createPhotoUploadUrl(coachId, { recipeId }, { ttlSeconds: UPLOAD_LINK_TTL_SECONDS, ...opts });
+  return {
+    recipeId: out.recipeId, name: out.name, status: out.status,
+    uploadLink: out.uploadPageUrl,
+    expiresAt: out.expiresAt, expiresInSeconds: out.expiresInSeconds, oneTime: true,
+    instructions: 'Send Diana this link exactly as it is, in one short line: tap it, pick the recipe photo, done. '
+      + 'No login, no app, iPhone photos fine. It works once, for this recipe only, for an hour — treat it like a '
+      + 'password and do not post it anywhere else. Afterwards check get_recipe_photo_status; ask for a fresh link '
+      + 'if it expired or she wants a different photo.',
+  };
+}
+
+async function recipePhotoStatus({ recipeId } = {}) {
+  const recipe = await recipeOr404(recipeId);
+  const pending = await PhotoUploadToken.findOne({
+    recipeId: recipe._id, usedAt: null, expiresAt: { $gt: new Date() },
+  }).sort({ createdAt: -1 }).lean();
+  return photoResult(recipe, {
+    pendingUploadLink: pending ? { expiresAt: pending.expiresAt } : null,
+    note: recipe.photoIsCoachUpload === true
+      ? 'Diana\'s uploaded photo is on the recipe.'
+      : sazon.photoUrlFor(recipe)
+        ? 'The built-in book photo is showing; an upload would override it.'
+        : pending
+          ? 'No photo yet — an upload link is still open (see pendingUploadLink).'
+          : 'No photo yet. create_recipe_photo_upload_link gives Diana a tap-to-upload link.',
+  });
+}
+
+const escapeHtml = (t) => String(t || '').replace(/[&<>"']/g,
+  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function uploadPageHtml({ recipeName, state = 'ready', message = '' }) {
+  const body = state === 'ready' ? `
+    <p class="sub">Add the photo for</p>
+    <h1>${escapeHtml(recipeName)}</h1>
+    <img id="preview" alt="" hidden>
+    <label class="btn" for="photo" id="pick">Pick the photo</label>
+    <input id="photo" type="file" accept="image/*" hidden>
+    <button class="btn" id="send" hidden>Use this photo</button>
+    <p id="status" role="status"></p>
+    <p class="fine">One photo, just for this recipe. iPhone photos are fine.</p>`
+    : `<h1>${state === 'done' ? 'Photo saved' : 'This link no longer works'}</h1>
+    <p class="sub">${escapeHtml(message)}</p>`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Spark'd Sazon — recipe photo</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;min-height:100svh;display:grid;place-items:center;
+  background:#fff;color:#111;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}
+  main{width:100%;max-width:420px;text-align:center}
+  .brand{letter-spacing:.35em;font-size:12px;text-transform:uppercase}
+  .rule{height:1px;background:#c9a45c;margin:14px auto 34px;width:72px}
+  .sub{color:#666;margin:0 0 6px} h1{font-family:Georgia,serif;font-weight:500;font-size:30px;margin:0 0 26px}
+  #preview{width:100%;max-height:52svh;object-fit:cover;border-radius:18px;margin-bottom:18px}
+  .btn{display:block;width:100%;padding:17px;border:0;border-radius:999px;background:#5c1220;color:#fff;
+  font-size:17px;font-weight:600;cursor:pointer;text-align:center}
+  .btn[disabled]{opacity:.55} #status{min-height:24px;color:#5c1220;margin:16px 0 4px}
+  .fine{color:#888;font-size:13px}
+</style></head><body><main>
+<div class="brand">Spark'd Sazon</div><div class="rule"></div>${body}
+</main>
+<script>
+(function(){
+  var input=document.getElementById('photo'); if(!input) return;
+  var preview=document.getElementById('preview'), send=document.getElementById('send'),
+      pick=document.getElementById('pick'), status=document.getElementById('status'), file=null;
+  input.addEventListener('change',function(){
+    file=input.files&&input.files[0]; if(!file) return;
+    preview.src=URL.createObjectURL(file); preview.hidden=false;
+    pick.textContent='Pick a different photo'; send.hidden=false; status.textContent='';
+  });
+  function shrink(f){
+    // Canvas re-encode: HEIC Safari can decode becomes JPEG, big originals
+    // shrink to card size, EXIF/location do not ride along.
+    return new Promise(function(resolve){
+      var img=new Image(), url=URL.createObjectURL(f);
+      img.onload=function(){
+        try{
+          var scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+          var c=document.createElement('canvas');
+          c.width=Math.round(img.naturalWidth*scale); c.height=Math.round(img.naturalHeight*scale);
+          c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+          c.toBlob(function(b){ URL.revokeObjectURL(url); resolve(b||f); },'image/jpeg',0.85);
+        }catch(e){ URL.revokeObjectURL(url); resolve(f); }
+      };
+      img.onerror=function(){ URL.revokeObjectURL(url); resolve(f); };
+      img.src=url;
+    });
+  }
+  send.addEventListener('click',async function(){
+    if(!file) return;
+    send.disabled=true; status.textContent='Uploading…';
+    try{
+      var body=await shrink(file);
+      var res=await fetch(location.pathname,{method:'POST',
+        headers:{'Content-Type':'application/octet-stream'},body:body});
+      var data=await res.json().catch(function(){return{}});
+      if(res.ok&&data.success){
+        document.querySelector('main').innerHTML=
+          '<div class="brand">Spark\\'d Sazon</div><div class="rule"></div>'+
+          '<h1>Photo saved</h1><p class="sub">That\\'s it — you can close this and go back to Claude.</p>';
+        return;
+      }
+      status.textContent=data.message||'That photo could not be uploaded. Try another one.';
+    }catch(e){ status.textContent='Upload failed — check your connection and try again.'; }
+    send.disabled=false;
+  });
+})();
+</script></body></html>`;
+}
+
+/** GET /mcp/photo-upload/:token — the page. Never burns the token. */
+async function photoUploadPageHandler(req, res) {
+  req.originalUrl = PHOTO_UPLOAD_PATH; // the token must not land in logs
+  res.set({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+    // Overrides helmet for this one self-contained page (inline style/script,
+    // blob preview, POST back to itself, nothing external).
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'",
+  });
+  const dead = (status, message) => res.status(status).send(uploadPageHtml({ state: 'dead', message }));
+  let claims;
+  try { claims = verifyUploadToken(req.params?.token); } catch (err) {
+    return dead(err.statusCode || 401,
+      err.code === 'upload_url_expired'
+        ? 'This photo link expired. Ask Claude for a fresh one.'
+        : 'This photo link is not valid. Ask Claude for a fresh one.');
+  }
+  const [row, recipe, coach] = await Promise.all([
+    PhotoUploadToken.findOne({ nonceHash: nonceHashOf(claims.nonce) }).lean(),
+    CoachRecipe.findById(claims.recipeId).select('name').lean(),
+    User.findById(claims.coachId).select('_id role isActive').lean(),
+  ]);
+  if (!coach || coach.role !== 'coach' || !coach.isActive || !recipe || !row) {
+    return dead(410, 'This photo link is no longer on record. Ask Claude for a fresh one.');
+  }
+  if (row.usedAt) {
+    return res.status(200).send(uploadPageHtml({
+      state: 'done', message: `The photo for ${recipe.name} is already saved. You can close this.`,
+    }));
+  }
+  if (row.expiresAt <= new Date()) return dead(410, 'This photo link expired. Ask Claude for a fresh one.');
+  return res.status(200).send(uploadPageHtml({ recipeName: recipe.name }));
+}
+
+
 module.exports = {
   uploadRecipePhotoBase64,
   createPhotoUploadUrl,
   uploadRecipePhotoFromUrl,
   removeRecipePhoto,
   photoUploadHandler,
+  photoUploadPageHandler,
+  createPhotoUploadLink,
+  recipePhotoStatus,
+  UPLOAD_LINK_TTL_SECONDS,
   inspectImage,
   MAX_PHOTO_BYTES,
   MAX_BASE64_PHOTO_BYTES,
