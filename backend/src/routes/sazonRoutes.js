@@ -54,6 +54,9 @@ router.delete('/today/slots/:slotId', handle(async (req) => ({
   data: await sazon.clearSlot(req.user._id, req.tenantId, req.params.slotId, req.query.date || req.body?.date),
 })));
 
+router.post('/today/plan', handle(async (req) => ({ data: await sazon.planDay(req.user._id, req.tenantId, req.body || {}) })));
+router.post('/today/plan/apply', handle(async (req) => ({ data: await sazon.applyPlan(req.user._id, req.tenantId, req.body || {}) })));
+
 router.get('/menu', handle(async (req) => ({
   data: await sazon.getMenu(req.user._id, req.tenantId, {
     tab: req.query.tab, date: req.query.date, slotId: req.query.slotId,

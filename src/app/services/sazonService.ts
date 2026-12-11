@@ -80,6 +80,8 @@ export interface ScaledRecipe {
   macros: Macros;
   fit: { score: number; label: string; deltas: Macros } | null;
   isBestFit: boolean;
+  /** Gentle pre-add heads-up from the server; informational only, never blocks adding. */
+  caution?: string | null;
   ingredients: ScaledIngredient[];
   eligibleCategories?: SlotType[]; tags?: string[]; alcohol?: boolean;
   servingDefinition?: string | null; unquantifiedIngredients?: string[];
@@ -107,14 +109,93 @@ export interface DaySlot {
   selection: SlotSelection | null;
 }
 
+export type GuidanceState =
+  | 'on_track' | 'protein_gap' | 'carbs_tight' | 'fat_tight' | 'calories_tight'
+  | 'under' | 'over' | 'inconsistent' | 'complete';
+export type GuidanceTone = 'calm' | 'watch' | 'over' | 'complete';
+export type GuidanceFocus = 'protein' | 'carbs' | 'fat' | 'calories' | null;
+
+/** One server-ranked recipe, already scaled for one specific slot. */
+export interface SuggestedRecipe {
+  recipeId: string;
+  name: string;
+  photoUrl: string | null;
+  slotId: string;
+  slotLabel: string;
+  slotType: SlotType;
+  macros: Macros;
+  budget: Macros;
+  fit: { score: number; label: string; deltas: Macros };
+  why: string;
+}
+
+/**
+ * Warnings only. Null on a blank day and while the day is on track; non-null
+ * for at-risk states (protein gap, something tight, under, over, inconsistent)
+ * and for the complete-day summary. Recipes live in quickAdds, so
+ * suggestions may be empty — never render a second set of recipe cards here.
+ * All wording and ranking is the server's; the client only renders it.
+ */
+export interface SazonGuidance {
+  state: GuidanceState;
+  tone: GuidanceTone;
+  focus: GuidanceFocus;
+  headline: string;
+  detail: string;
+  notes: string[];
+  suggestions: SuggestedRecipe[];
+}
+
 export interface SazonToday {
   date: string;
   targets: Macros;
   consumed: Macros;
   remaining: Macros;
+  guidance: SazonGuidance | null;
+  /** Diana's suggestion per empty slot (one each, deduped, recalculated on
+   *  every read/mutation — including a blank day, which gets no guidance). */
+  quickAdds: SuggestedRecipe[];
   /** Macros logged outside any slot (plain Macros; mealIds if the server sends them). */
   unassigned: (Macros & { mealIds?: string[] }) | { macros: Macros; mealIds?: string[] } | null;
   slots: DaySlot[];
+}
+
+/** One planned empty slot, already portioned by the server for that meal. */
+export interface SazonDayPlanItem {
+  slotId: string;
+  slotLabel: string;
+  slotType: SlotType;
+  recipeId: string;
+  name: string;
+  photoUrl: string | null;
+  macros: Macros;
+  budget: Macros;
+  fit: { score: number; label: string; deltas: Macros } | null;
+  why: string;
+}
+
+/** A meal the client had already chosen or logged — the plan never touches it. */
+export interface SazonDayPlanKeptMeal {
+  slotId: string;
+  slotLabel: string;
+  name: string;
+  macros: Macros;
+}
+
+/**
+ * Plan My Day preview. Nothing is saved until applyPlan; only empty slots
+ * appear in items, and `note` carries the server's plain wording when the
+ * deterministic fallback built the day instead of the AI planner.
+ */
+export interface SazonDayPlan {
+  date: string;
+  source: 'ai' | 'fallback';
+  note: string | null;
+  items: SazonDayPlanItem[];
+  kept: SazonDayPlanKeptMeal[];
+  totals: Macros;
+  targets: Macros;
+  remainingAfter: Macros;
 }
 
 export interface SazonMenu {
@@ -305,6 +386,27 @@ export const sazonService = {
     return unwrap(
       await apiClient.delete<SazonToday>(`/sazon/today/slots/${encodeURIComponent(slotId)}${qs({ date })}`),
       'Could not clear that meal',
+    );
+  },
+
+  /**
+   * Plan My Day preview — writes nothing. A fresh nonce asks for a different
+   * day (Shuffle); omitting it gets the day's first plan. Rate-limited
+   * server-side, so a 429 arrives with the server's own "give Diana a
+   * moment" message via apiClient.
+   */
+  async planDay(date: string, nonce?: string): Promise<SazonDayPlan> {
+    return unwrap(
+      await apiClient.post<SazonDayPlan>('/sazon/today/plan', { date, ...(nonce ? { nonce } : {}) }),
+      'Could not plan your day',
+    );
+  },
+
+  /** Apply a preview. The server fills empty slots only and returns the whole day. */
+  async applyPlan(date: string, selections: Array<{ slotId: string; recipeId: string }>): Promise<SazonToday> {
+    return unwrap(
+      await apiClient.post<SazonToday>('/sazon/today/plan/apply', { date, selections }),
+      'Could not add that plan',
     );
   },
 

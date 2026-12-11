@@ -7,8 +7,9 @@ import sparkdMark from '../../assets/sparkd-mark.png';
 import sparkdSazonLogo from '../../assets/sparkd-sazon-logo.png';
 import {
   sazonPhotoUrl,
-  sazonService,
+  type GuidanceTone,
   type Macros,
+  type SuggestedRecipe,
   type MenuTab,
   type SlotType,
   type SazonToday,
@@ -24,6 +25,27 @@ export function BrandMark({ className = 'h-9 w-auto' }: { className?: string }) 
 /** Full lockup: original black mark + SPARK'D wordmark, SAZON in gold serif capitals. */
 export function BrandLockup({ className = 'w-32 h-auto' }: { className?: string }) {
   return <img src={sparkdSazonLogo} alt="Spark'd Sazon" className={`${className} object-contain`} />;
+}
+
+/**
+ * Diana — her real cookbook photo (public/diana-coach.webp, holding a
+ * plate), cropped toward her face. If it ever fails to load, a quiet
+ * burgundy monogram, never a broken image or a stand-in face.
+ */
+export function CoachAvatar({ className = 'w-10 h-10 text-[18px]' }: { className?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span aria-label="Diana" role="img"
+        className={`${className} sazon-display rounded-full grid place-items-center flex-shrink-0 border border-[var(--sazon-border)] bg-[#F3E6E9] text-[var(--sazon-burgundy)]`}>
+        D
+      </span>
+    );
+  }
+  return (
+    <img src="/diana-coach.webp" alt="Diana" decoding="async" onError={() => setFailed(true)}
+      className={`${className} rounded-full object-cover object-[50%_12%] flex-shrink-0 border border-[var(--sazon-border)] bg-[#F3E6E9]`} />
+  );
 }
 
 export const SLOT_PLURALS: Record<SlotType, string> = {
@@ -201,6 +223,17 @@ export function AdjustedBanner({ onDismiss }: { onDismiss?: () => void }) {
 
 export const CARD = 'bg-white rounded-[24px] border border-[var(--sazon-border)] shadow-[0_10px_24px_rgba(26,26,26,0.05)]';
 
+/**
+ * Guidance tones, shared by Today and the menu. Watch warms to taupe/gold
+ * and over stays a calm blush — never red, never a warning colour.
+ */
+export const GUIDANCE_TONE: Record<GuidanceTone, string> = {
+  calm: 'bg-white',
+  watch: 'bg-[#FAF3E3]',
+  over: 'bg-[#F7F0EC]',
+  complete: 'bg-[#EEF1E9]',
+};
+
 /** Figma-style portion tiles: black grams, quiet sand, calories blush-tinted. */
 export function MacroTiles({ macros, targets }: { macros: Macros; targets?: Macros | null }) {
   return (
@@ -255,19 +288,12 @@ export function takeAdjustment(today: SazonToday): AdjustmentRow[] {
     }));
 }
 
-export function AdjustedReveal({ rows, date, onDismiss }: { rows: AdjustmentRow[]; date: string; onDismiss: () => void }) {
-  // Empty slots get a tappable best-fit preview from the real menu.
-  const [previews, setPreviews] = useState<Record<string, { id: string; name: string }>>({});
-  useEffect(() => {
-    let live = true;
-    rows.filter((r) => r.status === 'empty').forEach((r) => {
-      sazonService.getMenu(tabForSlotType(r.type), date, r.slotId)
-        .then((m) => { if (live && m.recipes[0]) setPreviews((p) => ({ ...p, [r.slotId]: m.recipes[0] })); })
-        .catch(() => {});
-    });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, rows.map((r) => r.slotId).join(',')]);
+export function AdjustedReveal({ rows, date, onDismiss, quickAdds = [] }: {
+  rows: AdjustmentRow[]; date: string; onDismiss: () => void;
+  /** Diana's per-slot suggestions from the same today response — empty slots
+   *  preview from these, so the reveal makes no menu calls of its own. */
+  quickAdds?: SuggestedRecipe[];
+}) {
   return (
     <section className={`${CARD} overflow-hidden`} aria-label="Updated meal budgets">
       <div className="flex items-start gap-3 bg-[#EEF1E9] px-5 py-4">
@@ -281,7 +307,10 @@ export function AdjustedReveal({ rows, date, onDismiss }: { rows: AdjustmentRow[
       {rows.length > 0 && (
         <ul className="divide-y divide-[var(--sazon-border-soft)] px-5">
           {rows.map((r) => {
-            const preview = r.status === 'recipe' && r.recipeId ? { id: r.recipeId, name: r.name || 'Your recipe' } : previews[r.slotId];
+            const suggested = quickAdds.find((q) => q.slotId === r.slotId);
+            const preview = r.status === 'recipe' && r.recipeId
+              ? { id: r.recipeId, name: r.name || 'Your recipe' }
+              : suggested ? { id: suggested.recipeId, name: suggested.name } : undefined;
             return (
               <li key={r.slotId} className="py-2.5 flex items-center gap-3">
                 <div className="flex-1 min-w-0">
