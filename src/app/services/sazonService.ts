@@ -198,6 +198,12 @@ export interface SazonDayPlan {
   remainingAfter: Macros;
 }
 
+/** One meal of a preview the client has already seen — Shuffle memory. */
+export interface SazonPlanPick {
+  slotId: string;
+  recipeId: string;
+}
+
 export interface SazonMenu {
   tab: MenuTab;
   slotId: string | null;
@@ -390,14 +396,21 @@ export const sazonService = {
   },
 
   /**
-   * Plan My Day preview — writes nothing. A fresh nonce asks for a different
-   * day (Shuffle); omitting it gets the day's first plan. Rate-limited
-   * server-side, so a 429 arrives with the server's own "give Diana a
-   * moment" message via apiClient.
+   * Plan My Day preview — writes nothing. Shuffle sends a fresh nonce
+   * plus the plans the client has already seen (the one on screen and
+   * the few before it, most recent first); the server excludes those
+   * dishes wherever the menu allows, so a shuffle actually changes the
+   * day instead of re-rolling the same best fits. Omitting it gets the
+   * day's first plan. Rate-limited server-side, so a 429 arrives with
+   * the server's own "give Diana a moment" message via apiClient.
    */
-  async planDay(date: string, nonce?: string): Promise<SazonDayPlan> {
+  async planDay(date: string, shuffle?: {
+    nonce: string;
+    previousPlan: SazonPlanPick[];
+    shuffleHistory: SazonPlanPick[][];
+  }): Promise<SazonDayPlan> {
     return unwrap(
-      await apiClient.post<SazonDayPlan>('/sazon/today/plan', { date, ...(nonce ? { nonce } : {}) }),
+      await apiClient.post<SazonDayPlan>('/sazon/today/plan', { date, ...(shuffle ?? {}) }),
       'Could not plan your day',
     );
   },

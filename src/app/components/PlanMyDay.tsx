@@ -6,16 +6,19 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dial
 import { CARD, CoachAvatar, MacroLine, MacroTiles, RecipePhoto } from './sazon';
 import {
   sazonService,
-  type DaySlot, type SazonDayPlan, type SazonDayPlanItem, type SazonDayPlanKeptMeal, type SazonToday,
+  type DaySlot, type SazonDayPlan, type SazonDayPlanItem, type SazonDayPlanKeptMeal,
+  type SazonPlanPick, type SazonToday,
 } from '../services/sazonService';
 
 /**
  * Plan My Day — Diana fills only the empty meals, portioned by the server.
- * The plan is a preview first: nothing is saved until "Use this day", a
- * Shuffle asks for a different day with a fresh nonce, and meals the client
- * already chose ride along marked Kept, never touched. A failed shuffle
- * (including the server's 429) keeps the preview on screen and toasts the
- * server's own message. Keyed by date in Today, so changing days can never
+ * The plan is a preview first: nothing is saved until "Use this day", and
+ * meals the client already chose ride along marked Kept, never touched.
+ * Shuffle sends the plan on screen plus the few before it, so the server
+ * excludes those dishes and rotates through the menu — a fresh nonce
+ * alone just re-rolled the same best fits. A failed shuffle (including
+ * the server's 429) keeps the preview on screen and toasts the server's
+ * own message. Keyed by date in Today, so changing days can never
  * surface another day's plan.
  */
 
@@ -30,6 +33,9 @@ function freshNonce(): string {
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
+
+const picksOf = (plan: SazonDayPlan): SazonPlanPick[] =>
+  plan.items.map(({ slotId, recipeId }) => ({ slotId, recipeId }));
 
 /** Planned and kept meals in the day's own slot order, not two separate lists. */
 function previewRows(plan: SazonDayPlan, slots: DaySlot[]): PreviewRow[] {
@@ -59,6 +65,9 @@ export function PlanMyDay({ date, slots, disabled = false, onApplied }: {
   onApplied: (today: SazonToday) => void;
 }) {
   const [plan, setPlan] = useState<SazonDayPlan | null>(null);
+  // Every preview seen this round, most recent first (current included),
+  // capped at the six the server rotates against.
+  const [seenPlans, setSeenPlans] = useState<SazonPlanPick[][]>([]);
   const [busy, setBusy] = useState<PlanAction | null>(null);
   const [photoFailed, setPhotoFailed] = useState(false);
 
@@ -70,7 +79,14 @@ export function PlanMyDay({ date, slots, disabled = false, onApplied }: {
     if (busy || disabled) return;
     setBusy(action);
     try {
-      const next = await sazonService.planDay(date, action === 'shuffle' ? freshNonce() : undefined);
+      const current = action === 'shuffle' ? plan : null;
+      const seen = current ? (seenPlans.length ? seenPlans : [picksOf(current)]) : [];
+      const next = await sazonService.planDay(date, current ? {
+        nonce: freshNonce(),
+        previousPlan: picksOf(current),
+        shuffleHistory: seen.slice(1),
+      } : undefined);
+      setSeenPlans([picksOf(next), ...seen].slice(0, 6));
       setPlan(next);
     } catch (err) {
       // The server's wording, 429 included; a shuffle that fails leaves

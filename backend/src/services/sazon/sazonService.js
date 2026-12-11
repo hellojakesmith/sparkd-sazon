@@ -873,7 +873,7 @@ function rateLimitPlan(userId) {
   hits.push(now); planCalls.set(key, hits);
 }
 
-async function planDay(userId, tenantId, { date: dateInput, nonce } = {}) {
+async function planDay(userId, tenantId, { date: dateInput, nonce, previousPlan, shuffleHistory } = {}) {
   rateLimitPlan(userId);
   const date = validDate(dateInput);
   const { selections, loggedMeals, setup } = await loadDay(userId, tenantId, date, await getSetup(userId, tenantId));
@@ -908,16 +908,20 @@ async function planDay(userId, tenantId, { date: dateInput, nonce } = {}) {
   }
   if (slots.some((x) => !x.candidates.length)) throw httpError(400, 'Diana has no published recipe for one of your meals yet.');
 
+  // Shuffle memory: the plan on screen plus the ones before it. Empty
+  // on a first plan; aiPlan turns it into hard exclusions on every path.
+  const shufflePlans = aiPlan.parseShufflePlans({ previousPlan, shuffleHistory });
   let source = 'ai'; let note = null; let picks;
   try {
-    picks = await aiPlan.chooseWithAI({ date, nonce: String(nonce || ''), targets: setup.targets, guidance: g, slots, recentNames });
+    picks = await aiPlan.chooseWithAI({ date, nonce: String(nonce || ''), targets: setup.targets, guidance: g, slots, recentNames, shufflePlans });
   } catch (err) {
     source = 'fallback';
     note = 'Diana\u2019s AI planner is unavailable right now, so this day was built from your best-fitting menu picks instead.';
     console.warn('[planDay] AI unavailable, deterministic fallback:', err.message);
     picks = [];
   }
-  const chosen = aiPlan.validatePicks(picks, slots, `${userId}:${date}:${nonce || ''}`);
+  const chosen = aiPlan.validatePicks(picks, slots, `${userId}:${date}:${nonce || ''}`, shufflePlans);
+  note = [note, aiPlan.repeatNote(slots, chosen, shufflePlans)].filter(Boolean).join(' ') || null;
 
   // Preview exactly like applying: walk slots in order, each pick scaled to
   // the budget left after the picks before it.
