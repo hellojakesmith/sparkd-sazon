@@ -261,3 +261,41 @@ maybe('legacy photo-less recipe still loads, photoUrl null', async () => {
   assert.equal(got.data.photoUrl, null);
   assert.equal((await call('GET', `/my-recipes/${legacy._id}/photo`, { token: ana })).status, 404);
 });
+
+maybe('logged My Recipe carries its photo into Today; deleted recipe degrades plainly', async () => {
+  const DATE = '2026-12-14';
+  const saved = await call('POST', '/my-recipes', { token: ana, body: {
+    name: 'Photo bowl', mealType: 'breakfast', items: BOWL, photoBase64: PHOTO } });
+  assert.equal(saved.status, 201, saved.text);
+  const id = saved.data.id;
+  const logged = await call('POST', `/my-recipes/${id}/log`, { token: ana, body: { date: DATE, slotId: 'breakfast-1' } });
+  assert.equal(logged.status, 201, logged.text);
+  let day = (await call('GET', `/sazon/today?date=${DATE}`, { token: ana })).data;
+  let slot = day.slots.find((s) => s.id === 'breakfast-1');
+  assert.equal(slot.status, 'logged');
+  assert.equal(slot.selection.myRecipeId, id);
+  assert.equal(slot.selection.myRecipeName, 'Photo bowl');
+  assert.match(slot.selection.photoUrl, new RegExp(`^/my-recipes/${id}/photo\\?v=`));
+  assert.equal((await call('GET', `/my-recipes/${id}/photo`, { token: ana })).status, 200);
+  assert.equal((await call('GET', `/my-recipes/${id}/photo`, { token: bea })).status, 404);
+  assert.equal((await call('GET', `/my-recipes/${id}/photo`, { token: coach })).status, 404);
+  // Bea's own day never sees it.
+  const beaDay = (await call('GET', `/sazon/today?date=${DATE}`, { token: bea })).data;
+  assert.ok(!JSON.stringify(beaDay).includes('Photo bowl'));
+
+  // Photo can be replaced in an edit; Today follows the new file.
+  const before = slot.selection.photoUrl;
+  const edited = await call('PUT', `/my-recipes/${id}`, { token: ana, body: { photoBase64: PHOTO } });
+  assert.equal(edited.status, 200, edited.text);
+  assert.notEqual(edited.data.photoUrl, before);
+  day = (await call('GET', `/sazon/today?date=${DATE}`, { token: ana })).data;
+  assert.equal(day.slots.find((s) => s.id === 'breakfast-1').selection.photoUrl, edited.data.photoUrl);
+
+  // Deleted recipe: the logged foods and totals stay, the photo is simply gone.
+  assert.equal((await call('DELETE', `/my-recipes/${id}`, { token: ana })).status, 200);
+  day = (await call('GET', `/sazon/today?date=${DATE}`, { token: ana })).data;
+  slot = day.slots.find((s) => s.id === 'breakfast-1');
+  assert.equal(slot.status, 'logged');
+  assert.equal(slot.selection.photoUrl, null);
+  assert.equal(slot.selection.macros.calories, 308);
+});

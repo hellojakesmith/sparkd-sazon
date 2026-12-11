@@ -7,7 +7,7 @@ const { calculateFiberTarget } = require('./macroTargets');
 // body stats — the ported Nutra Vida version did, and that is gone). The
 // only derived value left is a fiber goal when none was supplied.
 
-const DEFAULT_MEAL_PREFERENCES = { breakfast: 1, lunch: 1, dinner: 1, snacks: 2 };
+const DEFAULT_MEAL_PREFERENCES = { breakfast: 1, lunch: 1, dinner: 1, snacks: 1 };
 
 function toNumberOrZero(value) {
   const n = Number(value);

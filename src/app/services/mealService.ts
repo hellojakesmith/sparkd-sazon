@@ -16,10 +16,26 @@ interface BackendMeal {
   sazonSlotId?: string;
 }
 
+/**
+ * A meal as the screens can always render it: a missing/partial snapshot
+ * never blanks a page, and 3 whole eggs stored as 3 "g" (the old AI
+ * logger forced grams) read as the count they are. Unit only — totals
+ * do not move. Mirrors backend utils/countUnits.js.
+ */
+const safeFood = (m: BackendMeal): FoodItem => {
+  const f = { id: '', name: 'Logged food', calories: 0, protein: 0, carbs: 0, fat: 0,
+    servingSize: 1, servingUnit: 'serving', ...(m.foodItem || {}) };
+  const n = String(f.name || '').toLowerCase();
+  return /\beggs?\b/.test(n) && !/white|beater|substitute|powder/.test(n)
+    && String(f.servingUnit).trim().toLowerCase() === 'g'
+    && m.quantity > 0 && m.quantity <= 12 && Number(f.servingSize) <= 12
+    ? { ...f, servingUnit: 'whole' } : f;
+};
+
 const toMeal = (m: BackendMeal): Meal => ({
   id: m._id,
   type: m.type,
-  foodItem: m.foodItem,
+  foodItem: safeFood(m),
   quantity: m.quantity,
   timestamp: new Date(m.timestamp),
   photoUrls: m.photoUrls ?? (m.photoFileIds?.map((_, idx) =>

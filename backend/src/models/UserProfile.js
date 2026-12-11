@@ -37,7 +37,7 @@ const userProfileSchema = new mongoose.Schema(
       breakfast: { type: Number, min: 0, max: 6, default: 1 },
       lunch: { type: Number, min: 0, max: 6, default: 1 },
       dinner: { type: Number, min: 0, max: 6, default: 1 },
-      snacks: { type: Number, min: 0, max: 6, default: 2 },
+      snacks: { type: Number, min: 0, max: 6, default: 1 },
     },
     gender: {
       type: String,

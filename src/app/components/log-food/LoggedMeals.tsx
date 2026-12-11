@@ -31,8 +31,9 @@ function groupsFor(day: SazonToday | null, meals: Meal[]): Group[] {
     const groups: Group[] = [];
     const seen = new Set<string>();
     for (const slot of day.slots) {
-      const items = (slot.selection?.items ?? [])
+      const fromDay = (slot.selection?.items ?? [])
         .map((i) => byId.get(i.mealId)).filter((m): m is Meal => !!m);
+      const items = fromDay.length ? fromDay : meals.filter((m) => m.sazonSlotId === slot.id);
       items.forEach((m) => seen.add(m.id));
       if (items.length) groups.push({ key: slot.id, label: slot.label, type: slot.type, meals: items });
     }
@@ -105,7 +106,7 @@ function EditMeal({ meal, slots, onClose, onChanged }: {
             {slots.map((s) => (
               <button key={s.id} onClick={() => setSlotId(s.id)}
                 className={`rounded-full px-3 py-2 text-[13px] font-extrabold border ${slotId === s.id
-                  ? 'bg-[var(--sazon-espresso)] text-white border-[var(--sazon-espresso)]'
+                  ? 'sazon-leopard-cta border-transparent'
                   : 'bg-white text-[var(--sazon-muted)] border-[var(--sazon-border)]'}`}>
                 {s.label}
               </button>
@@ -149,15 +150,17 @@ function EditMeal({ meal, slots, onClose, onChanged }: {
   );
 }
 
-export function LoggedMeals({ day, meals, date, onSaveGroup, onChanged }: {
+export function LoggedMeals({ day, meals, date, onlySlotId, onSaveGroup, onChanged }: {
   day: SazonToday | null;
   meals: Meal[];
   date: string;
+  /** The logged-meal detail shows just this slot's foods. */
+  onlySlotId?: string | null;
   onSaveGroup: (group: { label: string; type: SlotType; meals: Meal[] }) => void;
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState<Meal | null>(null);
-  const groups = groupsFor(day, meals);
+  const groups = groupsFor(day, meals).filter((g) => !onlySlotId || g.key === onlySlotId);
   if (groups.length === 0) return null;
 
   return (

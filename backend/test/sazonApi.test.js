@@ -80,6 +80,8 @@ maybe('config, setup validation and entered targets shared with profile', async 
   const fresh = await call('GET', '/sazon/setup', { token: clientToken });
   assert.equal(fresh.json.data.configured, false);
   assert.equal(fresh.json.data.targets, null);
+  // New-user default (Jake, 2026-12-11): 1 breakfast/lunch/dinner/snack.
+  assert.deepEqual(fresh.json.data.mealCounts, { breakfast: 1, lunch: 1, dinner: 1, snack: 1 });
   assert.equal((await call('GET', `/sazon/today?date=${DATE}`, { token: clientToken })).status, 400);
 
   for (const bad of [
@@ -100,6 +102,9 @@ maybe('config, setup validation and entered targets shared with profile', async 
   assert.equal(profile.json.data.dailyCalories, 1800); // entered, not Atwater-recalculated (177... )
   assert.equal(profile.json.data.macros.protein, 150);
   assert.equal(profile.json.data.mealPreferences.snacks, 2);
+  // The default never overwrites a saved setup: this client chose 2 snacks.
+  const reread = await call('GET', '/sazon/setup', { token: clientToken });
+  assert.deepEqual(reread.json.data.mealCounts, { breakfast: 1, lunch: 1, dinner: 1, snack: 2 });
 });
 
 maybe('coach CRUD, authz, drafts invisible, photo, preview', async () => {

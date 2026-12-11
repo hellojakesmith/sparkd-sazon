@@ -5,7 +5,7 @@
  */
 
 // Relative share of the day per slot, before normalising over the slots a
-// client actually configured (1/1/1/2 sums to 100 exactly).
+// client actually configured.
 const MEAL_WEIGHTS = Object.freeze({ breakfast: 25, lunch: 30, dinner: 30, snack: 7.5 });
 
 const SLOT_TYPES = Object.freeze(['breakfast', 'lunch', 'dinner', 'snack']);
@@ -26,7 +26,9 @@ function normalizePlannerDays(days) {
   if (!Number.isFinite(n) || n < 1) return DEFAULT_PLANNER_DAYS;
   return [...PLANNER_DAYS].reverse().find((d) => d <= n) ?? PLANNER_DAYS[0];
 }
-const DEFAULT_MEAL_COUNTS = Object.freeze({ breakfast: 1, lunch: 1, dinner: 1, snack: 2 });
+// New/missing setups only (Jake, 2026-12-11): 1 breakfast, 1 lunch,
+// 1 dinner, 1 snack. Saved counts are never overwritten by this.
+const DEFAULT_MEAL_COUNTS = Object.freeze({ breakfast: 1, lunch: 1, dinner: 1, snack: 1 });
 
 // Scaled ingredient bounds, as a multiple of Diana's base amount.
 const SCALE_MIN = 0.25;

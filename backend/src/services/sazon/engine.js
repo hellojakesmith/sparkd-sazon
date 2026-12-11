@@ -147,7 +147,10 @@ function computeDay({ targets, mealCounts, selections = {}, loggedMeals = [], we
         selection: {
           kind: 'logged',
           name: meals.length === 1 ? meals[0].name : `${meals[0].name} + ${meals.length - 1} more`,
-          photoUrl: null,
+          // Logged from her own recipe: its photo is the meal's photo.
+          photoUrl: meals.find((m) => m.photoUrl)?.photoUrl || null,
+          myRecipeId: meals.find((m) => m.myRecipeId)?.myRecipeId || null,
+          myRecipeName: meals.find((m) => m.myRecipeName)?.myRecipeName || null,
           macros: roundMacros(sumMacros(meals.map((m) => m.macros))),
           mealIds: meals.map((m) => m.mealId),
           items: meals.map((m) => ({ mealId: m.mealId, name: m.name, macros: roundMacros(m.macros) })),
@@ -179,6 +182,7 @@ function computeDay({ targets, mealCounts, selections = {}, loggedMeals = [], we
     // Real food is never invisible: Today/My Day render these by name.
     unassignedMeals: unassignedMeals.map((m) => ({
       mealId: m.mealId, name: m.name, type: m.type || null, macros: roundMacros(m.macros),
+      myRecipeId: m.myRecipeId || null, myRecipeName: m.myRecipeName || null, photoUrl: m.photoUrl || null,
     })),
     slots: slots.map((slot) => ({
       ...slot,

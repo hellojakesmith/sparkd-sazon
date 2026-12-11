@@ -480,7 +480,7 @@ function createMcpServer(auth, { transport = 'http' } = {}) {
 
   tool('preview_recipe_scaling', 'read', {
     title: 'Preview scaling',
-    description: 'How a recipe (existing or inline) scales to a meal budget for given daily targets and meal counts, with fit. Defaults: 1800 kcal / 150P / 170C / 58F, 1/1/1/2 meals.',
+    description: 'How a recipe (existing or inline) scales to a meal budget for given daily targets and meal counts, with fit. Defaults: 1800 kcal / 150P / 170C / 58F, 1/1/1/1 meals.',
     inputSchema: {
       recipeId: id('Existing recipe id').optional(), recipe: recipeSchema.optional(),
       targets: targets.optional(), mealCounts: mealCounts.optional(), slotType: category.optional(),

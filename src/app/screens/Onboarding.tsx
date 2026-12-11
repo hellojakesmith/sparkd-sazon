@@ -294,7 +294,7 @@ export function Onboarding() {
   const [targets, setTargets] = useState<Record<keyof Macros, string>>({
     calories: '', protein: '', carbs: '', fat: '',
   });
-  const [counts, setCounts] = useState<MealCounts>({ breakfast: 1, lunch: 1, dinner: 1, snack: 2 });
+  const [counts, setCounts] = useState<MealCounts>({ breakfast: 1, lunch: 1, dinner: 1, snack: 1 });
   const [source, setSource] = useState<TargetsSource>('coach');
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   // Inputs behind an applied result this session; sent only on save.

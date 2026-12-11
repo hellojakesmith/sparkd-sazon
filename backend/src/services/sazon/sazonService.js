@@ -9,6 +9,7 @@ const UserProfile = require('../../models/UserProfile');
 const Meal = require('../../models/Meal');
 const GetSparkdFood = require('../../models/GetSparkdFood');
 const CoachRecipe = require('../../models/CoachRecipe');
+const MyRecipe = require('../../models/MyRecipe');
 const SazonDayPlan = require('../../models/SazonDayPlan');
 const { MEAL_WEIGHTS, SLOT_TYPES, DEFAULT_MEAL_COUNTS, isPaywallEnabled } = require('./config');
 const engine = require('./engine');
@@ -291,13 +292,26 @@ async function loadDay(userId, tenantId, date, setup) {
     }
     return targetByType.get(type);
   };
-  const loggedMeals = meals.map((m) => ({
-    slotId: m.sazonSlotId === 'unassigned' ? null : (m.sazonSlotId || slotForType(m.type)),
-    mealId: String(m._id),
-    name: m.foodItem?.name || 'Logged food',
-    type: m.type || null,
-    macros: mealMacros(m),
-  }));
+  // Her own recipe behind a log, resolved owner-scoped: another client's
+  // id (or a deleted recipe) simply has no photo here.
+  const myIds = [...new Set(meals.map((m) => m.myRecipeId).filter(Boolean).map(String))];
+  const mine = myIds.length
+    ? await MyRecipe.find({ _id: { $in: myIds }, userId, tenantId }).select('name photoFileId').lean()
+    : [];
+  const myById = new Map(mine.map((r) => [String(r._id), r]));
+  const loggedMeals = meals.map((m) => {
+    const own = m.myRecipeId ? myById.get(String(m.myRecipeId)) : null;
+    return {
+      slotId: m.sazonSlotId === 'unassigned' ? null : (m.sazonSlotId || slotForType(m.type)),
+      mealId: String(m._id),
+      name: m.foodItem?.name || 'Logged food',
+      type: m.type || null,
+      macros: mealMacros(m),
+      myRecipeId: own ? String(own._id) : null,
+      myRecipeName: own ? own.name : null,
+      photoUrl: own?.photoFileId ? `/my-recipes/${own._id}/photo?v=${own.photoFileId}` : null,
+    };
+  });
   return { plan, selections, loggedMeals, setup: daySetup, currentSetup: setup };
 }
 
